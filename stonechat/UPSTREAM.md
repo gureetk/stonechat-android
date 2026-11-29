@@ -20,10 +20,11 @@ Stonechat is a fork of [Element X Android](https://github.com/element-hq/element
 - It runs on every push to `stonechat`, on every pull request into `stonechat`, and by hand from the Actions tab (Run workflow).
 - Command it runs: `./gradlew :app:assembleFdroidDebug --stacktrace --no-configuration-cache`
 - JDK 21 (Temurin). The runner's preinstalled Android SDK is used. Gradle fetches missing SDK parts itself.
-- Build time: _not yet measured; filled in after the first run_.
+- Build time: about 8 minutes for the Gradle step and 9½ minutes for the whole job, on the first run with an empty Gradle cache (2026-11-29, run 46232794656 on pull request #1). The Gradle cache is written only by runs on the default branch.
 - Output, as two artifacts on the run's summary page:
-  - `stonechat-fdroid-debug-universal`: `app-fdroid-universal-debug.apk`, installs on any phone.
-  - `stonechat-fdroid-debug-arm64-v8a`: smaller, for 64-bit ARM phones (almost all current phones).
+  - `stonechat-fdroid-debug-universal` (about 216 MB): installs on any phone.
+  - `stonechat-fdroid-debug-arm64-v8a` (about 113 MB): for 64-bit ARM phones (almost all current phones).
+  - Artifacts are kept for 30 days. GitHub serves them as a zip containing the `.apk`.
 - The debug app id ends in `.debug`, so it installs alongside a store copy of Element X.
 - Checking a build from a builder chat: the Claude agent proxy blocks the Actions API, but the commit checks API works:
   `gh api repos/gureetk/stonechat-android/commits/<sha>/check-runs --jq '.check_runs[] | "\(.name) \(.status) \(.conclusion)"'`
