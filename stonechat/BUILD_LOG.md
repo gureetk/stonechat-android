@@ -1,0 +1,7 @@
+# Stonechat build log
+
+One line per milestone. Each milestone's full log is in `build-log/`. Read the Handoff section of the newest one before starting work.
+
+| Milestone | Date | Status | Result |
+|---|---|---|---|
+| [M00 Fork builds](build-log/M00-fork-builds.md) | 2026-11-29 | in progress | Fork based on Element X v26.11.1; Stonechat CI and working structure being set up. |
