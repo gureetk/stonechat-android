@@ -1,0 +1,96 @@
+# Stonechat and upstream
+
+Stonechat is a fork of [Element X Android](https://github.com/element-hq/element-x-android). This file records what Stonechat is based on, how it is built, and every Element file it edits.
+
+## Base
+
+| | |
+|---|---|
+| Upstream repository | `element-hq/element-x-android` (git remote `upstream`) |
+| Fork | `gureetk/stonechat-android` (git remote `origin`) |
+| Stonechat branch | `stonechat`, created from tag `v26.11.1` |
+| Base tag | `v26.11.1`, commit `3a61e4fdcd2d0ec316d33bcaad753837152119e9` (2026-11-17) |
+| Upstream branches in the fork | `develop` mirrors upstream. The fork has no `main`. Do not commit to either. |
+
+## Build route
+
+**Use GitHub Actions.** A local build in a Claude workspace does not work (see below).
+
+- Workflow: `.github/workflows/stonechat-build.yml` ("Stonechat build").
+- It runs on every push to `stonechat`, on every pull request into `stonechat`, and by hand from the Actions tab (Run workflow).
+- Command it runs: `./gradlew :app:assembleFdroidDebug --stacktrace --no-configuration-cache`
+- JDK 21 (Temurin). The runner's preinstalled Android SDK is used. Gradle fetches missing SDK parts itself.
+- Build time: about 8 minutes for the Gradle step and 9½ minutes for the whole job, on the first run with an empty Gradle cache (2026-11-29, run 46232794656 on pull request #1). The Gradle cache is written only by runs on the default branch.
+- Output, as two artifacts on the run's summary page:
+  - `stonechat-fdroid-debug-universal` (about 216 MB): installs on any phone.
+  - `stonechat-fdroid-debug-arm64-v8a` (about 113 MB): for 64-bit ARM phones (almost all current phones).
+  - Artifacts are kept for 30 days. GitHub serves them as a zip containing the `.apk`.
+- The debug app id ends in `.debug`, so it installs alongside a store copy of Element X.
+- Checking a build from a builder chat: the Claude agent proxy blocks the Actions API, but the commit checks API works:
+  `gh api repos/gureetk/stonechat-android/commits/<sha>/check-runs --jq '.check_runs[] | "\(.name) \(.status) \(.conclusion)"'`
+
+### Why not locally
+
+Tried in the M0 workspace on 2026-11-29 (2 CPUs, 7 GB RAM, Java 21 installed, Android SDK not installed).
+
+- `settings.gradle.kts` takes three modules from JitPack only: `com.github.matrix-org:matrix-analytics-events` and `com.github.philburk:jsyn` (both needed by the app) and `com.github.jmartinesp:konsist` (tests).
+- The agent proxy refuses JitPack: `curl https://www.jitpack.io/...` → `CONNECT tunnel failed, response 403`.
+- Google Maven, the Gradle plugin portal, `services.gradle.org` and `repo1.maven.org` were reachable.
+- Working around JitPack would mean changing dependency repositories, which is not allowed.
+
+If a later workspace can reach JitPack, a local build would need the Android SDK (platform 37) installed and `ANDROID_HOME` set, then the same Gradle command. Expect it to be slow on 2 CPUs: Gradle is configured for 8 GB of heap.
+
+## Element's workflows
+
+Element's 23 workflow files are not edited. They are disabled in the fork's Actions settings, by the owner, because a builder chat cannot change GitHub settings.
+
+All 23 are disabled. 14 of them have no check on the repository name and would otherwise run in the fork; the other 9 would skip themselves but still log runs.
+
+```
+build  build_enterprise  fork-pr-notice  generate_github_pages  gradle-wrapper-update
+maestro-local  nightly  nightlyReports  post-release  pr-checks  pull_request  quality
+recordScreenshots  release  sonar  stale-issues  sync-enterprise-submodule  sync-localazy
+sync-sas-strings  tests  triage-incoming  triage-labelled  validate-lfs
+```
+
+Disable by hand: Actions tab → the workflow → "…" → Disable workflow. Or, from a machine with `gh` signed in:
+
+```
+for w in build build_enterprise fork-pr-notice generate_github_pages gradle-wrapper-update maestro-local nightly nightlyReports post-release pr-checks pull_request quality recordScreenshots release sonar stale-issues sync-enterprise-submodule sync-localazy sync-sas-strings tests triage-incoming triage-labelled validate-lfs; do gh workflow disable "$w.yml" -R gureetk/stonechat-android; done
+```
+
+How GitHub shows them (checked through `gh api repos/gureetk/stonechat-android/actions/workflows`, which a builder chat can read):
+
+- GitHub lists the workflows of the **default branch**. While `develop` was the default it listed 22, because `sonar.yml` was removed on `develop` after v26.11.1. It appears once `stonechat` is the default and must then be disabled too.
+- Scheduled workflows show as `disabled_fork`: GitHub switches them off in forks by itself. The rest show as `disabled_manually` once the owner has disabled them.
+
+**After every upstream merge**, compare `.github/workflows/` with the list above. A workflow file that Element added since the last merge is enabled by default in the fork. Ask the owner to disable it and add it to the list.
+
+## New files
+
+Every new source or config file starts with:
+
+```
+Copyright (c) 2026 Stonechat contributors
+
+SPDX-License-Identifier: AGPL-3.0-only
+Please see LICENSE files in the repository root for full details.
+```
+
+Use the comment syntax of the file type (`/* */` in Kotlin, `#` in YAML and Gradle properties). Use the current year for files created in later years. Markdown notes under `stonechat/` do not carry the header.
+
+## Merge history
+
+Upstream releases merged into `stonechat`, newest first.
+
+| Date | Upstream tag | Pull request | Conflicts and notes |
+|---|---|---|---|
+| | | | |
+
+## Ledger of edited Element files
+
+Every Element file that Stonechat changes. Each edit in the file is marked with a `STONECHAT:` comment.
+
+| Path | Reason | Milestone |
+|---|---|---|
+| `CLAUDE.md` | Load `stonechat/RULES.md` for every Claude chat, after Element's `AGENTS.md`. | M0 |

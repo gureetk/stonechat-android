@@ -1,0 +1,70 @@
+# Copyright (c) 2026 Stonechat contributors
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# Stonechat's own build. Element's workflows are disabled in the fork's Actions settings, not edited.
+# See stonechat/UPSTREAM.md for the build route and the list of disabled workflows.
+name: Stonechat build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ stonechat ]
+  pull_request:
+    branches: [ stonechat ]
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError -XX:+UseG1GC -Dkotlin.daemon.jvm.options=-Xmx4g
+
+jobs:
+  build:
+    name: Build fdroid debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: stonechat-build-${{ github.ref }}
+      # Supersede older runs of the same pull request, but build every push to stonechat.
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      # No submodules (enterprise is private) and no Git LFS (screenshots only): this is the open-source build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Same pinned actions as Element's .github/actions/setup-build, inlined so upstream changes to it cannot break this workflow.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+      - name: Use JDK 21
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Assemble fdroid debug APKs
+        run: ./gradlew :app:assembleFdroidDebug --stacktrace --no-configuration-cache
+      - name: Upload universal APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stonechat-fdroid-debug-universal
+          path: app/build/outputs/apk/fdroid/debug/*-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload arm64-v8a APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stonechat-fdroid-debug-arm64-v8a
+          path: app/build/outputs/apk/fdroid/debug/*-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 30
