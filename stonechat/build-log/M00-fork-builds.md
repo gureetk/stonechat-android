@@ -51,4 +51,12 @@ Element files edited (matches the ledger in `UPSTREAM.md`):
 - The builder's session cannot change repository settings or reach the GitHub Actions API. The proxy refuses both. The owner changes the default branch and enables/disables workflows by hand. The commit check-runs API does work, so a builder can still see whether a build passed.
 
 ## Handoff
-To be written.
+1. Build in GitHub Actions, not locally: push to your `m/NN-slug` branch and open the pull request into `stonechat`. The "Stonechat build" workflow builds `:app:assembleFdroidDebug` and attaches the APKs. Details in `stonechat/UPSTREAM.md`.
+2. You can see build results but not change settings. Reading `commits/<sha>/check-runs`, `actions/workflows` and `actions/runs` with `gh api` works. `actions/permissions` and every repository-settings write are refused by the proxy.
+3. Element's workflows are all disabled in the fork settings. After an upstream merge, new Element workflow files arrive enabled: ask the owner to disable them.
+4. Clone with `GIT_LFS_SKIP_SMUDGE=1` and no submodules. Push with `GIT_LFS_SKIP_PUSH=1 git -c push.negotiate=true push`.
+5. LFS also holds `libraries/mediaupload/impl/src/test/assets/*`. Unit tests in that module need those files, which a no-LFS clone does not have.
+6. The fork has only `develop` from upstream, no `main`. Leave `develop` alone.
+7. Git identity for commits: `gureet <noreply@git.gureet.ca>`.
+8. Copyright line for new files is in `UPSTREAM.md` ("Stonechat contributors"; the owner may still change it).
+9. The ledger has one entry: `CLAUDE.md`.

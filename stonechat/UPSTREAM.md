@@ -58,6 +58,11 @@ Disable by hand: Actions tab → the workflow → "…" → Disable workflow. Or
 for w in build build_enterprise fork-pr-notice generate_github_pages gradle-wrapper-update maestro-local nightly nightlyReports post-release pr-checks pull_request quality recordScreenshots release sonar stale-issues sync-enterprise-submodule sync-localazy sync-sas-strings tests triage-incoming triage-labelled validate-lfs; do gh workflow disable "$w.yml" -R gureetk/stonechat-android; done
 ```
 
+How GitHub shows them (checked through `gh api repos/gureetk/stonechat-android/actions/workflows`, which a builder chat can read):
+
+- GitHub lists the workflows of the **default branch**. While `develop` was the default it listed 22, because `sonar.yml` was removed on `develop` after v26.11.1. It appears once `stonechat` is the default and must then be disabled too.
+- Scheduled workflows show as `disabled_fork`: GitHub switches them off in forks by itself. The rest show as `disabled_manually` once the owner has disabled them.
+
 **After every upstream merge**, compare `.github/workflows/` with the list above. A workflow file that Element added since the last merge is enabled by default in the fork. Ask the owner to disable it and add it to the list.
 
 ## New files
