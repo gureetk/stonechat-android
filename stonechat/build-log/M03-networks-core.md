@@ -1,8 +1,8 @@
 # M03 Networks core
 
-Status: in progress (Fable audit fixes, CI pending)
+Status: done
 Date: 2026-12-07
-Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6). Not merged by the builder: the owner merges after the audit fixes below are green.
+Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6), squash-merged by the builder with the owner's approval after four audits and green CI.
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
 
 ## Result
@@ -22,7 +22,7 @@ Nothing is visible and nothing in the app calls it. A user sees no change. M4 is
   - "Stonechat networks rig test", run 47755862465: passed. Discovery found the rig bridge; the call without `user_id` got HTTP 401; refresh 1 joined the space, refresh 2 accepted 3 chats with `joinedRoomsUnavailable=false`; the outsider's room stayed invited; login `UserInput -> Complete` and logout worked.
   - "Stonechat test rig", run 47755862464: both legs green.
 - **CI round 3, after the re-audit and Carbon fixes** (commit `6eadc9b1`), all green: build run 47763026958 (APK and both unit-test tasks), networks rig run 47763027032, test rig run 47763027014 (both legs). Local JVM run before the push: 113 tests, 0 failures, 4 rig tests skipped.
-- **CI round 4, after the Fable fixes:** see the end of the audit section.
+- **CI round 4, after the Fable fixes** (commit `16fdca06`), all green: networks rig run 47765465494 passed and reported that all 3 chat invites came from the bridge bot (the outsider's did not); test rig run 47765465441 both legs green; build run 47765465391 built the APK, but its unit-test step failed twice on Maven Central `429 Too Many Requests` while downloading test libraries (junit, mockk, appyx testing), not on any test. The third attempt, at 07:19 UTC, downloaded them and both networks unit-test tasks passed (54 s). Local JVM run before the push: 115 tests, 0 failures, 4 rig tests skipped.
 
 Not verified:
 - The real Rust SDK: `spaceFiltersFlow`, `getRoomInfo`, `getJoinedRoomIds` and `joinRoom` through the SDK. A JVM unit test cannot load the SDK; `SdkBridgeRoomGateway` is tested only against Element's fakes, and the rig test replaces it with plain Matrix HTTP calls. First real run: the emulator (T1 or M4).
@@ -80,7 +80,7 @@ Recommended merging, no blockers. The owner approved fixing these first:
 
 Left for later, by the owner's choice: `placeholderNetwork` uses the host as its network ID; `onSpaceFilters` rebuilds the badge index on every emission; there is no membership-only pass (a new invite waits for the next `refresh()`); one test (`the registry's work runs in the work context it is given`) is weak; nothing tests a bridge space the user left after joining, or a gateway that throws.
 
-Result: see "CI round 4" below this table once it has run.
+Result: CI round 4, all green (see "How it was verified").
 
 ### Carbon audit (from scratch, of `21ddaa37`)
 0 blockers, 6 should-fixes, 8 nits. Checked against the code with the re-audit fixes above. None was rejected; three were already fixed by the re-audit round.
@@ -211,7 +211,8 @@ Answers:
 4. **Space filters as the source of a bridge space's chats.** As the brief asks, the gateway reads `SpaceServiceFilter.descendants`. The SDK's space graph also follows `m.space.parent` claims from other spaces the user has joined, so a space the user joined could claim to sit under the bridge space, and its rooms would then count as bridge chats. This needs the bridge space's private room ID, so it is unlikely, but the emulator run should check it, and if the gateway ever reads children directly, only `m.space.child` in the bridge space itself should count.
 5. `fi.mau.external_bridge_servers` in the well-known file is ignored (needs OpenID tokens, a later milestone).
 6. **Chats in sub-spaces (WhatsApp communities, Discord servers) are a known limit for M4 and M7.** bridgev2 puts such chats in a space of their own under the user's bridge space. The registry only takes the rooms the SDK lists for the bridge space itself, so if the SDK does not list sub-space rooms there, those chats get no badge and their invites are not auto-accepted: they still show up as ordinary chats (or pending invites), not hidden. If sub-space filters are added later, the "inviter must be the bridge bot" check must stay in place first, because the space graph also follows `m.space.parent` claims from other spaces.
-7. The production code is larger than the brief's estimate (about 2,150 lines with KDoc against about 1,500).
+7. **CI cache for test dependencies.** `setup-gradle` restores its cache read-only on pull-request branches, from the default branch's cache, and that cache has never held the networks modules' test dependencies. So every PR run downloads them from Maven Central, which rate-limited the runners on 2026-12-07 (429, with a retry-after of up to about 22 hours seen by an auditor). Fix options for the Director: run the networks unit tests once on `stonechat` so its cache holds them, or add a mirror repository, which RULES.md says needs the owner's approval.
+8. The production code is larger than the brief's estimate (about 2,150 lines with KDoc against about 1,500).
 
 ## For the next hand test
 Nothing to try: nothing in this milestone is visible or called by the app.
