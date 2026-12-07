@@ -62,7 +62,9 @@ class InboxPresenterTest {
             assertThat(awaitItem().content).isEqualTo(InboxContent.Loading)
             roomList.summaries.emit(listOf(aRoomSummary(roomId = A_ROOM_ID), aRoomSummary(roomId = A_ROOM_ID_2)))
             roomList.loadingState.emit(RoomList.LoadingState.Loaded(2))
-            val state = consumeItemsUntilPredicate { it.content is InboxContent.Rows }.last()
+            // The loading state can arrive before the new rows are built (off the main thread), as in Element's list,
+            // so wait for the rows themselves.
+            val state = consumeItemsUntilPredicate { (it.content as? InboxContent.Rows)?.rows?.isNotEmpty() == true }.last()
             val rows = (state.content as InboxContent.Rows).rows
             assertThat(rows.map { it.roomId }).containsExactly(A_ROOM_ID, A_ROOM_ID_2).inOrder()
             cancelAndIgnoreRemainingEvents()
