@@ -292,7 +292,8 @@ dependencies {
         implementation(projects.appicon.enterprise)
     } else {
         implementation(projects.features.enterprise.implFoss)
-        implementation(projects.appicon.element)
+        // STONECHAT: use the Stonechat icon module instead of appicon.element.
+        implementation(projects.appicon.stonechat)
     }
     allFeaturesImpl(project)
     implementation(projects.features.migration.api)

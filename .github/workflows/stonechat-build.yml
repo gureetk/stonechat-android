@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Stonechat contributors
+# Copyright (c) 2026 gureet
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 # Please see LICENSE files in the repository root for full details.
@@ -54,6 +54,12 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Assemble fdroid debug APKs
         run: ./gradlew :app:assembleFdroidDebug --stacktrace --no-configuration-cache
+      - name: Print application ID and label of the built APK
+        run: |
+          AAPT2=$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/aapt2 | sort -V | tail -1)
+          for apk in app/build/outputs/apk/fdroid/debug/*-arm64-v8a-debug.apk; do
+            "$AAPT2" dump badging "$apk" | grep -E "^(package: name|application-label:)" | sed -E "s/ versionCode.*//"
+          done
       - name: Upload universal APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

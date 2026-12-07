@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (c) 2026 gureet
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  ~ Please see LICENSE files in the repository root for full details.
+  -->
+<resources>
+    <!-- STONECHAT: overrides Element's English string from features/messages (the app module wins resource merging).
+         Other languages keep Element's text until M-later translations are decided. -->
+    <string name="screen_room_timeline_legacy_call">"Unsupported call. Ask if the caller can use the new Stonechat app."</string>
+</resources>

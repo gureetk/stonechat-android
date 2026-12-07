@@ -66,12 +66,16 @@ How GitHub shows them (checked through `gh api repos/gureetk/stonechat-android/a
 
 **After every upstream merge**, compare `.github/workflows/` with the list above. A workflow file that Element added since the last merge is enabled by default in the fork. Ask the owner to disable it and add it to the list.
 
+## How builders merge
+
+Builders squash-merge their own pull request once CI is green, with the title `MNN: <title>`, and open pull requests through the REST API (`gh pr create` does not work).
+
 ## New files
 
 Every new source or config file starts with:
 
 ```
-Copyright (c) 2026 Stonechat contributors
+Copyright (c) 2026 gureet
 
 SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
@@ -94,3 +98,9 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | Path | Reason | Milestone |
 |---|---|---|
 | `CLAUDE.md` | Load `stonechat/RULES.md` for every Claude chat, after Element's `AGENTS.md`. | M0 |
+| `plugins/src/main/kotlin/config/BuildTimeConfig.kt` | Application ID, name, no Firebase, Element links off. | M1 |
+| `settings.gradle.kts` | Include `:appicon:stonechat`. | M1 |
+| `app/build.gradle.kts` | Use `projects.appicon.stonechat` instead of `appicon.element`. | M1 |
+| `appconfig/src/main/kotlin/io/element/android/appconfig/ApplicationConfig.kt` | `PRODUCTION_APPLICATION_NAME` = "Stonechat". | M1 |
+| `app/src/main/res/drawable/ic_notification.xml` (new file in an Element module) | Overrides `libraries/designsystem`'s notification icon by resource merging. | M1 |
+| `app/src/main/res/values/stonechat_strings.xml` (new file in an Element module) | Overrides one English string that says "Element". | M1 |
