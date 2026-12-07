@@ -2,27 +2,125 @@
 
 Status: in progress
 Date: 2026-12-07
-Branch and pull request: `m/03-networks-core`, pull request to follow
+Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6)
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
 
 ## Result
-In progress. Code for discovery, the bridge client, the registry, membership and persistence is written, and its 74 plain unit tests pass in the builder's workspace (see "How it was verified"). CI has not run yet.
+Stonechat now has code that finds the bridges on the user's own homeserver, talks to them through the bridgev2 provisioning API, and tells the rest of the app which room belongs to which network. It joins the bridge's personal space and accepts invites to the chats inside it, so it works with or without double puppeting. It saves what it knows so badges can show on a cold start.
+
+Nothing is visible and nothing in the app calls it. A user sees no change. M4 is the first milestone that starts it.
 
 ## How it was verified
-- Builder workspace, before the first push: the `api`, `impl` and `test` sources (except `impl/.../sdk/`, which needs Element's modules) compiled and ran as a plain JVM Gradle project with the same Kotlin (2.4.21), OkHttp (5.5.1), kotlinx-serialization (1.12.0), coroutines (1.11.0), JUnit 4, Truth and Turbine versions as the version catalog, and small stand-ins for `RoomId`, `UserId` and Timber. 74 tests, 0 failures; the 4 rig tests skipped as designed. This is not the Android build.
-- CI: not yet.
+- **Builder workspace, before the first push.** The `api`, `impl` and `test` sources (except `impl/.../sdk/`, which needs Element's modules) were compiled and run as a plain JVM Gradle project with the version catalog's Kotlin (2.4.21), OkHttp (5.5.1), kotlinx-serialization (1.12.0), coroutines (1.11.0), JUnit 4, Truth and Turbine, and small stand-ins for `RoomId`, `UserId` and Timber. 74 tests, 0 failures, the 4 rig tests skipped as designed. This is not the Android build and does not count as CI.
+- **CI:** CI_RESULTS_PENDING
+
+Not verified:
+- The real Rust SDK: `spaceFiltersFlow`, `getRoomInfo`, `getJoinedRoomIds` and `joinRoom` through the SDK. A JVM unit test cannot load the SDK; `SdkBridgeRoomGateway` is tested only against Element's fakes, and the rig test replaces it with plain Matrix HTTP calls. First real run: the emulator (T1 or M4).
+- A real WhatsApp (or any production) bridge, Continuwuity, the owner's server.
+- Double puppeting (Part 8 not attempted, see Decisions).
+- Anything on a phone.
 
 ## Changes
-To be completed.
+New modules (no Element file edited):
+
+| Module | Files |
+|---|---|
+| `features/networks/api` | `BridgeRegistry.kt` (interface, `isBridgeBotRoom`), `Network.kt` (models, `RefreshResult`). Test: `BridgeRegistryApiTest` |
+| `features/networks/impl` | `discovery/BridgeDiscovery.kt`; `http/BridgeHttp.kt` (derived HTTP clients, `awaitResponse`); `client/` `ProvisioningClient.kt`, `ProvisioningDtos.kt`, `ProvisioningMappers.kt`, `LoginModels.kt`, `BridgeResult.kt`; `registry/` `DefaultBridgeRegistry.kt`, `BridgeDirectory.kt`, `BridgeRoomGateway.kt`, `BridgeRegistryStore.kt`; `sdk/` `SdkBridgeRoomGateway.kt`, `BridgeRegistryFactory.kt` |
+| `features/networks/test` | `FakeBridgeRegistry.kt` with `aNetwork`, `aNetworkLogin`, `aNetworkLoginFlow` |
+
+About 2,150 lines of production code (with KDoc) and 1,830 of tests. More than the brief's estimate of 1,500, mostly the wire models and the persistence mapping.
+
+Other new files:
+- `.github/workflows/stonechat-networks-rig.yml`: the rig test workflow.
+- `stonechat/testrig/scripts/rig_user.py`: prepares the rig users. Imports helpers from `rig_checks.py`, which is unchanged.
+- `stonechat/scripts/junit_summary.py`: JUnit results as a table in the run summary; with `--require-class` it fails when a class did not run completely.
+
+Changed Stonechat file: `.github/workflows/stonechat-build.yml` gained a unit-test step after the APK build (`:features:networks:api:testDebugUnitTest :features:networks:impl:testDebugUnitTest`), a results summary and a report upload.
+
+Element files edited: none. The ledger in `UPSTREAM.md` is unchanged.
+
+### The interface as built
+
+```kotlin
+interface BridgeRegistry {
+    val networks: StateFlow<List<Network>>              // one per bridge, including bridges with no login
+    val hiddenRoomIds: StateFlow<Set<RoomId>>           // management rooms
+    val botUserIds: StateFlow<Set<UserId>>
+    val roomBadges: StateFlow<Map<RoomId, NetworkBadge>> // added: lets the inbox recompose when badges change
+    fun networkFor(roomId: RoomId): NetworkBadge?       // a lookup in roomBadges.value
+    fun roomsOf(networkId: String): List<RoomId>
+    suspend fun refresh(): RefreshResult                // one at a time, never throws
+    fun cancelRefresh()                                 // added: stops a long invite backlog
+}
+fun isBridgeBotRoom(isDirect: Boolean, otherMemberIds: Collection<UserId>, botUserIds: Set<UserId>): Boolean
+
+Network(bridgeUrl, networkId, name, iconMxcUrl, networkUrl, botUserId, commandPrefix, managementRoomId,
+        loginFlows: List<NetworkLoginFlow>, logins: List<NetworkLogin>, reachability: BridgeReachability)
+NetworkLogin(id, name, profile: RemoteProfile, state: LoginState, stateMessage, spaceRoomId: RoomId?)
+NetworkLoginFlow(id, name: LocalizedText, description: LocalizedText?, requiredCapabilities, isSupported)
+LocalizedText(text, key?, params: Map<String, String>)
+LoginState = Connecting | Connected | TransientDisconnect | BadCredentials | UnknownError | Unknown(value)
+BridgeReachability = REACHABLE | NOT_CHECKED | UNREACHABLE | UNAUTHORISED | NOT_ALLOWED | ERROR
+NetworkBadge(networkId, name, iconMxcUrl)
+RefreshResult(discovery: FOUND | NONE_PUBLISHED | COULD_NOT_ASK, bridgeCount, reachableBridgeCount,
+              spacesJoined, spacesPending, invitesAccepted, invitesRemaining, cancelled) + needsAnotherRefresh
+```
+
+The bridge client (internal to `impl`): `ProvisioningClient.whoami`, `loginFlows`, `logins`, `startLogin(flowId, existingLoginId?)`, `submitUserInput`, `submitCookies`, `waitForStep` (display_and_wait), `cancelStep`, `cancelLogin`, `logout`, `knownVersion`. Results are `BridgeResult.Success | Failure(BridgeError)` with `BridgeError` = `Unreachable`, `TimedOut`, `Unauthorised`, `NotAllowed`, `NotFound`, `BadStep`, `MissingCapability`, `NotSupported`, `ServerError`, `MalformedAnswer`. Steps: `LoginStep.DisplayAndWait | UserInput | Cookies | Complete | Unsupported(type)`.
+
+### Which tests cover what
+
+| Area | Tests |
+|---|---|
+| Discovery | `BridgeDiscoveryTest` (19): valid list, empty list, missing file, bad JSON, wrong types, cleartext, user info, fragment and query dropped, trailing slashes and duplicates, at most 20, both places in order, offline vs none published, 5xx, timeout, no auth header |
+| Client | `ProvisioningClientTest` (26): exact path, bearer, `user_id`, `txn_id`, `login_id` and body of each call; v4 and v3 whoami, flows and steps; every step type, unknown step, field and display types; M_UNRECOGNIZED and a plain 404 falling back to v3 and being remembered; M_NOT_FOUND not falling back; every error kind; token read again after M_UNKNOWN_TOKEN; no token; unreachable; timeouts; cancelling a wait; ID escaping; the derived client's interceptors |
+| Registry and membership | `DefaultBridgeRegistryTest` (20): invited space joined, joined space untouched, left and banned spaces untouched, missing room info then present, `space_room` absent then present, invites accepted only inside the user's bridge space (outsider and another space left alone), joined rooms unreadable, rate limiting with the given wait, giving up after repeated rate limits, a 250-invite backlog in batches over three refreshes, cancelling, one refresh at a time, an unreachable bridge keeping its data without hiding others, unauthorised vs not allowed, whoami timeout, none published vs could not ask, empty and partial filter emissions, one space at two levels, cold start from the saved file with an empty first emission, burst saving |
+| Persistence | `BridgeRegistryStoreTest` (5): round trip, no file, corrupted file, unknown version, bad IDs dropped |
+| SDK adapters (CI only) | `SdkBridgeRoomGatewayTest` (4) with `FakeMatrixClient` and `FakeSpaceService`; `BridgeRegistryFactoryTest` (2): the bridge client built from Element's real `NetworkBindingContainer` client has no `DynamicHttpLoggingInterceptor`, and the token is read from `SessionStore` each call |
+| API | `BridgeRegistryApiTest` (4): bot-room function, login states, `needsAnotherRefresh` |
+| Rig | `BridgeRigTest` (4), see below |
+
+### Calls on the rig, with the version used
+RIG_RESULTS_PENDING
 
 ## Decisions
-To be completed.
+- **No dependency injection yet.** The brief allows contributing the registry to the session graph. It is not contributed: `createBridgeRegistry(...)` in `impl/.../sdk/BridgeRegistryFactory.kt` builds it from `MatrixClient`, `SessionStore`, the app's `OkHttpClient`, `BuildMeta`, `CoroutineDispatchers` and the session scope. Reason: Metro was not applied to the new modules, so a binding mistake could not break the app's graph in a milestone where nothing asks for the registry. M4 adds the `@ContributesBinding(SessionScope::class)` wrapper when it first needs it.
+- **Plain OkHttp, not Retrofit, for the provisioning client.** The v4/v3 fallback, Matrix error bodies, per-call timeouts and the "log only host, call name, status, errcode" rule are simpler to control directly. kotlinx-serialization does the JSON with its own `Json` (ignore unknown keys), not Element's `JsonProvider`.
+- **The bridge client keeps only the user-agent interceptor** (an allow-list), rather than removing the logging interceptor by name. Any interceptor Element adds later is dropped too. Redirects are off so the token cannot follow a redirect to another host.
+- **Discovery: a 5xx answer counts as "could not ask"**, like a network error; any answer below 500 (a 404 included) counts as "answered". A well-known list with only unusable URLs falls through to the next place. Cleartext is allowed by `BuildMeta.isDebuggable` (`libraries/core/.../meta/BuildMeta.kt`).
+- **v3 fallback only on `M_UNRECOGNIZED`, or a 404/405 without a Matrix error.** `M_NOT_FOUND` (unknown login) must not fall back. A version is remembered only after a successful answer, because the bridge checks auth before routing.
+- **Token retry only on `M_UNKNOWN_TOKEN`**, as the brief says; `M_MISSING_TOKEN` maps straight to `Unauthorised`.
+- **Logs name the call, not the path.** Paths can hold login IDs, and a WhatsApp login ID is a phone number. Timber logs e.g. `whoami localhost: HTTP 200`, never the path, token, body or `user_id`.
+- **Login flows needing `webauthn`, `client_http` or `client_websocket` are marked unsupported.** `webview_third_party_cookies` is not treated as blocking: it only says how the cookie web view should behave, which is M15's business.
+- **`LocalizedText.params` are flattened to strings**: numbers as their text, a nested message by its `text`. Enough for M12 to translate.
+- **The registry talks to the bridges through `BridgeDirectory`** (discovery plus `whoami`) as well as to the SDK through `BridgeRoomGateway`, so the registry tests need no HTTP and run on virtual time.
+- **Membership budget per refresh:** up to 100 invites accepted per `refresh()`, 4 at a time with 1 s between batches; `M_LIMIT_EXCEEDED` waits the given time (5 s if none, capped at 2 min) and retries up to 4 times. A space joined in one refresh gets its chats accepted in a later refresh, once sync has delivered the space and the SDK lists it. `RefreshResult.needsAnotherRefresh` tells M4 to call again.
+- **The space filters are read from when the registry is created**, after the saved file is loaded. This is not an app start-up hook: nothing creates the registry yet. Every space the SDK lists is kept in memory, but only bridge spaces are saved.
+- **Saved file:** `stonechat-bridges.json`, version 1, in `sessionPaths.cacheDirectory`, written 2 s after the last change through a temporary file and a rename. Reachability is not saved; loaded networks show `NOT_CHECKED`.
+- **`api` has a small test class** so that `:features:networks:api:testDebugUnitTest` exists: Element's build only creates the unit-test task for modules with `src/test`.
+- **The rig test uses three users** prepared by `rig_user.py`: "bridged" (logged in by the script, bridge restarted, invites pending), "outsider" (invites "bridged" to an ordinary room) and "fresh" (the Gradle test logs it in through the typed steps and out again). The Gradle test cannot restart the bridge, so the "space_room appears after the bridge connects" check uses "bridged".
+- **The rig test runs with `--rerun`**, because its environment is not a Gradle task input and a cached "skipped" result must never count.
+- **Part 8 (double puppeting) was not attempted.** The coordinator asked for an efficient run on a low usage budget; Part 8 is first in the brief's cut order.
 
 ## Problems and open questions for the Director
-To be completed.
+1. **Leaving a bridged chat.** The registry accepts every invite inside the user's bridge space. If the user leaves a bridged chat and the bridge invites them again on a new message, the next refresh accepts it. Until archive exists this cannot be told apart from a new chat. How should this interact with leaving?
+2. **Adding a bridge URL by hand.** Only URLs from the homeserver's well-known file may get the token. Should an owner be able to add one by hand (for a homeserver whose well-known they cannot edit)? It would need its own trust prompt.
+3. **For the emulator run (T1 or M4):** check that (a) `spaceFiltersFlow` lists a bridge space at all once joined, and at which level; (b) its `descendants` include chats the user is only invited to, or only joined ones (if only joined, the registry never sees the invited chats and step 2 of membership does nothing, so the gateway would need another source such as the space's `m.space.child` state); (c) `getRoomInfo` returns `INVITED` for a pending invite after sync; (d) `joinRoom` on an invite works and maps `M_LIMIT_EXCEEDED` to `ClientException.MatrixApi` with `ErrorKind.LimitExceeded`.
+4. `fi.mau.external_bridge_servers` in the well-known file is ignored (needs OpenID tokens, a later milestone).
+5. The production code is larger than the brief's estimate (about 2,150 lines with KDoc against about 1,500).
 
 ## For the next hand test
 Nothing to try: nothing in this milestone is visible or called by the app.
 
 ## Handoff
-To be completed.
+1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. Wrap it in a Metro `@ContributesBinding(SessionScope::class)` binding then.
+2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
+3. Timeouts: discovery 10 s per place; `whoami` 20 s per bridge in the registry; ordinary client calls 15 s per read, 30 s per call. `waitForStep` (display_and_wait) waits up to 180 s; `BridgeError.TimedOut` from it means "call again with the same step", which the step's `txn_id` makes safe. Cancel the coroutine to stop.
+4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient))` and the internal `LoginStep` types. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
+5. Treat rooms with no badge as normal rooms (the Tuwunel admin room is one). Hide `hiddenRoomIds`, and rooms for which `isBridgeBotRoom(...)` is true (M7 wires that).
+6. `BridgeReachability.NOT_CHECKED` means "from the saved file, not asked since start". `UNAUTHORISED` is a token problem, not a network one.
+7. The SDK has not run this code. Item 3 under open questions lists what the emulator run must check.
+8. Rig: `stonechat-networks-rig.yml` runs `BridgeRigTest` against the rig and fails when it was skipped. Locally, without the `RIG_*` variables, the class skips itself.
+9. `rig_user.py` leaves "bridged" with pending invites and never joins them; reuse it for later rig tests of the inbox.
+10. Part 8 (double puppeting on the rig) is still open.
