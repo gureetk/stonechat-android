@@ -1,0 +1,19 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# T1 step 3: the home screen shows, with the bridged chats the smoker was joined to.
+appId: ca.gureet.stonechat.debug
+---
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 120000
+- takeScreenshot: build/maestro/030-Home
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT1 != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_CHAT1}
+          timeout: 90000

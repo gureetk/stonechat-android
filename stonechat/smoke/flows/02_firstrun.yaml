@@ -1,0 +1,54 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# T1 step 2: get through the first-run screens after sign-in, as far as the real screens allow.
+# A new account has no other device and no recovery key, so the verification screen is expected to
+# offer only "Can't confirm?", which leads to resetting the digital identity.
+appId: ca.gureet.stonechat.debug
+---
+- extendedWaitUntil:
+    visible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*"
+    timeout: 120000
+- runFlow:
+    when:
+      visible: "Confirm your digital identity"
+    commands:
+      - tapOn: "Can't confirm?"
+      - extendedWaitUntil:
+          visible: "Continue"
+          timeout: 20000
+      - tapOn: "Continue"
+      - extendedWaitUntil:
+          visible: "Yes, reset now"
+          timeout: 20000
+      - tapOn: "Yes, reset now"
+      - extendedWaitUntil:
+          visible: "Enter your account password to continue"
+          timeout: 30000
+      - tapOn: "Password"
+      - inputText: ${SMOKE_PASSWORD}
+      - hideKeyboard
+      - tapOn: "Reset identity"
+      # What follows a reset is not known. Wait for whichever screen comes next.
+      - extendedWaitUntil:
+          visible: "Done|Help improve.*|Chats|Allow notifications.*|Device verified"
+          timeout: 120000
+- runFlow:
+    when:
+      visible: "Device verified"
+    commands:
+      - tapOn: "Done"
+- runFlow:
+    when:
+      visible: "Allow notifications.*"
+    commands:
+      - tapOn:
+          text: "Not now|Skip"
+          optional: true
+- runFlow:
+    when:
+      visible: "Help improve.*"
+    commands:
+      - tapOn: "Not now"
