@@ -1,8 +1,8 @@
 # M04 Networks list and QR login
 
-Status: done (the owner's three audits are fixed; not merged: the owner merges)
+Status: done (the owner's three audits are fixed; merged with the owner's approval)
 Date: 2026-12-07
-Branch and pull request: `m/04-networks-list-qr-login`, [#8](https://github.com/gureetk/stonechat-android/pull/8) (draft, not to be merged by a builder)
+Branch and pull request: `m/04-networks-list-qr-login`, [#8](https://github.com/gureetk/stonechat-android/pull/8) (squash-merged into `stonechat` with the owner's approval)
 Upstream base: Element X v26.11.1 (`stonechat` at `458e97f`, after T1)
 
 Brief: `knowledge/claude/briefs/M04-networks-list-and-qr-login.md` (in the project files), written by this chat at the coordinator's request.
@@ -189,6 +189,7 @@ On a phone with the M4 APK, signed in to a server that publishes a WhatsApp brid
 4. Back on the chat list, within a minute: the WhatsApp space under "Your spaces" and the WhatsApp chats, with no invites to accept.
 5. Leave one WhatsApp chat, then send a message to it from WhatsApp. Expect it to come back only as an invite, never joined by itself.
 6. Networks → tap WhatsApp → Disconnect. Expect it to move to Available.
+7. The background login (Open question 10). Networks → Connect WhatsApp → "Use another way to sign in" → the pairing code (on a phone where WhatsApp is on another device, or by typing the code there). Switch away from Stonechat, enter the code in WhatsApp and wait until it says linked, then come back. Expect "WhatsApp is connected", and the WhatsApp chats in the list within a minute. If instead a new code shows on return (Android stopped Stonechat meanwhile), note it: that is Open question 10, and nothing should be linked twice unless the new code is used.
 
 ## Handoff
 
@@ -199,6 +200,6 @@ On a phone with the M4 APK, signed in to a server that publishes a WhatsApp brid
 5. Previews: add new Stonechat screens to a Paparazzi module like `features/networks/uitests`. The `previews` job renders them without write access and `publish-previews` pushes the images to `ci-previews/MNN`; copy them with `git fetch origin ci-previews/MNN && git checkout FETCH_HEAD -- stonechat/build-log/img/MNN`. The job renders only `features/networks` today; extend its Gradle command for new modules.
 6. Smoke: `run_on_emulator.sh` forwards port 29320 with `adb reverse`. The invitee flow is now fatal.
 7. The Settings entry is `PreferencesRootView`'s `onOpenNetworks`; navigation is `PreferencesFlowNode.NavTarget.Networks`.
-8. PR #8 is open and must not be merged by a builder. Three owner audits (Neon, Neon follow-up, Carbon) are fixed; the owner merges.
+8. PR #8 was squash-merged after three owner audits (Neon, Neon follow-up, Carbon). The first phone test should include step 7 of the hand test (Open question 10).
 9. The login screens' logic is in `LoginScreenPresenter` and `NetworksScreenPresenter` over `NetworksBackend`; the DI presenters only build them. New login steps go in `LoginRunner` (M12 `user_input`, M15 `cookies`), keeping its one `finally` that ends the process, the start call in the clean-up scope, and `onCompleted`.
 10. Anything that sets `FLAG_SECURE` (M13's app-wide secure mode) should go through `SecureWindowFlag`, not the window directly.
