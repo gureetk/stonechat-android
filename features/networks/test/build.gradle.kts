@@ -16,4 +16,6 @@ android {
 dependencies {
     api(projects.features.networks.api)
     implementation(libs.coroutines.core)
+    implementation(projects.libraries.architecture)
+    implementation(projects.tests.testutils)
 }

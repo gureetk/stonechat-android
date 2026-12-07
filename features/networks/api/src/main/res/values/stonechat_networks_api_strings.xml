@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 gureet
+
+  SPDX-License-Identifier: AGPL-3.0-only
+  Please see LICENSE files in the repository root for full details.
+-->
+<resources>
+    <!-- The Networks entry in Settings. -->
+    <string name="stonechat_networks_settings_entry">Networks</string>
+</resources>
