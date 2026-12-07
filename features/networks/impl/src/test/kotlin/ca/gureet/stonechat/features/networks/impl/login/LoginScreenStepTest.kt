@@ -34,6 +34,14 @@ class LoginScreenStepTest {
             .isEqualTo(LoginScreenStep.Waiting(null))
         assertThat(LoginProgress.Waiting(aDisplayStep(data = null, type = DisplayType.QR)).toScreenStep(false))
             .isEqualTo(LoginScreenStep.Waiting(null))
+        // `nothing` with data: the data is not shown.
+        assertThat(LoginProgress.Waiting(aDisplayStep(data = "fake-secret", type = DisplayType.NOTHING)).toScreenStep(false))
+            .isEqualTo(LoginScreenStep.Waiting(null))
+        // Empty data is not a code.
+        assertThat(LoginProgress.Waiting(aDisplayStep(data = "", type = DisplayType.CODE)).toScreenStep(false))
+            .isEqualTo(LoginScreenStep.Waiting(null))
+        assertThat(LoginProgress.Waiting(aDisplayStep(data = "", type = DisplayType.QR)).toScreenStep(false))
+            .isEqualTo(LoginScreenStep.Waiting(null))
     }
 
     @Test

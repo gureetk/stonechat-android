@@ -59,16 +59,20 @@
     <string name="screen_stonechat_login_choose_another_way">Use another way to sign in</string>
     <string name="screen_stonechat_login_waiting">Waiting for your phone</string>
     <string name="screen_stonechat_login_qr_a11y">QR code to scan with %1$s</string>
+    <string name="screen_stonechat_login_qr_a11y_generic">QR code to scan with your phone</string>
     <string name="screen_stonechat_login_qr_refreshes">The code refreshes by itself. Your chats start appearing once the phone confirms.</string>
     <string name="screen_stonechat_login_where_data_goes">Sent only to the %1$s bridge on your own server.</string>
     <string name="screen_stonechat_login_where_data_goes_generic">Sent only to the bridge on your own server.</string>
     <string name="screen_stonechat_login_connected_title">%1$s is connected</string>
+    <string name="screen_stonechat_login_connected_title_generic">Connected</string>
     <string name="screen_stonechat_login_connected_body">Your chats will start appearing in a moment.</string>
     <string name="screen_stonechat_login_failed_title">Couldn\'t connect</string>
     <string name="screen_stonechat_login_error_expired">The sign-in expired. Try again.</string>
     <string name="screen_stonechat_login_error_bridge">The bridge said: %1$s</string>
     <string name="screen_stonechat_login_step_not_supported_title">This sign-in step isn\'t supported yet</string>
     <string name="screen_stonechat_login_step_not_supported_body">Stonechat can\'t show this step yet. Try another way to sign in.</string>
+    <string name="screen_stonechat_login_reconnect_lost_title">Start again from Networks</string>
+    <string name="screen_stonechat_login_reconnect_lost_body">Stonechat was closed while you were signing in again. Go back to Networks and tap Sign in again on the account.</string>
     <string name="screen_stonechat_login_no_flow_title">No way to sign in yet</string>
     <string name="screen_stonechat_login_no_flow_body">This network offers no way to sign in that Stonechat supports yet.</string>
 </resources>

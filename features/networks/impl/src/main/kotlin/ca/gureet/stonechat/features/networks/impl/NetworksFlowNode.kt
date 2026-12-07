@@ -17,6 +17,7 @@ import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.navmodel.backstack.BackStack
+import com.bumble.appyx.navmodel.backstack.activeElement
 import com.bumble.appyx.navmodel.backstack.operation.push
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
@@ -59,15 +60,20 @@ class NetworksFlowNode(
             NavTarget.Root -> {
                 val callback = object : NetworksListNode.Callback {
                     override fun openLogin(bridgeUrl: String, existingLoginId: String?) {
+                        // A quick second tap on Connect must not stack a second login screen.
+                        if (backstack.elements.value.activeElement is NavTarget.Login) return
                         backstack.push(NavTarget.Login(bridgeUrl, existingLoginId?.let(session::rememberReconnectLoginId)))
                     }
                 }
                 createNode<NetworksListNode>(buildContext, plugins = listOf(callback))
             }
             is NavTarget.Login -> {
+                val existingLoginId = navTarget.reconnectKey?.let(session::reconnectLoginId)
                 val inputs = NetworkLoginNode.Inputs(
                     bridgeUrl = navTarget.bridgeUrl,
-                    existingLoginId = navTarget.reconnectKey?.let(session::reconnectLoginId),
+                    existingLoginId = existingLoginId,
+                    // Restored after the app was stopped: the login to sign in again was in memory only.
+                    reconnectLost = navTarget.reconnectKey != null && existingLoginId == null,
                 )
                 createNode<NetworkLoginNode>(buildContext, plugins = listOf(inputs))
             }

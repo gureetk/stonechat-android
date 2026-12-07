@@ -27,6 +27,8 @@ class NetworkLoginStateProvider : PreviewParameterProvider<NetworkLoginState> {
                 step = LoginScreenStep.ShowQrCode(data = "2@preview-only-not-a-real-code", instructions = A_QR_INSTRUCTION),
                 flows = persistentListOf(aLoginFlowItem()),
             ),
+            aNetworkLoginState(step = LoginScreenStep.ReconnectLost, flows = persistentListOf(aLoginFlowItem())),
+            aNetworkLoginState(step = LoginScreenStep.Connected, networkName = ""),
         )
 }
 

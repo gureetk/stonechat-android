@@ -54,6 +54,13 @@ sealed interface LoginScreenStep {
 
     data class Failed(val reason: LoginFailureReason, val bridgeMessage: String? = null) : LoginScreenStep
 
+    /**
+     * "Sign in again" was open when Android stopped the app. The login to sign in again is kept in memory only (login
+     * IDs can be phone numbers), so it is lost: the person starts again from the Networks screen. Starting a new login
+     * here instead would add a second account rather than repair the first.
+     */
+    data object ReconnectLost : LoginScreenStep
+
     /** The network has no way to sign in that Stonechat supports, or is not known (any more). */
     data object NoSupportedFlow : LoginScreenStep
 }

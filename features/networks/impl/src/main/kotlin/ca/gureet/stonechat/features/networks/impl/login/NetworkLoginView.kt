@@ -68,8 +68,9 @@ fun NetworkLoginView(
     modifier: Modifier = Modifier,
 ) {
     val step = state.step
-    // A QR code or code on screen is a login secret: no screenshots, blank in recent apps.
-    SecureWindow(enabled = step is LoginScreenStep.ShowQrCode || step is LoginScreenStep.ShowCode)
+    // A QR code or code on screen is a login secret: no screenshots, blank in recent apps. Set from Starting on, so
+    // that the flag has reached the window manager before the first code is drawn.
+    SecureWindow(enabled = step.mayShowSecret(), content = step)
     val title = if (state.networkName.isEmpty()) {
         stringResource(R.string.screen_stonechat_login_title_generic)
     } else {
@@ -111,7 +112,11 @@ fun NetworkLoginView(
                     TextButton(text = stringResource(R.string.screen_stonechat_action_close), onClick = onBackClick, modifier = Modifier.fillMaxWidth())
                 }
                 LoginScreenStep.Connected -> Message(
-                    title = stringResource(R.string.screen_stonechat_login_connected_title, state.networkName),
+                    title = if (state.networkName.isEmpty()) {
+                        stringResource(R.string.screen_stonechat_login_connected_title_generic)
+                    } else {
+                        stringResource(R.string.screen_stonechat_login_connected_title, state.networkName)
+                    },
                     body = stringResource(R.string.screen_stonechat_login_connected_body),
                     isError = false,
                     modifier = Modifier.stonechatTestTag(NetworkLoginTestTags.CONNECTED),
@@ -135,6 +140,13 @@ fun NetworkLoginView(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
+                LoginScreenStep.ReconnectLost -> Message(
+                    title = stringResource(R.string.screen_stonechat_login_reconnect_lost_title),
+                    body = stringResource(R.string.screen_stonechat_login_reconnect_lost_body),
+                    isError = true,
+                ) {
+                    TextButton(text = stringResource(R.string.screen_stonechat_action_close), onClick = onBackClick, modifier = Modifier.fillMaxWidth())
                 }
                 LoginScreenStep.NoSupportedFlow -> Message(
                     title = stringResource(R.string.screen_stonechat_login_no_flow_title),
@@ -176,7 +188,11 @@ private fun ShowQrCode(state: NetworkLoginState, step: LoginScreenStep.ShowQrCod
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val qrDescription = stringResource(R.string.screen_stonechat_login_qr_a11y, state.networkName)
+        val qrDescription = if (state.networkName.isEmpty()) {
+            stringResource(R.string.screen_stonechat_login_qr_a11y_generic)
+        } else {
+            stringResource(R.string.screen_stonechat_login_qr_a11y, state.networkName)
+        }
         Box(
             modifier = Modifier
                 .size(232.dp)
@@ -354,6 +370,13 @@ private fun LoginScreenStep.Failed.describe(): String = when (reason) {
         ?.let { stringResource(R.string.screen_stonechat_login_error_bridge, it) }
         ?: stringResource(R.string.screen_stonechat_error_unknown)
     LoginFailureReason.UNKNOWN -> stringResource(R.string.screen_stonechat_error_unknown)
+}
+
+/** True from the start of a login until it ends: the steps that show, or are about to show, a QR code or a code. */
+internal fun LoginScreenStep.mayShowSecret(): Boolean = when (this) {
+    LoginScreenStep.Starting, is LoginScreenStep.ShowQrCode, is LoginScreenStep.ShowCode, is LoginScreenStep.Waiting -> true
+    LoginScreenStep.ChooseFlow, LoginScreenStep.StepNotSupported, LoginScreenStep.Connected, is LoginScreenStep.Failed,
+    LoginScreenStep.ReconnectLost, LoginScreenStep.NoSupportedFlow -> false
 }
 
 @PreviewsDayNight
