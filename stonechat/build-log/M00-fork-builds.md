@@ -44,7 +44,7 @@ Element files edited (matches the ledger in `UPSTREAM.md`):
 - Two artifacts are uploaded: the universal APK (any phone) and the arm64-v8a APK (half the size). Kept for 30 days.
 - No secrets are passed to the build (Element passes MapTiler, Sentry and PostHog keys). Map tiles in location sharing will not load in this build. That is expected for M0.
 - Element's 23 workflows: the owner said "up to you", so all 23 are disabled, not only the 14 that lack a repository check. The 9 others would only log skipped runs.
-- Copyright line for new files: "Copyright (c) 2026 Stonechat contributors". The owner asked what is normal; this was proposed and can be changed in `UPSTREAM.md`.
+- Copyright line for new files: "Copyright (c) 2026 gureet". The owner chose `gureet`; M1 corrected this line, and M02.5 fixed this log to match.
 - The license header goes on new source and config files (the workflow). Markdown notes under `stonechat/` do not carry it. `RULES.md` must stay identical to the Director's text.
 - The `STONECHAT:` marker in `CLAUDE.md` is an HTML comment, which Claude does not see when the file is loaded.
 - The owner said to squash-merge the pull request myself once its Actions build was green, instead of waiting for the phone test. This overrides RULES.md section 5 for M0. That is why the status is "partial" at merge time.
@@ -65,5 +65,5 @@ Element files edited (matches the ledger in `UPSTREAM.md`):
 6. LFS also holds `libraries/mediaupload/impl/src/test/assets/*`. Unit tests in that module need those files, which a no-LFS clone does not have.
 7. The fork has only `develop` from upstream, no `main`. Leave `develop` alone.
 8. Git identity for commits: `gureet <noreply@git.gureet.ca>`.
-9. Copyright line for new files is in `UPSTREAM.md` ("Stonechat contributors"; the owner may still change it).
+9. Copyright line for new files is in `UPSTREAM.md` ("Copyright (c) 2026 gureet", the owner's choice).
 10. The ledger has one entry: `CLAUDE.md`. If the owner has not yet reported the M0 phone test, ask before building on M0.
