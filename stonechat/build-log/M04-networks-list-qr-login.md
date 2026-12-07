@@ -1,15 +1,14 @@
 # M04 Networks list and QR login
 
-Status: in progress
+Status: done (pull request left open for the owner's audit; not merged)
 Date: 2026-12-07
-Branch and pull request: `m/04-networks-list-qr-login`, pull request to follow
+Branch and pull request: `m/04-networks-list-qr-login`, [#8](https://github.com/gureetk/stonechat-android/pull/8) (draft, not to be merged before the owner's audit)
 Upstream base: Element X v26.11.1 (`stonechat` at `458e97f`, after T1)
 
 Brief: `knowledge/claude/briefs/M04-networks-list-and-qr-login.md` (in the project files), written by this chat at the coordinator's request.
 
 ## Result
 
-Not verified in CI yet. What the code does:
 
 - The app starts the networks work for each session (`LoggedInFlowNode`): it finds the bridges, joins each bridge space the user is invited to and accepts the bridge bot's chat invites, with retries, and again when a bridge makes new chats. A user who is only invited (T1's finding) gets the space and the chats without tapping Accept.
 - Chats and spaces the user leaves or declines stay left (owner decision). They are remembered in the session's files directory, which Clear cache does not empty.
@@ -19,9 +18,28 @@ Not verified in CI yet. What the code does:
 
 ## How it was verified
 
-Nothing has run yet.
+All four checks green on the first CI run, at `b053577` (2026-12-07):
 
-Not verified: everything. A real WhatsApp login cannot run in CI.
+- **Build fdroid debug APK**: green. Then `:features:networks:api:testDebugUnitTest`, `:features:networks:impl:testDebugUnitTest` (M3's tests plus the new ones: `LeftRoomMemoryTest`, `DefaultBridgeRegistryLeftRoomsTest`, `ManualBridgesTest`, `NetworksStartupTest`, `LoginRunnerTest`, `LoginScreenStepTest`, `NetworkSectionsTest`) and Element's `DefaultPreferencesEntryPointTest`: all passed. Test counts are in the run's summary page, which a builder cannot read.
+- **Networks code against the rig** (M3's workflow): green.
+- **Render the networks previews**: 30 images (10 login states and 5 list states, day and night), committed under `stonechat/build-log/img/M04/`.
+- **Emulator smoke test**: every flow passed, including the two new ones. From the job log:
+  - `06_networks` (smoker): Settings → Networks showed "Connected", "Dummy" with the account name, "Add a bridge by address". "Connect another account" → the display-and-wait flow showed the code and "Waiting for your phone"; back cancelled it (`login/cancel localhost: HTTP 200`, `login cancelled: ok`).
+  - `05_invitee_auto_join` (only invited): the app logged `refresh: ... spacesJoined=1`, then `accepted 3 of 3 bridge invites`, then a membership pass with nothing left. The "Accept" rows went away and "Your spaces" listed `Dummy (rig-not-a-real-password)`.
+  - Discovery on the emulator: `https://example.org` answered 404, then `http://10.0.2.2:8008` gave the list; the bridge was reached at `http://localhost:29320` through `adb reverse`.
+
+Images (Paparazzi, Nexus 5 size):
+
+- `stonechat_NetworksListView_{Day,Night}_0..4.png`: all three groups; available only, refreshing; none published; could not ask; all three groups, refreshing.
+- `stonechat_NetworkLoginView_{Day,Night}_0..9.png`: QR code; choose a flow; starting; code; connected; expired; bridge error; step not supported; no supported flow; QR with one flow.
+
+Not verified:
+
+- A real WhatsApp (or any real bridge's) QR login, a refreshed QR code and a completed login on a device. The rig bridge cannot finish display-and-wait; the step loop is unit-tested only.
+- Adding a bridge by address in the app (the rig is http, and manual bridges must be https). Unit-tested only.
+- Leaving a bridged chat in the app and seeing it stay left. Unit-tested only (memory, registry and startup); not on the emulator.
+- `FLAG_SECURE` on a phone (Maestro reads the accessibility tree, so it neither proves nor disproves it).
+- Anything on the owner's phone or server.
 
 ## Changes
 
@@ -58,6 +76,31 @@ Element files edited (each marked `STONECHAT:`, all in the ledger in `UPSTREAM.m
 
 ## Problems and open questions for the Director
 
+1. **Rotation restarts a login.** The login lives in the screen's presenter, so a rotation ends it and starts a new one with a new QR code. Fine for QR; for a pairing code the user would have to type the new code. Keep the login across rotation later?
+2. **Account names on the Networks screen** are the bridge's login names, which are phone numbers for WhatsApp. That is the point of the row, but the screen can be seen over a shoulder. Hide part of the number?
+3. **"Left elsewhere" rule.** A bridge room the app saw joined and later sees only invited is treated as left on another device and never re-joined. If a bridge ever kicks and re-invites a user by itself (for example after recreating a portal), that chat would stay out until the user accepts it by hand. Not seen with the rig bridge.
+4. **The device logs name hosts** (`well-known example.org: HTTP 404`, `whoami localhost: HTTP 200`), as M3 decided. On a real install these are the user's server and bridge hosts in bug reports. Keep?
+5. **Size**: about 2,800 lines of production code, over the brief's 2,000.
+6. Previews show "+1 555 0100" as a sample account name (a fictional number).
+
 ## For the next hand test
 
+On a phone with the M4 APK, signed in to a server that publishes a WhatsApp bridge:
+
+1. Settings → **Networks**. Expect WhatsApp under "Available on your server" (or "Connected" if already linked).
+2. Tap **Connect** next to WhatsApp. Expect a QR code, "Waiting for your phone" and WhatsApp's instructions. A screenshot of this screen should come out black.
+3. On the phone with WhatsApp: Settings → Linked devices → Link a device, scan. Expect "WhatsApp is connected", then Done back to the list with WhatsApp under Connected.
+4. Back on the chat list, within a minute: the WhatsApp space under "Your spaces" and the WhatsApp chats, with no invites to accept.
+5. Leave one WhatsApp chat, then send a message to it from WhatsApp. Expect it to come back only as an invite, never joined by itself.
+6. Networks → tap WhatsApp → Disconnect. Expect it to move to Available.
+
 ## Handoff
+
+1. Each session starts `NetworksSessionStarter.start()` from `LoggedInFlowNode`. Screens ask for more work with `requestRefresh()`; the registry also has `refreshMemberships()` for new chats.
+2. `NetworksSession` (impl, `@SingleIn(SessionScope)`) owns the one `DiscoveredBridges`, the provisioning client, the registry, the manual bridges and the left-room memory. Anything new that calls a bridge must go through it.
+3. Left rooms: `stonechat-left-rooms.json` in `sessionPaths.fileDirectory`. Manual bridges: `stonechat-manual-bridges.json`, same place. The registry's index stays in the cache directory.
+4. The login screen runs `display_and_wait` only. `user_input` (M12) and `cookies` (M15) show "not supported yet"; `LoginRunner` is where they go.
+5. Previews: add new Stonechat screens to a Paparazzi module like `features/networks/uitests`. The `previews` job pushes images to `ci-previews/MNN`; copy them with `git fetch origin ci-previews/MNN && git checkout FETCH_HEAD -- stonechat/build-log/img/MNN`. The job renders only `features/networks` today; extend its Gradle command for new modules.
+6. Smoke: `run_on_emulator.sh` forwards port 29320 with `adb reverse`. The invitee flow is now fatal.
+7. The Settings entry is `PreferencesRootView`'s `onOpenNetworks`; navigation is `PreferencesFlowNode.NavTarget.Networks`.
+8. PR #8 is open for the owner's Gemini audit. The prompt is in the project files at `antigravity/M04-audit-prompt.md`.
