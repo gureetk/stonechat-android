@@ -36,7 +36,7 @@ class NetworksFlowNode(
     private val session: NetworksSession,
 ) : BaseFlowNode<NetworksFlowNode.NavTarget>(
     backstack = BackStack(
-        initialElement = NavTarget.List,
+        initialElement = NavTarget.Root,
         savedStateMap = buildContext.savedStateMap,
     ),
     buildContext = buildContext,
@@ -44,7 +44,7 @@ class NetworksFlowNode(
 ) {
     sealed interface NavTarget : Parcelable {
         @Parcelize
-        data object List : NavTarget
+        data object Root : NavTarget
 
         /**
          * [reconnectKey] stands for the login ID of a login to sign in again. Login IDs can be phone numbers, so they
@@ -56,7 +56,7 @@ class NetworksFlowNode(
 
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
         return when (navTarget) {
-            NavTarget.List -> {
+            NavTarget.Root -> {
                 val callback = object : NetworksListNode.Callback {
                     override fun openLogin(bridgeUrl: String, existingLoginId: String?) {
                         backstack.push(NavTarget.Login(bridgeUrl, existingLoginId?.let(session::rememberReconnectLoginId)))
