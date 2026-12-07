@@ -34,7 +34,7 @@ import io.element.android.libraries.designsystem.theme.messageFromOtherBackgroun
 import io.element.android.libraries.designsystem.theme.pinDigitBg
 
 /** M6: every Stonechat colour of the milestone's tables as a labelled swatch, on the canvas. Night only: the day palette is not designed. */
-@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1250)
+@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1170)
 @Composable
 internal fun PaletteSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors

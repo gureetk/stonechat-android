@@ -32,23 +32,6 @@ class StonechatColorsTest {
         val stonechat = tokens(stonechatColorsDark)
         assertThat(stonechat.keys).isEqualTo(compound.keys)
         assertThat(compound.size).isGreaterThan(100)
-        val ramp = mapOf(
-            DarkColorTokens.colorThemeBg to StonechatGraphite.canvas,
-            DarkColorTokens.colorGray100 to StonechatGraphite.gray100,
-            DarkColorTokens.colorGray200 to StonechatGraphite.gray200,
-            DarkColorTokens.colorGray300 to StonechatGraphite.gray300,
-            DarkColorTokens.colorGray400 to StonechatGraphite.gray400,
-            DarkColorTokens.colorGray500 to StonechatGraphite.gray500,
-            DarkColorTokens.colorGray600 to StonechatGraphite.gray600,
-            DarkColorTokens.colorGray700 to StonechatGraphite.gray700,
-            DarkColorTokens.colorGray800 to StonechatGraphite.gray800,
-            DarkColorTokens.colorGray900 to StonechatGraphite.gray900,
-            DarkColorTokens.colorGray1000 to StonechatGraphite.gray1000,
-            DarkColorTokens.colorGray1100 to StonechatGraphite.gray1100,
-            DarkColorTokens.colorGray1200 to StonechatGraphite.gray1200,
-            DarkColorTokens.colorGray1300 to StonechatGraphite.gray1300,
-            DarkColorTokens.colorGray1400 to StonechatGraphite.gray1400,
-        )
         val wrong = compound.filterKeys { it !in overriddenTokens }.filter { (name, value) ->
             stonechat[name] != (ramp[value] ?: value)
         }.keys
@@ -70,9 +53,10 @@ class StonechatColorsTest {
     fun `success, critical and info tokens still equal Element's`() {
         val compound = tokens(compoundColorsDark)
         val stonechat = tokens(stonechatColorsDark)
-        val semantic = compound.keys.filter { name ->
-            listOf("Success", "Critical", "Info").any { name.contains(it) } || name == "borderFocused" || name == "textLinkExternal"
-        }
+        // Tokens that point at the canvas or a grey step (for example gradientCriticalStop2) follow the ramp: the test above covers them.
+        val semantic = compound.filter { (name, value) ->
+            value !in ramp && (listOf("Success", "Critical", "Info").any { name.contains(it) } || name == "borderFocused" || name == "textLinkExternal")
+        }.keys
         assertThat(semantic).isNotEmpty()
         semantic.forEach { name -> assertThat(stonechat[name]).isEqualTo(compound[name]) }
     }
@@ -130,6 +114,24 @@ class StonechatColorsTest {
         assertThat(StonechatAliases.messageFromOtherBackground).isEqualTo(Color(0xFF222224))
         assertThat(stonechatColorsDark.bgAccentRest).isEqualTo(Color(0xFFFF8A73))
     }
+
+    private val ramp = mapOf(
+        DarkColorTokens.colorThemeBg to StonechatGraphite.canvas,
+        DarkColorTokens.colorGray100 to StonechatGraphite.gray100,
+        DarkColorTokens.colorGray200 to StonechatGraphite.gray200,
+        DarkColorTokens.colorGray300 to StonechatGraphite.gray300,
+        DarkColorTokens.colorGray400 to StonechatGraphite.gray400,
+        DarkColorTokens.colorGray500 to StonechatGraphite.gray500,
+        DarkColorTokens.colorGray600 to StonechatGraphite.gray600,
+        DarkColorTokens.colorGray700 to StonechatGraphite.gray700,
+        DarkColorTokens.colorGray800 to StonechatGraphite.gray800,
+        DarkColorTokens.colorGray900 to StonechatGraphite.gray900,
+        DarkColorTokens.colorGray1000 to StonechatGraphite.gray1000,
+        DarkColorTokens.colorGray1100 to StonechatGraphite.gray1100,
+        DarkColorTokens.colorGray1200 to StonechatGraphite.gray1200,
+        DarkColorTokens.colorGray1300 to StonechatGraphite.gray1300,
+        DarkColorTokens.colorGray1400 to StonechatGraphite.gray1400,
+    )
 
     private val accentTokens = listOf(
         "bgAccentRest", "bgAccentHovered", "bgAccentPressed", "bgAccentSelected", "bgAccentSubtle", "bgBadgeAccent", "textBadgeAccent",

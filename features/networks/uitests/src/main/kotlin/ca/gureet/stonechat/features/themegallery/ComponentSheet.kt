@@ -53,7 +53,7 @@ import io.element.android.libraries.designsystem.theme.components.TextFieldValid
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 
 /** M6: text styles in the three text colours, with the palette's greys. Built from Element's own components, Night only. */
-@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1250)
+@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1450)
 @Composable
 internal fun TextSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
@@ -91,7 +91,7 @@ internal fun TextSheetPreview() = ElementPreview {
 }
 
 /** M6: Element's own controls in the Stonechat palette: buttons, fields, switches, floating buttons, badges. Night only. */
-@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1250)
+@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1080)
 @Composable
 internal fun ControlsSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
@@ -150,7 +150,7 @@ internal fun ControlsSheetPreview() = ElementPreview {
 }
 
 /** M6: list items, section header, avatars. Night only. */
-@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1000)
+@Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 440)
 @Composable
 internal fun ListsSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors

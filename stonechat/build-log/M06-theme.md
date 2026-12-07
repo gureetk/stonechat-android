@@ -26,12 +26,13 @@ New files:
 
 Changed in Stonechat's own files: `NetworksPreviewsTest.kt` scans `ca.gureet.stonechat.features` (widened, as the M5 brief asks) and leaves the gallery to its own harness; `.github/workflows/stonechat-build.yml` runs the new unit tests and a splash colour check.
 
-Element files edited: see the ledger in `UPSTREAM.md` (13 rows, all marked `STONECHAT:`).
+Element files edited: see the ledger in `UPSTREAM.md` (14 rows, all marked `STONECHAT:`).
 
 ## Decisions
 
 1. **Dark only is forced in `ElementThemeApp`** with a one-line `Flow<Theme>.alwaysDark()` (new file) and `initial = Theme.Dark`, so the first frame is dark too. `mapToTheme` and `Theme.kt` are untouched.
 2. **`withColoredPeriod` (`AnnotatedStrings.kt`) is edited**, one line. It hard-coded Element's green for the full stop after titles on the secure backup, account deactivation and analytics opt-in screens, which stay in the app. The brief did not list it; the rule allows a line or two. It now uses `StonechatCoral.rest`.
+2b. **`MaterialColorSchemeDark.kt` is edited**, three lines. The first CI render showed the snackbar light and blue-grey: Compound's Material colour scheme names `DarkColorTokens.colorGray1000` (`surfaceTint`), `colorGray1300` (`inverseSurface`) and `colorGray300` (`scrim`) directly, which the brief's list of hard-coded greys did not include. They now use the same steps of `StonechatGraphite`.
 3. **`ElementXApplication` line done.** `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` is one line plus an import, so it was not skipped.
 4. **Widened the previews scan** to `ca.gureet.stonechat.features` (M5 has not merged), with the gallery package filtered out of the first harness so images are not rendered twice.
 5. **Chat sample draws its bubbles and composer** from design-system parts and the `ColorAliases` colours, because `features/messages/impl` is not a dependency of the previews module (the brief allows this).
@@ -47,6 +48,7 @@ Element files edited: see the ledger in `UPSTREAM.md` (13 rows, all marked `STON
   - Stonechat's own code: `NetworkLoginView.kt` `Color.White` behind the QR code. Deliberate: a QR code needs a light background to scan. Not a bug.
   - Element, left on purpose for M9: `ElementLogoAtom` shadows, `OnboardingBackground`, `LightGradientBackground` (green and blue gradients), `SunsetPage` canvas colours.
   - Element, left (not themed screens): `Slider` track colour, `ProtectedView` scrim, `LegacyColors.LinkColor` (blue), the viewfolder's log colours (debug screen).
+- M4's "Signed out. Tap to reconnect." line is Element's red (`textCriticalPrimary`) in the Networks previews; the mockup uses amber for that text. Not changed (M4's screen, and amber is available as `textWarningPrimary`).
 - Element's accent also colours sender names in group chats, now neutral (decision 3 of the brief): M10 to revisit.
 
 ## For the next hand test

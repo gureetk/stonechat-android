@@ -138,6 +138,7 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `libraries/compound/src/main/kotlin/io/element/android/compound/colors/SemanticColorsLightDark.kt` | `default` is the Stonechat pair, so the running app takes it. | M6 |
 | `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/theme/ColorAliases.kt` | Dark values of the bubble, PIN digit and special-background aliases come from `StonechatAliases`. | M6 |
 | `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/theme/ElementThemeApp.kt` | Theme is always dark (`alwaysDark()`, initial `Theme.Dark`). | M6 |
+| `libraries/compound/src/main/kotlin/io/element/android/compound/theme/MaterialColorSchemeDark.kt` | `surfaceTint`, `inverseSurface` (snackbars) and `scrim` named Element's blue-tinted grey steps; now the same Stonechat ramp steps. Three lines and an import. | M6 |
 | `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/text/AnnotatedStrings.kt` | `withColoredPeriod` used a hard-coded Element green; now `StonechatCoral.rest`. One line. | M6 |
 | `libraries/matrixmedia/impl/src/main/kotlin/io/element/android/libraries/matrixmedia/impl/DefaultInitialsAvatarBitmapGenerator.kt` | Notification avatars use the Stonechat palettes (two lines and the imports). | M6 |
 | `app/src/main/res/values/colors.xml` | Both splash colours are the canvas `#FF141415`; a CI step checks them against the palette file. | M6 |
