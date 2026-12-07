@@ -10,6 +10,7 @@ package ca.gureet.stonechat.features.networks.impl.client
 import ca.gureet.stonechat.features.networks.impl.discovery.isUnsafePathSegment
 import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.DeserializationStrategy
@@ -63,7 +64,10 @@ internal class ProvisioningClient(
     private val versions = ConcurrentHashMap<String, ApiVersion>()
 
     /** The API version this client settled on for a bridge, or null before the first answer. */
-    fun knownVersion(bridgeUrl: String): ApiVersion? = versions[bridgeUrl]
+    fun knownVersion(bridgeUrl: String): ApiVersion? = versions[versionKey(bridgeUrl)]
+
+    /** The same bridge written with or without a trailing slash shares one remembered version. */
+    private fun versionKey(bridgeUrl: String) = sanitizeBridgeUrl(bridgeUrl, allowCleartext) ?: bridgeUrl
 
     suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
         // Validated inside, so that a malformed answer does not settle the API version.
@@ -73,11 +77,13 @@ internal class ProvisioningClient(
 
     suspend fun loginFlows(bridgeUrl: String) = versioned(bridgeUrl) { version ->
         execute(bridgeUrl, "login/flows", "GET", listOf(version.path, "login", "flows"), deserializer = LoginFlowsDto.serializer())
+            .validate { dto -> dto.flows.all { it.id.isNotBlank() } }
     }.map { dto -> dto.flows.map { it.toLoginFlow() } }
 
     /** The IDs of the user's logins on the bridge. Only in v3. */
     suspend fun logins(bridgeUrl: String): BridgeResult<List<String>> =
         execute(bridgeUrl, "logins", "GET", listOf(ApiVersion.V3.path, "logins"), deserializer = LoginIdsDto.serializer())
+            .validate { dto -> dto.loginIds.all { it.isNotBlank() } }
             .map { it.loginIds }
 
     /**
@@ -159,10 +165,11 @@ internal class ProvisioningClient(
     }.map { it.toLoginStep() }
 
     private suspend fun <T> versioned(bridgeUrl: String, block: suspend (ApiVersion) -> BridgeResult<T>): BridgeResult<T> {
-        versions[bridgeUrl]?.let { return block(it) }
+        val key = versionKey(bridgeUrl)
+        versions[key]?.let { return block(it) }
         val v4 = block(ApiVersion.V4)
         if (v4 is BridgeResult.Success) {
-            versions[bridgeUrl] = ApiVersion.V4
+            versions[key] = ApiVersion.V4
             return v4
         }
         if ((v4 as BridgeResult.Failure).error != BridgeError.NotSupported) {
@@ -170,7 +177,7 @@ internal class ProvisioningClient(
             return v4
         }
         val v3 = block(ApiVersion.V3)
-        if (v3 is BridgeResult.Success) versions[bridgeUrl] = ApiVersion.V3
+        if (v3 is BridgeResult.Success) versions[key] = ApiVersion.V3
         return v3
     }
 
@@ -230,6 +237,9 @@ internal class ProvisioningClient(
                 retriedToken = true
                 continue
             }
+            // A proxy in front of the bridge may give up on a long wait before the bridge does (nginx at 60 s,
+            // Cloudflare at 100 s). For a wait, that is a timeout: call again with the same step.
+            if (wait && error?.errcode == null && (status == 408 || status == 504)) return BridgeResult.Failure(BridgeError.TimedOut)
             return BridgeResult.Failure(mapBridgeError(status, error))
         }
     }
@@ -277,7 +287,12 @@ internal class ProvisioningClient(
 private inline fun <T> BridgeResult<T>.validate(isUsable: (T) -> Boolean): BridgeResult<T> =
     if (this is BridgeResult.Success && !isUsable(value)) BridgeResult.Failure(BridgeError.MalformedAnswer) else this
 
-private fun WhoamiDto.isUsable() = network != null && bridgeBot.isNotBlank() && logins.all { it.id.isNotBlank() }
+// bridgev2 always sends a valid bot user ID, and room IDs that are absent, empty or valid. Anything else is a broken
+// answer, and must not replace what the registry knew.
+private fun WhoamiDto.isUsable() = network != null &&
+    MatrixPatterns.isUserId(bridgeBot) &&
+    (managementRoom.isNullOrEmpty() || MatrixPatterns.isRoomId(managementRoom)) &&
+    logins.all { it.id.isNotBlank() && (it.spaceRoom.isNullOrEmpty() || MatrixPatterns.isRoomId(it.spaceRoom)) }
 
 private fun LoginStepDto.isUsable() = loginId.isNotBlank() && type.isNotBlank() && stepId.isNotBlank()
 

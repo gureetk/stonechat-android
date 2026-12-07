@@ -33,7 +33,10 @@ class BridgeRegistryStoreTest {
 
     private val snapshot = RegistrySnapshot(
         networks = listOf(
-            aWhoami(managementRoom = A_MANAGEMENT_ROOM_ID.value, logins = listOf(aLogin(state = LoginState.Unknown("NEW")), aLogin(id = "b", spaceRoomId = null)))
+            aWhoami(
+                managementRoom = A_MANAGEMENT_ROOM_ID.value,
+                logins = listOf(aLogin(state = LoginState.Unknown("NEW")), aLogin(id = "b", spaceRoomId = null)),
+            )
                 .toNetwork(A_BRIDGE_URL),
         ),
         hiddenRoomIds = setOf(A_MANAGEMENT_ROOM_ID),
@@ -77,7 +80,9 @@ class BridgeRegistryStoreTest {
     @Test
     fun `bad IDs in the file are dropped, not thrown`() = runTest {
         file.parentFile!!.mkdirs()
-        file.writeText("""{"version": 1, "hidden_room_ids": ["not-a-room", "!ok:example.org"], "bot_user_ids": ["nope"], "space_rooms": {"bad": ["!x:example.org"]}}""")
+        file.writeText(
+            """{"version": 1, "hidden_room_ids": ["not-a-room", "!ok:example.org"], "bot_user_ids": ["nope"], "space_rooms": {"bad": ["!x:example.org"]}}"""
+        )
         val loaded = store().load()!!
         assertThat(loaded.hiddenRoomIds.map { it.value }).containsExactly("!ok:example.org")
         assertThat(loaded.botUserIds).isEmpty()

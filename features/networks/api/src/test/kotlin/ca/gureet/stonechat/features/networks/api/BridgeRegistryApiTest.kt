@@ -46,5 +46,22 @@ class BridgeRegistryApiTest {
         assertThat(RefreshResult(DiscoveryOutcome.FOUND, spacesJoined = 1).needsAnotherRefresh).isTrue()
         assertThat(RefreshResult(DiscoveryOutcome.FOUND, spacesPending = 1).needsAnotherRefresh).isTrue()
         assertThat(RefreshResult(DiscoveryOutcome.FOUND, invitesRemaining = 1).needsAnotherRefresh).isTrue()
+        assertThat(RefreshResult(DiscoveryOutcome.FOUND, joinedRoomsUnavailable = true).needsAnotherRefresh).isTrue()
+        assertThat(RefreshResult(DiscoveryOutcome.FOUND, spacesWaitingForRooms = 1).needsAnotherRefresh).isTrue()
+    }
+
+    @Test
+    fun `logins and profiles never print personal data`() {
+        val login = NetworkLogin(
+            id = "+10000000000",
+            name = "+10000000000",
+            profile = RemoteProfile(phone = "+10000000000", email = "user@example.org", username = "someone", name = "Test User"),
+            state = LoginState.BadCredentials,
+            stateMessage = "+10000000000 was logged out",
+            spaceRoomId = null,
+        )
+        for (text in listOf(login.toString(), login.profile.toString())) {
+            for (word in listOf("+10000000000", "user@example.org", "someone", "Test User")) assertThat(text).doesNotContain(word)
+        }
     }
 }

@@ -101,6 +101,7 @@ internal class DefaultBridgeRegistry(
 
     private val stateMutex = Mutex()
     private val refreshLock = Any()
+    private val refreshMutex = Mutex()
     private var running: Deferred<RefreshResult>? = null
     private val saveLock = Any()
     private var saveJob: Job? = null
@@ -169,7 +170,9 @@ internal class DefaultBridgeRegistry(
     }
 
     private suspend fun safeRefresh(): RefreshResult = try {
-        doRefresh()
+        // A cancelled refresh stops being "active" before it has finished unwinding (a join already sent to the SDK
+        // completes first). The next refresh waits for it here, so two never run at once.
+        refreshMutex.withLock { doRefresh() }
     } catch (e: CancellationException) {
         throw e
     } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -334,7 +337,7 @@ internal class DefaultBridgeRegistry(
             saveJob?.cancel()
             saveJob = scope.launch(workContext) {
                 delay(config.saveDelayMs)
-                store.save(snapshot())
+                store.save { snapshot() }
             }
         }
     }

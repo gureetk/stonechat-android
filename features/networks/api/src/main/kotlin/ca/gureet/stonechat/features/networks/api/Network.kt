@@ -61,8 +61,8 @@ data class NetworkLogin(
     /** The bridge's personal space for this login. Null until the bridge has made it. */
     val spaceRoomId: RoomId?,
 ) {
-    // The name, profile and state message can hold a phone number or an email: keep them out of logs.
-    override fun toString() = "NetworkLogin(id=$id, state=$state, spaceRoomId=$spaceRoomId, name=<redacted>)"
+    // The ID, name, profile and state message can hold a phone number or an email: keep them out of logs.
+    override fun toString() = "NetworkLogin(state=$state, spaceRoomId=$spaceRoomId, id=<redacted>, name=<redacted>)"
 }
 
 /** The user's profile on the remote network. Personal data: never log it. */

@@ -170,12 +170,13 @@ internal data class BridgeStateDto(
 
 @Serializable
 internal data class LoginFlowsDto(
-    val flows: List<LoginFlowDto> = emptyList(),
+    // Required: a 200 `{}` from a proxy is a malformed answer, not "no login flows".
+    val flows: List<LoginFlowDto>,
 )
 
 @Serializable
 internal data class LoginFlowDto(
-    val id: String = "",
+    val id: String,
     val name: TextDto = TextDto(""),
     val description: TextDto? = null,
     @SerialName("required_client_capabilities") val requiredClientCapabilities: List<String> = emptyList(),
@@ -183,7 +184,7 @@ internal data class LoginFlowDto(
 
 @Serializable
 internal data class LoginIdsDto(
-    @SerialName("login_ids") val loginIds: List<String> = emptyList(),
+    @SerialName("login_ids") val loginIds: List<String>,
 )
 
 @Serializable

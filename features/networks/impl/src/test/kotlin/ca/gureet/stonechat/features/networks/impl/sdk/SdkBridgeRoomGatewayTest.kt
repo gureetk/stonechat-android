@@ -78,7 +78,12 @@ class SdkBridgeRoomGatewayTest {
 
         client.joinRoomLambda = {
             Result.failure(
-                ClientException.MatrixApi(kind = ErrorKind.LimitExceeded(retryAfterMs = 1_500), code = "M_LIMIT_EXCEEDED", message = "slow down", details = null)
+                ClientException.MatrixApi(
+                    kind = ErrorKind.LimitExceeded(retryAfterMs = 1_500),
+                    code = "M_LIMIT_EXCEEDED",
+                    message = "slow down",
+                    details = null,
+                )
             )
         }
         assertThat(gateway.join(roomId)).isEqualTo(JoinOutcome.RateLimited(1_500))

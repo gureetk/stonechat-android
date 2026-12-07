@@ -382,6 +382,67 @@ class ProvisioningClientTest {
     }
 
     @Test
+    fun `a whoami answer with invalid Matrix IDs is MalformedAnswer, so saved data is kept`() = io {
+        val base = BridgeFixtures.WHOAMI_V4
+        val bad = listOf(
+            base.replace("\"@whatsappbot:example.org\"", "\"not-a-user-id\""),
+            base.replace("\"!management:example.org\"", "\"not-a-room\""),
+            base.replace("\"!space:example.org\"", "\"not-a-space\""),
+        )
+        for (body in bad) {
+            assertThat(body).isNotEqualTo(base)
+            answer(200, body)
+            assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+        }
+        // An empty or missing management room or space is fine.
+        answer(200, base.replace("\"!management:example.org\"", "\"\""))
+        assertThat(client.whoami(bridgeUrl)).isInstanceOf(BridgeResult.Success::class.java)
+    }
+
+    @Test
+    fun `an empty answer to login flows or logins is MalformedAnswer, not an empty list`() = io {
+        for (body in listOf("{}", """{"flows": [{"name": {"text": "no id"}}]}""", """{"flows": [{"id": "", "name": {"text": "blank"}}]}""")) {
+            answer(200, body)
+            assertThat(client.loginFlows(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+            assertThat(client.knownVersion(bridgeUrl)).isNull()
+        }
+        for (body in listOf("{}", """{"login_ids": ["", "login-1"]}""")) {
+            answer(200, body)
+            assertThat(client.logins(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+        }
+    }
+
+    @Test
+    fun `the remembered version does not depend on a trailing slash`() = io {
+        answer(200, BridgeFixtures.WHOAMI_V4)
+        client.whoami(bridgeUrl)
+        assertThat(client.knownVersion("$bridgeUrl/")).isEqualTo(ApiVersion.V4)
+    }
+
+    @Test
+    fun `a proxy giving up on a long wait means TimedOut, to call again`() = io {
+        answer(200, BridgeFixtures.STEP_DISPLAY_QR)
+        val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value as LoginStep.DisplayAndWait
+        answer(504, "<html>gateway timeout</html>")
+        assertThat(client.waitForStep(bridgeUrl, step)).isEqualTo(BridgeResult.Failure(BridgeError.TimedOut))
+        // OkHttp itself retries a 408 once, so give it two.
+        answer(408, "<html>request timeout</html>")
+        answer(408, "<html>request timeout</html>")
+        assertThat(client.waitForStep(bridgeUrl, step)).isEqualTo(BridgeResult.Failure(BridgeError.TimedOut))
+        // An ordinary call keeps the server error.
+        answer(504, "<html>gateway timeout</html>")
+        assertThat(client.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Failure(BridgeError.ServerError(504, null, null)))
+    }
+
+    @Test
+    fun `a complete step does not print the login ID`() = io {
+        answer(200, BridgeFixtures.STEP_COMPLETE.replace("\"login-1\"", "\"+10000000000\""))
+        val step = (client.startLogin(bridgeUrl, "x") as BridgeResult.Success).value
+        assertThat((step as LoginStep.Complete).userLoginId).isEqualTo("+10000000000")
+        assertThat(step.toString()).doesNotContain("+10000000000")
+    }
+
+    @Test
     fun `a login step without its IDs or type is MalformedAnswer`() = io {
         val bad = listOf(
             "{}",

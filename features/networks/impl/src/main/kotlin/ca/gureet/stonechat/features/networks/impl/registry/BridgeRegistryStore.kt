@@ -88,8 +88,14 @@ internal class BridgeRegistryStore(
         }
     }
 
-    suspend fun save(snapshot: RegistrySnapshot) = withContext(ioDispatcher + NonCancellable) {
-        writeMutex.withLock { write(snapshot) }
+    suspend fun save(snapshot: RegistrySnapshot): Unit = save { snapshot }
+
+    /**
+     * Takes the snapshot only once it is this save's turn to write, so that saves that queued up out of order
+     * still leave the newest state on disk.
+     */
+    suspend fun save(snapshot: suspend () -> RegistrySnapshot): Unit = withContext(ioDispatcher + NonCancellable) {
+        writeMutex.withLock { write(snapshot()) }
     }
 
     private fun write(snapshot: RegistrySnapshot) {

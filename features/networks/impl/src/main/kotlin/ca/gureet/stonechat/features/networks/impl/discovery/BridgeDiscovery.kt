@@ -147,7 +147,8 @@ internal class BridgeDiscovery(
  */
 internal fun wellKnownLocations(serverName: String?, homeserverUrl: String?, allowCleartext: Boolean): List<HttpUrl> {
     val bases = buildList {
-        serverName?.trim()?.takeIf { it.isNotEmpty() && '/' !in it && '@' !in it }?.let { add("https://$it") }
+        // A server name is a host and an optional port. Anything that could end the host early is refused.
+        serverName?.trim()?.takeIf { name -> name.isNotEmpty() && name.none { it in "/\\@?#" || it.isWhitespace() } }?.let { add("https://$it") }
         homeserverUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
     }
     return bases.mapNotNull { base ->

@@ -94,7 +94,10 @@ internal sealed interface LoginStep {
         override val txnId: String?,
         override val instructions: LocalizedText?,
         val userLoginId: String?,
-    ) : LoginStep
+    ) : LoginStep {
+        // A login ID can be a phone number: keep it out of logs.
+        override fun toString() = "Complete(loginId=$loginId, stepId=$stepId, userLoginId=<redacted>)"
+    }
 
     /** A step Stonechat cannot run: `client_http`, `webauthn`, or a type it does not know. */
     data class Unsupported(

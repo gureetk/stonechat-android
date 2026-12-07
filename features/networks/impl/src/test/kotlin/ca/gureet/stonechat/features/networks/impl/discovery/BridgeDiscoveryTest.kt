@@ -216,6 +216,13 @@ class BridgeDiscoveryTest {
     }
 
     @Test
+    fun `a server name that is not just a host and port is not asked`() {
+        for (name in listOf("evil.example.org\\example.org", "evil.example.org/x", "user@example.org", "example.org?x", "example.org#x", "a b")) {
+            assertThat(wellKnownLocations(name, null, allowCleartext = false)).isEmpty()
+        }
+    }
+
+    @Test
     fun `user info in the homeserver URL is not sent`() {
         assertThat(wellKnownLocations(null, "https://user:secret@matrix.example.org", allowCleartext = false).map { it.toString() })
             .containsExactly("https://matrix.example.org/.well-known/matrix/mautrix")

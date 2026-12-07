@@ -18,6 +18,8 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -500,6 +502,52 @@ class DefaultBridgeRegistryTest {
         assertThat(names).containsExactly("bridge-work")
         assertThat(seen).isEqualTo("joined")
     }
+
+    @Test
+    fun `a refresh after a cancel waits for the cancelled one to finish`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        gateway.memberships[A_SPACE_ID] = RoomMembership.INVITED
+        var running = 0
+        var maxRunning = 0
+        val release = CompletableDeferred<Unit>()
+        gateway.joinBehaviour = { JoinOutcome.Joined }
+        val slowGateway = object : BridgeRoomGateway by gateway {
+            override suspend fun join(roomId: RoomId): JoinOutcome {
+                running++
+                maxRunning = maxOf(maxRunning, running)
+                // Like a join already handed to the SDK: it finishes even when the refresh is cancelled.
+                withContext(NonCancellable) { release.await() }
+                running--
+                return gateway.join(roomId)
+            }
+        }
+        val registry = DefaultBridgeRegistry(directory, slowGateway, null, backgroundScope, RegistryConfig())
+        val first = async { registry.refresh() }
+        runCurrent()
+        registry.cancelRefresh()
+        val second = async { registry.refresh() }
+        runCurrent()
+        assertThat(maxRunning).isEqualTo(1)
+        release.complete(Unit)
+        assertThat(first.await().cancelled).isTrue()
+        second.await()
+        assertThat(maxRunning).isEqualTo(1)
+    }
+
+    @Test
+    fun `saves that queue up out of order still leave the newest state`() = runTest {
+        val file = File(temporaryFolder.root, REGISTRY_FILE_NAME)
+        val store = aStore(file)
+        var state = 1
+        val old = async { store.save { snapshotWith(state) } }
+        state = 2
+        val new = async { store.save { snapshotWith(state) } }
+        old.await()
+        new.await()
+        assertThat(store.load()!!.hiddenRoomIds).containsExactly(room(2))
+    }
+
+    private fun snapshotWith(n: Int) = RegistrySnapshot(emptyList(), setOf(room(n)), emptySet(), emptyMap())
 
     @Test
     fun `changes in a burst are saved once`() = runTest {

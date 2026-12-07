@@ -50,6 +50,8 @@ internal fun createBridgeHttpClient(appOkHttpClient: OkHttpClient): OkHttpClient
  * scope; the registry's own work runs on [CoroutineDispatchers.io].
  * Cleartext `http://` bridge URLs are accepted only when [BuildMeta.isDebuggable].
  * [discoveredBridges] must be the session's one instance, also given to [createProvisioningClient].
+ * Create one registry per session: bind it with `@SingleIn(SessionScope::class)` as well as `@ContributesBinding`,
+ * because each registry reads the space filters for as long as [coroutineScope] lives.
  */
 internal fun createBridgeRegistry(
     matrixClient: MatrixClient,

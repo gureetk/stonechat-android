@@ -7,8 +7,15 @@
 
 package ca.gureet.stonechat.features.networks.impl.sdk
 
+import ca.gureet.stonechat.features.networks.impl.client.BridgeError
+import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
+import io.element.android.libraries.matrix.test.FakeMatrixClient
+import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.network.di.NetworkBindingContainer
 import io.element.android.libraries.network.interceptors.DynamicHttpLoggingInterceptor
 import io.element.android.libraries.network.interceptors.UserAgentInterceptor
@@ -17,7 +24,9 @@ import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Test
 
 class BridgeRegistryFactoryTest {
@@ -46,5 +55,26 @@ class BridgeRegistryFactoryTest {
         assertThat(provider.accessToken()).isEqualTo("rotated")
         store.removeSession(A_USER_ID.value)
         assertThat(provider.accessToken()).isNull()
+    }
+
+    @Test
+    fun `a release build's client refuses a cleartext bridge, even a discovered one`() = runTest {
+        val server = MockWebServer().apply { start() }
+        try {
+            val bridgeUrl = server.url("/bridge").toString().trimEnd('/')
+            val discovered = DiscoveredBridges().apply { update(DiscoveryResult.Found(listOf(bridgeUrl))) }
+            val store = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value, accessToken = "token")))
+            val release = createProvisioningClient(
+                matrixClient = FakeMatrixClient(),
+                sessionStore = store,
+                bridgeHttpClient = createBridgeHttpClient(OkHttpClient()),
+                allowCleartext = aBuildMeta(isDebuggable = false).isDebuggable,
+                discoveredBridges = discovered,
+            )
+            assertThat(release.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+            assertThat(server.requestCount).isEqualTo(0)
+        } finally {
+            server.shutdown()
+        }
     }
 }
