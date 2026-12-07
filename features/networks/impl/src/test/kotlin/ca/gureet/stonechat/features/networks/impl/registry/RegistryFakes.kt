@@ -37,6 +37,11 @@ internal class FakeBridgeDirectory(
         return discoverResult
     }
 
+    /** Bridges the user added by hand. */
+    var manualUrls: List<String> = emptyList()
+
+    override suspend fun manualBridgeUrls(): List<String> = manualUrls
+
     override suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> {
         whoamiCalls += bridgeUrl
         return whoamiResults[bridgeUrl] ?: error("no whoami for $bridgeUrl")
