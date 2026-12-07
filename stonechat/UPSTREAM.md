@@ -98,3 +98,9 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | Path | Reason | Milestone |
 |---|---|---|
 | `CLAUDE.md` | Load `stonechat/RULES.md` for every Claude chat, after Element's `AGENTS.md`. | M0 |
+| `plugins/src/main/kotlin/config/BuildTimeConfig.kt` | Application ID, name, no Firebase, Element links off. | M1 |
+| `settings.gradle.kts` | Include `:appicon:stonechat`. | M1 |
+| `app/build.gradle.kts` | Use `projects.appicon.stonechat` instead of `appicon.element`. | M1 |
+| `appconfig/src/main/kotlin/io/element/android/appconfig/ApplicationConfig.kt` | `PRODUCTION_APPLICATION_NAME` = "Stonechat". | M1 |
+| `app/src/main/res/drawable/ic_notification.xml` (new file in an Element module) | Overrides `libraries/designsystem`'s notification icon by resource merging. | M1 |
+| `app/src/main/res/values/stonechat_strings.xml` (new file in an Element module) | Overrides one English string that says "Element". | M1 |

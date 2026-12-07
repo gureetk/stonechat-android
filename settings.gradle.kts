@@ -96,6 +96,7 @@ include(":app")
 include(":appnav")
 include(":appconfig")
 include(":appicon:element")
+include(":appicon:stonechat") // STONECHAT: Stonechat launcher icon module.
 include(":appicon:enterprise")
 include(":tests:detekt-rules")
 include(":tests:konsist")

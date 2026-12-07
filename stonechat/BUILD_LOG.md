@@ -5,3 +5,4 @@ One line per milestone. Each milestone's full log is in `build-log/`. Read the H
 | Milestone | Date | Status | Result |
 |---|---|---|---|
 | [M00 Fork builds](build-log/M00-fork-builds.md) | 2026-11-29 | done | Fork based on Element X v26.11.1 builds its fdroid debug APK in GitHub Actions. Phone test moved to the first hand-test checkpoint; default-branch switch and disabling `sonar.yml` are still with the owner. |
+| [M01 Rebrand](build-log/M01-rebrand.md) | 2026-12-06 | in progress | Stonechat name, ID, coral icon module, notification icon, Element services off. |
