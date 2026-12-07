@@ -5,10 +5,12 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
+import extension.setupDependencyInjection
 import extension.testCommonDependencies
 
 plugins {
-    id("io.element.android-library")
+    id("io.element.android-compose-library")
+    id("kotlin-parcelize")
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -16,10 +18,16 @@ android {
     namespace = "ca.gureet.stonechat.features.networks.impl"
 }
 
+setupDependencyInjection()
+
 dependencies {
     api(projects.features.networks.api)
+    implementation(projects.libraries.architecture)
     implementation(projects.libraries.core)
+    implementation(projects.libraries.designsystem)
     implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.qrcode)
+    implementation(projects.libraries.uiStrings)
     implementation(projects.libraries.network)
     implementation(projects.libraries.sessionStorage.api)
     implementation(libs.coroutines.core)

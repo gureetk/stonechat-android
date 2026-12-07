@@ -18,6 +18,7 @@ android {
 dependencies {
     api(projects.libraries.matrix.api)
     api(libs.coroutines.core)
+    implementation(projects.libraries.architecture)
 
     testCommonDependencies(libs)
 }
