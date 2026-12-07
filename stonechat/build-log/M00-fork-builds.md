@@ -1,6 +1,6 @@
 # M00 Fork builds
 
-Status: partial. All builder work is done and builds in CI. Waiting on the owner: the phone test and switching the default branch to `stonechat`.
+Status: done. The phone test has moved to the first hand-test checkpoint (after M4). Still with the owner: switching the default branch to `stonechat`, and disabling `sonar.yml` once `stonechat` is the default branch.
 Date: 2026-11-29
 Branch and pull request: `m/00-fork-builds` → `stonechat`, [pull request #1](https://github.com/gureetk/stonechat-android/pull/1), squash-merged by the builder when CI was green, as the owner asked
 Upstream base: `v26.11.1` (commit `3a61e4fdcd2d0ec316d33bcaad753837152119e9`, 2026-11-17)
