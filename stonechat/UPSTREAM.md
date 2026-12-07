@@ -104,3 +104,4 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `appconfig/src/main/kotlin/io/element/android/appconfig/ApplicationConfig.kt` | `PRODUCTION_APPLICATION_NAME` = "Stonechat". | M1 |
 | `app/src/main/res/drawable/ic_notification.xml` (new file in an Element module) | Overrides `libraries/designsystem`'s notification icon by resource merging. | M1 |
 | `app/src/main/res/values/stonechat_strings.xml` (new file in an Element module) | Overrides one English string that says "Element". | M1 |
+| `README.md` | Rewritten for Stonechat: what it is, credit to Element X, license, how it is built. | Post-M1 |
