@@ -45,10 +45,11 @@ internal fun createBridgeHttpClient(appOkHttpClient: OkHttpClient): OkHttpClient
 
 /**
  * Builds the registry for one session. Nothing calls this yet: M4 decides when the registry is created and
- * when [BridgeRegistry.refresh] runs. [coroutineScope] should be the session's scope.
+ * when [BridgeRegistry.refresh] runs, and binds it from inside this module. [coroutineScope] should be the session's
+ * scope; the registry's own work runs on [CoroutineDispatchers.io].
  * Cleartext `http://` bridge URLs are accepted only when [BuildMeta.isDebuggable].
  */
-fun createBridgeRegistry(
+internal fun createBridgeRegistry(
     matrixClient: MatrixClient,
     sessionStore: SessionStore,
     appOkHttpClient: OkHttpClient,
@@ -57,16 +58,18 @@ fun createBridgeRegistry(
     coroutineScope: CoroutineScope,
 ): BridgeRegistry {
     val bridgeClient = createBridgeHttpClient(appOkHttpClient)
+    val allowCleartext = buildMeta.isDebuggable
     return DefaultBridgeRegistry(
         directory = HttpBridgeDirectory(
             serverName = matrixClient.userIdServerName(),
             homeserverUrl = matrixClient.homeserverUrl,
-            discovery = BridgeDiscovery(bridgeClient, allowCleartext = buildMeta.isDebuggable),
-            client = createProvisioningClient(matrixClient, sessionStore, bridgeClient),
+            discovery = BridgeDiscovery(bridgeClient, allowCleartext = allowCleartext),
+            client = createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext),
         ),
         gateway = SdkBridgeRoomGateway(matrixClient),
-        store = BridgeRegistryStore(File(matrixClient.sessionPaths.cacheDirectory, REGISTRY_FILE_NAME), dispatchers.io),
+        store = BridgeRegistryStore(File(matrixClient.sessionPaths.cacheDirectory, REGISTRY_FILE_NAME), dispatchers.io, allowCleartext),
         scope = coroutineScope,
+        workContext = dispatchers.io,
     )
 }
 
@@ -75,9 +78,11 @@ internal fun createProvisioningClient(
     matrixClient: MatrixClient,
     sessionStore: SessionStore,
     bridgeHttpClient: OkHttpClient,
+    allowCleartext: Boolean,
 ) = ProvisioningClient(
     userId = matrixClient.sessionId,
     tokens = SessionStoreAccessTokenProvider(sessionStore, matrixClient.sessionId),
     httpClient = bridgeHttpClient,
     waitHttpClient = deriveWaitHttpClient(bridgeHttpClient),
+    allowCleartext = allowCleartext,
 )

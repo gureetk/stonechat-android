@@ -119,15 +119,17 @@ internal data class ErrorDto(
     val error: String? = null,
 )
 
+// `network`, `login_flows`, `bridge_bot` and `logins` are required by the API and have no default here:
+// a 200 answer without them (a proxy page, a starting bridge) is a malformed answer, not "no logins".
 @Serializable
 internal data class WhoamiDto(
-    val network: BridgeNameDto? = null,
-    @SerialName("login_flows") val loginFlows: List<LoginFlowDto> = emptyList(),
+    val network: BridgeNameDto?,
+    @SerialName("login_flows") val loginFlows: List<LoginFlowDto>,
     val homeserver: String? = null,
-    @SerialName("bridge_bot") val bridgeBot: String? = null,
+    @SerialName("bridge_bot") val bridgeBot: String,
     @SerialName("command_prefix") val commandPrefix: String? = null,
     @SerialName("management_room") val managementRoom: String? = null,
-    val logins: List<WhoamiLoginDto> = emptyList(),
+    val logins: List<WhoamiLoginDto>,
 )
 
 @Serializable
@@ -141,7 +143,7 @@ internal data class BridgeNameDto(
 
 @Serializable
 internal data class WhoamiLoginDto(
-    val id: String = "",
+    val id: String,
     val name: String = "",
     val profile: RemoteProfileDto = RemoteProfileDto(),
     val state: BridgeStateDto = BridgeStateDto(),
@@ -185,15 +187,10 @@ internal data class LoginIdsDto(
 )
 
 @Serializable
-internal data class StartLoginBodyDto(
-    @SerialName("client_capabilities") val clientCapabilities: List<String> = emptyList(),
-)
-
-@Serializable
 internal data class LoginStepDto(
-    @SerialName("login_id") val loginId: String = "",
-    val type: String = "",
-    @SerialName("step_id") val stepId: String = "",
+    @SerialName("login_id") val loginId: String,
+    val type: String,
+    @SerialName("step_id") val stepId: String,
     @SerialName("txn_id") val txnId: String? = null,
     val instructions: TextDto? = null,
     @SerialName("display_and_wait") val displayAndWait: DisplayAndWaitDto? = null,

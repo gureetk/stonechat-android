@@ -8,8 +8,11 @@
 package ca.gureet.stonechat.features.networks.impl.http
 
 import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.CookieJar
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -39,7 +42,14 @@ internal fun deriveBridgeHttpClient(
         .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(timeoutSeconds * 2, TimeUnit.SECONDS)
+        // Set explicitly, so nothing the app's client gains in a later Element release reaches bridge calls:
+        // no redirects (the token must not follow one), no HTTP cache, no event listener, no cookies, no authenticator.
         .followRedirects(false)
+        .followSslRedirects(false)
+        .cache(null)
+        .eventListener(EventListener.NONE)
+        .cookieJar(CookieJar.NO_COOKIES)
+        .authenticator(Authenticator.NONE)
         .build()
 }
 
@@ -54,16 +64,37 @@ internal fun deriveWaitHttpClient(bridgeClient: OkHttpClient, waitSeconds: Long 
         .build()
 }
 
-/** Runs the call, cancelling it when the coroutine is cancelled. */
-internal suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
+/** An HTTP status and the answer's body, read in full. */
+internal data class HttpAnswer(val code: Int, val body: String)
+
+/**
+ * Runs the call and reads the whole body on OkHttp's own thread, never on the caller's: the caller may be
+ * on the main thread (the session scope is). The call is cancelled when the coroutine is cancelled, also while
+ * the body is being read. A body longer than [maxBytes] fails with an [IOException].
+ */
+internal suspend fun Call.awaitAnswer(maxBytes: Long = MAX_ANSWER_BYTES): HttpAnswer = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) {
-            continuation.resume(response) { _, value, _ -> value.close() }
+            val answer = try {
+                response.use { readAnswer(it, maxBytes) }
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                continuation.resumeWithException(e as? IOException ?: IOException(e.javaClass.simpleName))
+                return
+            }
+            continuation.resume(answer) { _, _, _ -> }
         }
 
         override fun onFailure(call: Call, e: IOException) {
             continuation.resumeWithException(e)
         }
     })
+}
+
+internal const val MAX_ANSWER_BYTES = 1024L * 1024L
+
+private fun readAnswer(response: Response, maxBytes: Long): HttpAnswer {
+    val source = response.body.source()
+    if (source.request(maxBytes + 1)) throw IOException("answer longer than $maxBytes bytes")
+    return HttpAnswer(response.code, source.buffer.readUtf8())
 }

@@ -7,7 +7,7 @@
 
 package ca.gureet.stonechat.features.networks.impl.discovery
 
-import ca.gureet.stonechat.features.networks.impl.http.awaitResponse
+import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -25,16 +25,20 @@ private const val TAG = "StonechatBridges"
 private const val WELL_KNOWN_PATH = ".well-known/matrix/mautrix"
 private const val BRIDGES_KEY = "fi.mau.bridges"
 internal const val MAX_BRIDGES = 20
+private const val MAX_WELL_KNOWN_BYTES = 64L * 1024L
 
 /** What the homeserver publishes about its bridges. */
 internal sealed interface DiscoveryResult {
     /** At least one usable bridge URL. */
     data class Found(val bridgeUrls: List<String>) : DiscoveryResult
 
-    /** At least one place answered (a 404 included), and none gave a usable list. */
+    /** Every place answered cleanly (a 404 included), and none gave a usable list. Only then may known bridges be forgotten. */
     data object NonePublished : DiscoveryResult
 
-    /** No place answered: offline, timeout, TLS error or server error. */
+    /**
+     * No usable list, and at least one place could not be asked: offline, timeout, TLS error, a server error,
+     * 408, 429, a redirect, or a 200 whose body is not JSON (a captive portal). Known data must be kept.
+     */
     data object CouldNotAsk : DiscoveryResult
 }
 
@@ -51,26 +55,30 @@ internal class BridgeDiscovery(
     timeoutSeconds: Long = 10,
 ) {
     // No auth header is ever sent here. The call timeout bounds connect, TLS and read together.
-    private val client = httpClient.newBuilder().callTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
+    // A redirect is not followed: it counts as "could not ask".
+    private val client = httpClient.newBuilder()
+        .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     suspend fun discover(serverName: String?, homeserverUrl: String?): DiscoveryResult =
-        discoverAt(wellKnownLocations(serverName, homeserverUrl))
+        discoverAt(wellKnownLocations(serverName, homeserverUrl, allowCleartext))
 
     /** Asks each well-known URL in order. The first one with a usable list wins. */
     suspend fun discoverAt(locations: List<HttpUrl>): DiscoveryResult {
-        var anyAnswer = false
+        var anyFailure = locations.isEmpty()
         for (location in locations) {
             when (val answer = fetch(location)) {
                 is FetchAnswer.List -> {
                     val urls = sanitizeBridgeUrls(answer.entries, allowCleartext)
                     if (urls.isNotEmpty()) return DiscoveryResult.Found(urls)
-                    anyAnswer = true
                 }
-                FetchAnswer.Answered -> anyAnswer = true
-                FetchAnswer.Failed -> Unit
+                FetchAnswer.Answered -> Unit
+                FetchAnswer.Failed -> anyFailure = true
             }
         }
-        return if (anyAnswer) DiscoveryResult.NonePublished else DiscoveryResult.CouldNotAsk
+        return if (anyFailure) DiscoveryResult.CouldNotAsk else DiscoveryResult.NonePublished
     }
 
     private sealed interface FetchAnswer {
@@ -82,13 +90,18 @@ internal class BridgeDiscovery(
     private suspend fun fetch(url: HttpUrl): FetchAnswer {
         val request = Request.Builder().url(url).get().header("Accept", "application/json").build()
         return try {
-            client.newCall(request).awaitResponse().use { response ->
-                Timber.tag(TAG).d("well-known ${url.host}: HTTP ${response.code}")
-                when {
-                    response.code >= 500 -> FetchAnswer.Failed
-                    !response.isSuccessful -> FetchAnswer.Answered
-                    else -> parseWellKnown(response.body.string())?.let { FetchAnswer.List(it) } ?: FetchAnswer.Answered
+            val answer = client.newCall(request).awaitAnswer(MAX_WELL_KNOWN_BYTES)
+            Timber.tag(TAG).d("well-known ${url.host}: HTTP ${answer.code}")
+            when (answer.code) {
+                in 200..299 -> when (val parsed = parseWellKnown(answer.body)) {
+                    WellKnown.NotJson -> FetchAnswer.Failed
+                    WellKnown.NoList -> FetchAnswer.Answered
+                    is WellKnown.Entries -> FetchAnswer.List(parsed.urls)
                 }
+                // Transient, or not an answer from this place: try again later, forget nothing.
+                in 300..399, 408, 429 -> FetchAnswer.Failed
+                in 400..499 -> FetchAnswer.Answered
+                else -> FetchAnswer.Failed
             }
         } catch (e: CancellationException) {
             throw e
@@ -104,16 +117,20 @@ internal class BridgeDiscovery(
 
 /**
  * The places to ask, in order: the server name of the user's Matrix ID over https, then the homeserver URL.
- * Either can be null. Duplicates are asked once.
+ * Either can be null. Duplicates are asked once. An `http://` homeserver URL is asked only when [allowCleartext],
+ * because a list read over cleartext could name any bridge, and that bridge would get the token.
  */
-internal fun wellKnownLocations(serverName: String?, homeserverUrl: String?): List<HttpUrl> {
+internal fun wellKnownLocations(serverName: String?, homeserverUrl: String?, allowCleartext: Boolean): List<HttpUrl> {
     val bases = buildList {
         serverName?.trim()?.takeIf { it.isNotEmpty() && '/' !in it && '@' !in it }?.let { add("https://$it") }
         homeserverUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
     }
     return bases.mapNotNull { base ->
         val url = base.toHttpUrlOrNull() ?: return@mapNotNull null
+        if (!url.isHttps && !allowCleartext) return@mapNotNull null
         url.newBuilder()
+            .username("")
+            .password("")
             .encodedPath("/")
             .query(null)
             .fragment(null)
@@ -122,16 +139,27 @@ internal fun wellKnownLocations(serverName: String?, homeserverUrl: String?): Li
     }.distinct()
 }
 
-/** Reads the bridge list from the well-known file. Null when the file is not JSON or has no list. */
-internal fun parseWellKnown(body: String): List<String>? {
+internal sealed interface WellKnown {
+    /** Not a JSON object: a captive portal, an HTML error page, a cut-off answer. */
+    data object NotJson : WellKnown
+
+    /** A JSON object without a usable `fi.mau.bridges` list. `fi.mau.external_bridge_servers` is ignored on purpose. */
+    data object NoList : WellKnown
+
+    data class Entries(val urls: List<String>) : WellKnown
+}
+
+/** Reads the bridge list from the well-known file. */
+internal fun parseWellKnown(body: String): WellKnown {
     val root = try {
         Json.parseToJsonElement(body)
     } catch (e: IllegalArgumentException) {
         // kotlinx.serialization's SerializationException is an IllegalArgumentException.
-        return null
+        return WellKnown.NotJson
     }
-    val list = (root as? JsonObject)?.get(BRIDGES_KEY) as? JsonArray ?: return null
-    return list.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+    if (root !is JsonObject) return WellKnown.NotJson
+    val list = root[BRIDGES_KEY] as? JsonArray ?: return WellKnown.NoList
+    return WellKnown.Entries(list.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content })
 }
 
 /**
@@ -140,12 +168,35 @@ internal fun parseWellKnown(body: String): List<String>? {
  */
 internal fun sanitizeBridgeUrls(entries: List<String>, allowCleartext: Boolean): List<String> {
     return entries.asSequence()
-        .map { it.trim() }
-        .filter { it.startsWith("https://", ignoreCase = true) || (allowCleartext && it.startsWith("http://", ignoreCase = true)) }
-        .mapNotNull { it.toHttpUrlOrNull() }
-        .filter { it.username.isEmpty() && it.password.isEmpty() && it.fragment == null && it.query == null }
-        .map { it.toString().trimEnd('/') }
+        .mapNotNull { sanitizeBridgeUrl(it, allowCleartext) }
         .distinct()
         .take(MAX_BRIDGES)
         .toList()
+}
+
+/** One bridge URL as [sanitizeBridgeUrls] keeps it, or null when it may not receive the token. */
+internal fun sanitizeBridgeUrl(entry: String, allowCleartext: Boolean): String? {
+    val trimmed = entry.trim()
+    val schemeOk = trimmed.startsWith("https://", ignoreCase = true) || (allowCleartext && trimmed.startsWith("http://", ignoreCase = true))
+    if (!schemeOk) return null
+    // Checked on the raw text, because OkHttp resolves `.` and `..` while it parses.
+    if (rawPathSegments(trimmed).any { it.isNotEmpty() && isUnsafePathSegment(it) }) return null
+    val url = trimmed.toHttpUrlOrNull() ?: return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null || url.query != null) return null
+    if (url.pathSegments.any { isUnsafePathSegment(it) && it.isNotEmpty() }) return null
+    return url.toString().trimEnd('/')
+}
+
+/** The path of [url] split on `/` and `\` (which OkHttp also treats as a separator), before any normalisation. */
+private fun rawPathSegments(url: String): List<String> {
+    val afterScheme = url.substringAfter("://")
+    val pathStart = afterScheme.indexOfFirst { it == '/' || it == '\\' }
+    if (pathStart < 0) return emptyList()
+    return afterScheme.substring(pathStart + 1).substringBefore('?').substringBefore('#').split('/', '\\')
+}
+
+/** Empty, `.` or `..` (also percent-encoded): OkHttp drops or resolves these, which could move a call out of its path. */
+internal fun isUnsafePathSegment(segment: String): Boolean {
+    val decoded = segment.replace("%2e", ".", ignoreCase = true)
+    return decoded.isBlank() || decoded.all { it == '.' }
 }

@@ -60,7 +60,10 @@ data class NetworkLogin(
     val stateMessage: String?,
     /** The bridge's personal space for this login. Null until the bridge has made it. */
     val spaceRoomId: RoomId?,
-)
+) {
+    // The name, profile and state message can hold a phone number or an email: keep them out of logs.
+    override fun toString() = "NetworkLogin(id=$id, state=$state, spaceRoomId=$spaceRoomId, name=<redacted>)"
+}
 
 /** The user's profile on the remote network. Personal data: never log it. */
 data class RemoteProfile(
@@ -69,7 +72,9 @@ data class RemoteProfile(
     val username: String? = null,
     val name: String? = null,
     val avatarMxcUrl: String? = null,
-)
+) {
+    override fun toString() = "RemoteProfile(<redacted>)"
+}
 
 /** The state of a login, from the bridge's `state_event`. */
 sealed interface LoginState {
@@ -137,10 +142,12 @@ data class RefreshResult(
     val invitesRemaining: Int = 0,
     /** True when the refresh was cancelled before it finished. */
     val cancelled: Boolean = false,
+    /** True when the user's joined rooms could not be read, so invites in joined bridge spaces were not checked. */
+    val joinedRoomsUnavailable: Boolean = false,
 ) {
     /** True when calling [BridgeRegistry.refresh] again soon would make progress. */
     val needsAnotherRefresh: Boolean
-        get() = spacesJoined > 0 || spacesPending > 0 || invitesRemaining > 0
+        get() = spacesJoined > 0 || spacesPending > 0 || invitesRemaining > 0 || joinedRoomsUnavailable
 }
 
 enum class DiscoveryOutcome {

@@ -65,6 +65,7 @@ class BridgeRigTest {
         tokens = { token },
         httpClient = httpClient,
         waitHttpClient = deriveWaitHttpClient(httpClient, waitSeconds = 60),
+        allowCleartext = true,
     )
 
     private fun io(block: suspend () -> Unit) = runBlocking { withContext(Dispatchers.IO) { block() } }
@@ -81,8 +82,8 @@ class BridgeRigTest {
     fun `discovery finds the rig bridge through the well-known file`() = io {
         val found = BridgeDiscovery(httpClient, allowCleartext = true).discover(serverName = null, homeserverUrl = homeserver)
         assertThat(found).isEqualTo(DiscoveryResult.Found(listOf("http://localhost:29320")))
-        // The same file without the debug flag gives nothing usable, because the rig bridge is cleartext.
-        assertThat(BridgeDiscovery(httpClient, allowCleartext = false).discover(null, homeserver)).isEqualTo(DiscoveryResult.NonePublished)
+        // Without the debug flag the cleartext rig homeserver is not even asked, and known bridges would be kept.
+        assertThat(BridgeDiscovery(httpClient, allowCleartext = false).discover(null, homeserver)).isEqualTo(DiscoveryResult.CouldNotAsk)
         report("discovery: http://localhost:29320 from $homeserver/.well-known/matrix/mautrix")
     }
 

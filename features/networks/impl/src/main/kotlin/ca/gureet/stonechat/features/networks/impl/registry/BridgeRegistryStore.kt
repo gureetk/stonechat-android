@@ -19,7 +19,11 @@ import ca.gureet.stonechat.features.networks.impl.client.toUserIdOrNull
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CancellationException
+import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -45,12 +49,19 @@ internal data class RegistrySnapshot(
 /**
  * Saves the registry to a versioned JSON file in the session's cache directory.
  * The file holds remote account names, which may be phone numbers: it stays in app-private storage and is never logged.
- * A file that cannot be read, or has another version, is ignored.
+ * A file that cannot be read, or has another version, is ignored. A saved bridge URL that would not pass discovery
+ * now (for example `http://` in a release build) is dropped on load.
+ *
+ * Saves run one at a time and are not stopped half way by cancellation. Each writes a temporary file and renames it
+ * over the old one, so the old file stays whole if a save fails.
  */
 internal class BridgeRegistryStore(
     private val file: File,
     private val ioDispatcher: CoroutineDispatcher,
+    private val allowCleartext: Boolean,
 ) {
+    private val writeMutex = Mutex()
+
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -64,7 +75,7 @@ internal class BridgeRegistryStore(
                 Timber.tag(TAG).d("saved registry has version ${dto.version}, ignored")
                 return@withContext null
             }
-            dto.toSnapshot()
+            dto.toSnapshot(allowCleartext)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -77,17 +88,20 @@ internal class BridgeRegistryStore(
         }
     }
 
-    suspend fun save(snapshot: RegistrySnapshot) = withContext(ioDispatcher) {
+    suspend fun save(snapshot: RegistrySnapshot) = withContext(ioDispatcher + NonCancellable) {
+        writeMutex.withLock { write(snapshot) }
+    }
+
+    private fun write(snapshot: RegistrySnapshot) {
         try {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "${file.name}.tmp")
             tmp.writeText(json.encodeToString(RegistryFileDto.serializer(), snapshot.toDto()))
+            // On Android (and Linux) a rename replaces the target in one step. If it fails, the old file is kept.
             if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
+                tmp.delete()
+                Timber.tag(TAG).w("registry could not be saved: rename failed")
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: IOException) {
             Timber.tag(TAG).w("registry could not be saved: ${e.javaClass.simpleName}")
         } catch (e: SerializationException) {
@@ -157,8 +171,10 @@ private fun RegistrySnapshot.toDto() = RegistryFileDto(
     spaceRooms = spaceRooms.entries.associate { (space, rooms) -> space.value to rooms.map { it.value } },
 )
 
-private fun RegistryFileDto.toSnapshot() = RegistrySnapshot(
-    networks = networks.map { it.toNetwork() },
+private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapshot(
+    networks = networks.mapNotNull { network ->
+        sanitizeBridgeUrl(network.bridgeUrl, allowCleartext)?.let { network.copy(bridgeUrl = it).toNetwork() }
+    },
     hiddenRoomIds = hiddenRoomIds.mapNotNull { it.toRoomIdOrNull() }.toSet(),
     botUserIds = botUserIds.mapNotNull { it.toUserIdOrNull() }.toSet(),
     spaceRooms = spaceRooms.entries.mapNotNull { (space, rooms) ->

@@ -113,6 +113,7 @@ def main():
     if not reg_token or not password:
         raise RigFailure("RIG_REG_TOKEN and RIG_USER_PASSWORD must be set (source .rig/env)")
     mask(password)
+    mask(reg_token)
 
     bridge = find_bridge(hs)
     bridged_token, bridged_id = register(hs, "bridged", password, reg_token)

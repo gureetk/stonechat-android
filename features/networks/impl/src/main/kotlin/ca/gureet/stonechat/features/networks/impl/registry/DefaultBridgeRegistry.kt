@@ -42,6 +42,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "StonechatBridges"
 
@@ -68,6 +70,9 @@ internal data class RegistryConfig(
  * On creation it loads the saved state and starts reading the SDK's space filters. Nothing else happens until
  * [refresh] is called: discovery, `whoami` for each bridge, then joining the bridge spaces and accepting invites
  * to the chats inside them. Invites to rooms outside the user's own bridge spaces are never accepted.
+ *
+ * [workContext] is added to everything the registry starts in [scope]. The session scope runs on the main thread,
+ * so production passes the IO dispatcher here.
  */
 internal class DefaultBridgeRegistry(
     private val directory: BridgeDirectory,
@@ -75,6 +80,7 @@ internal class DefaultBridgeRegistry(
     private val store: BridgeRegistryStore?,
     private val scope: CoroutineScope,
     private val config: RegistryConfig = RegistryConfig(),
+    private val workContext: CoroutineContext = EmptyCoroutineContext,
 ) : BridgeRegistry {
     private val networksState = MutableStateFlow<List<Network>>(emptyList())
     private val hiddenState = MutableStateFlow<Set<RoomId>>(emptySet())
@@ -84,6 +90,13 @@ internal class DefaultBridgeRegistry(
     /** Every space the SDK has listed, with its rooms. Only bridge spaces are saved. */
     @Volatile
     private var spaceRooms: Map<RoomId, List<RoomId>> = emptyMap()
+
+    /**
+     * Spaces whose rooms came from the SDK in this run, not only from the saved file. Invites are accepted only
+     * in these, so that a room that has since left a bridge space is never joined from stale data.
+     */
+    @Volatile
+    private var liveSpaces: Set<RoomId> = emptySet()
 
     private val stateMutex = Mutex()
     private val refreshLock = Any()
@@ -99,7 +112,7 @@ internal class DefaultBridgeRegistry(
     override val botUserIds: StateFlow<Set<UserId>> = botsState.asStateFlow()
     override val roomBadges: StateFlow<Map<RoomId, NetworkBadge>> = badgesState.asStateFlow()
 
-    private val loadJob: Job = scope.launch {
+    private val loadJob: Job = scope.launch(workContext) {
         val saved = store?.load() ?: return@launch
         stateMutex.withLock {
             spaceRooms = saved.spaceRooms
@@ -111,7 +124,7 @@ internal class DefaultBridgeRegistry(
     }
 
     init {
-        scope.launch {
+        scope.launch(workContext) {
             loadJob.join()
             try {
                 gateway.spaceFilters.collect { onSpaceFilters(it) }
@@ -136,7 +149,7 @@ internal class DefaultBridgeRegistry(
 
     override suspend fun refresh(): RefreshResult {
         val job = synchronized(refreshLock) {
-            running?.takeIf { it.isActive } ?: scope.async { safeRefresh() }.also { running = it }
+            running?.takeIf { it.isActive } ?: scope.async(workContext) { safeRefresh() }.also { running = it }
         }
         return try {
             job.await()
@@ -204,6 +217,7 @@ internal class DefaultBridgeRegistry(
             spacesPending = membership.spacesPending,
             invitesAccepted = membership.invitesAccepted,
             invitesRemaining = membership.invitesRemaining,
+            joinedRoomsUnavailable = membership.joinedRoomsUnavailable,
         )
     }
 
@@ -212,6 +226,7 @@ internal class DefaultBridgeRegistry(
         val spacesPending: Int = 0,
         val invitesAccepted: Int = 0,
         val invitesRemaining: Int = 0,
+        val joinedRoomsUnavailable: Boolean = false,
     )
 
     /**
@@ -236,9 +251,11 @@ internal class DefaultBridgeRegistry(
             }
         }
         if (joinedSpaces.isEmpty()) return MembershipCounts(spacesJoined, spacesPending)
-        val joinedRooms = gateway.joinedRoomIds() ?: return MembershipCounts(spacesJoined, spacesPending)
+        val joinedRooms = gateway.joinedRoomIds()
+            ?: return MembershipCounts(spacesJoined, spacesPending, joinedRoomsUnavailable = true)
         val knownRooms = spaceRooms
-        val candidates = joinedSpaces.flatMap { knownRooms[it].orEmpty() }
+        val live = liveSpaces
+        val candidates = joinedSpaces.filter { it in live }.flatMap { knownRooms[it].orEmpty() }
             .distinct()
             .filter { it !in joinedRooms && it !in spaces }
         val invited = candidates.filter { gateway.membership(it) == RoomMembership.INVITED }
@@ -252,11 +269,15 @@ internal class DefaultBridgeRegistry(
     }
 
     private suspend fun joinWithRetry(roomId: RoomId): Boolean {
-        repeat(config.maxAttemptsPerJoin) {
+        repeat(config.maxAttemptsPerJoin) { attempt ->
             when (val outcome = gateway.join(roomId)) {
                 JoinOutcome.Joined -> return true
                 JoinOutcome.Failed -> return false
-                is JoinOutcome.RateLimited -> delay((outcome.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(0, config.maxRateLimitWaitMs))
+                is JoinOutcome.RateLimited -> {
+                    // No wait after the last attempt: the invite is left for the next refresh.
+                    if (attempt == config.maxAttemptsPerJoin - 1) return false
+                    delay((outcome.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(0, config.maxRateLimitWaitMs))
+                }
             }
         }
         return false
@@ -268,6 +289,7 @@ internal class DefaultBridgeRegistry(
         val merged = filters.groupBy { it.spaceId }.mapValues { (_, entries) -> entries.flatMap { it.descendants }.distinct() }
         stateMutex.withLock {
             spaceRooms = spaceRooms + merged
+            liveSpaces = liveSpaces + merged.keys
             rebuildIndex()
         }
         scheduleSave()
@@ -300,7 +322,7 @@ internal class DefaultBridgeRegistry(
         val store = store ?: return
         synchronized(saveLock) {
             saveJob?.cancel()
-            saveJob = scope.launch {
+            saveJob = scope.launch(workContext) {
                 delay(config.saveDelayMs)
                 store.save(snapshot())
             }

@@ -7,7 +7,7 @@
 
 package ca.gureet.stonechat.features.networks.impl.rig
 
-import ca.gureet.stonechat.features.networks.impl.http.awaitResponse
+import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
 import ca.gureet.stonechat.features.networks.impl.registry.BridgeRoomGateway
 import ca.gureet.stonechat.features.networks.impl.registry.JoinOutcome
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
@@ -82,24 +82,22 @@ internal class HttpRoomGateway(
         val url = "$homeserver/_matrix/client/v3/join/".toHttpUrl().newBuilder().addPathSegment(roomId.value).build()
         val request = Request.Builder().url(url).header("Authorization", "Bearer $token")
             .post("{}".toRequestBody("application/json".toMediaType())).build()
-        http.newCall(request).awaitResponse().use { response ->
-            val body = response.body.string()
-            return when {
-                response.isSuccessful -> JoinOutcome.Joined
-                response.code == 429 -> JoinOutcome.RateLimited(
-                    runCatching { Json.parseToJsonElement(body).jsonObject["retry_after_ms"]?.jsonPrimitive?.longOrNull }.getOrNull()
-                )
-                else -> JoinOutcome.Failed
-            }
+        val answer = http.newCall(request).awaitAnswer()
+        return when {
+            answer.code in 200..299 -> JoinOutcome.Joined
+            answer.code == 429 -> JoinOutcome.RateLimited(
+                runCatching { Json.parseToJsonElement(answer.body).jsonObject["retry_after_ms"]?.jsonPrimitive?.longOrNull }.getOrNull()
+            )
+            else -> JoinOutcome.Failed
         }
     }
 
     private suspend fun get(path: String): JsonObject {
         val request = Request.Builder().url("$homeserver$path").header("Authorization", "Bearer $token").build()
-        http.newCall(request).awaitResponse().use { response ->
-            check(response.isSuccessful) { "GET ${path.substringBefore('?')}: HTTP ${response.code}" }
-            return Json.parseToJsonElement(response.body.string()).jsonObject
-        }
+        // A sync answer can be large; this is test code talking to the local rig only.
+        val answer = http.newCall(request).awaitAnswer(maxBytes = 64L * 1024 * 1024)
+        check(answer.code in 200..299) { "GET ${path.substringBefore('?')}: HTTP ${answer.code}" }
+        return Json.parseToJsonElement(answer.body).jsonObject
     }
 }
 

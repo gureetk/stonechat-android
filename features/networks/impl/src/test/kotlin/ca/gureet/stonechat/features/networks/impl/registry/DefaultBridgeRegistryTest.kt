@@ -17,6 +17,8 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -50,7 +52,7 @@ class DefaultBridgeRegistryTest {
     )
 
     private fun TestScope.aStore(file: File = File(temporaryFolder.root, REGISTRY_FILE_NAME)) =
-        BridgeRegistryStore(file, StandardTestDispatcher(testScheduler))
+        BridgeRegistryStore(file, StandardTestDispatcher(testScheduler), allowCleartext = false)
 
     /** Background work (the save, the load) is not run by advanceUntilIdle, so advance the clock past it. */
     private fun TestScope.settle() {
@@ -167,8 +169,11 @@ class DefaultBridgeRegistryTest {
         val registry = createRegistry()
         gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
         runCurrent()
-        registry.refresh()
+        val result = registry.refresh()
         assertThat(gateway.joinCalls).isEmpty()
+        // The caller is told to try again, rather than "nothing left to do".
+        assertThat(result.joinedRoomsUnavailable).isTrue()
+        assertThat(result.needsAnotherRefresh).isTrue()
     }
 
     @Test
@@ -205,8 +210,11 @@ class DefaultBridgeRegistryTest {
         val registry = createRegistry(config = RegistryConfig(maxAttemptsPerJoin = 3, defaultRateLimitWaitMs = 1_000))
         gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
         runCurrent()
+        val start = currentTime
         val result = registry.refresh()
         assertThat(gateway.joinCalls).hasSize(3)
+        // Waits between attempts only, not after the last one.
+        assertThat(currentTime - start).isEqualTo(2_000)
         assertThat(result.invitesRemaining).isEqualTo(1)
         assertThat(result.needsAnotherRefresh).isTrue()
     }
@@ -395,6 +403,95 @@ class DefaultBridgeRegistryTest {
         assertThat(cold.hiddenRoomIds.value).containsExactly(A_MANAGEMENT_ROOM_ID)
         assertThat(cold.botUserIds.value).containsExactly(UserId("@whatsappbot:example.org"))
         assertThat(directory.discoverCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun `invites are not accepted from saved space data until the SDK lists the space again`() = runTest {
+        val store = aStore()
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+        createRegistry(store).refresh()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
+        settle()
+
+        // A new app start. room(1) has since left the space and the user was invited to it some other way.
+        val coldGateway = FakeBridgeRoomGateway()
+        coldGateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+        coldGateway.memberships[room(1)] = RoomMembership.INVITED
+        val cold = DefaultBridgeRegistry(directory, coldGateway, store, backgroundScope, RegistryConfig(saveDelayMs = 100))
+        settle()
+        assertThat(cold.networkFor(room(1))).isEqualTo(badge)
+        cold.refresh()
+        assertThat(coldGateway.joinCalls).isEmpty()
+
+        // Once the SDK lists the space with the room in it, the invite is accepted.
+        coldGateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
+        settle()
+        cold.refresh()
+        assertThat(coldGateway.joinCalls).containsExactly(room(1))
+    }
+
+    @Test
+    fun `invites in the space of a bridge that did not answer properly are not accepted`() = runTest {
+        val failures = listOf(BridgeError.Unauthorised, BridgeError.Unreachable, BridgeError.MalformedAnswer, BridgeError.NotAllowed("no"))
+        for (failure in failures) {
+            val directory = FakeBridgeDirectory()
+            val gateway = FakeBridgeRoomGateway()
+            directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+            gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+            val registry = DefaultBridgeRegistry(directory, gateway, null, backgroundScope, RegistryConfig(saveDelayMs = 100))
+            gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
+            runCurrent()
+            registry.refresh()
+
+            directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Failure(failure)
+            gateway.memberships[room(1)] = RoomMembership.INVITED
+            gateway.memberships[ANOTHER_SPACE_ID] = RoomMembership.INVITED
+            val result = registry.refresh()
+            assertThat(gateway.joinCalls).isEmpty()
+            assertThat(result.reachableBridgeCount).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun `a bridge answering without its required parts keeps the saved network`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami(managementRoom = A_MANAGEMENT_ROOM_ID.value))
+        gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
+        runCurrent()
+        registry.refresh()
+        // The client turns a `{}` whoami into MalformedAnswer.
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Failure(BridgeError.MalformedAnswer)
+        registry.refresh()
+        val network = registry.networks.value.single()
+        assertThat(network.name).isEqualTo("WhatsApp")
+        assertThat(network.logins.map { it.id }).containsExactly("login-1")
+        assertThat(network.reachability).isEqualTo(BridgeReachability.ERROR)
+        assertThat(registry.networkFor(room(1))).isEqualTo(badge)
+        assertThat(registry.hiddenRoomIds.value).containsExactly(A_MANAGEMENT_ROOM_ID)
+    }
+
+    @Test
+    fun `the registry's work runs in the work context it is given`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        gateway.memberships[A_SPACE_ID] = RoomMembership.INVITED
+        var seen: String? = null
+        gateway.joinBehaviour = {
+            seen = "joined"
+            JoinOutcome.Joined
+        }
+        val names = mutableListOf<String?>()
+        val directory = object : BridgeDirectory by directory {
+            override suspend fun discover(): DiscoveryResult {
+                names += currentCoroutineContext()[CoroutineName]?.name
+                return this@DefaultBridgeRegistryTest.directory.discover()
+            }
+        }
+        val registry = DefaultBridgeRegistry(directory, gateway, null, backgroundScope, RegistryConfig(), workContext = CoroutineName("bridge-work"))
+        registry.refresh()
+        assertThat(names).containsExactly("bridge-work")
+        assertThat(seen).isEqualTo("joined")
     }
 
     @Test

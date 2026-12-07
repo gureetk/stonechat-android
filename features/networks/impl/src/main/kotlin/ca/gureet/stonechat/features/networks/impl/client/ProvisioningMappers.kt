@@ -12,6 +12,7 @@ import ca.gureet.stonechat.features.networks.api.LoginState
 import ca.gureet.stonechat.features.networks.api.NetworkLogin
 import ca.gureet.stonechat.features.networks.api.NetworkLoginFlow
 import ca.gureet.stonechat.features.networks.api.RemoteProfile
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 
@@ -20,7 +21,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 internal fun TextDto.toLocalizedText() = LocalizedText(text = text, key = key, params = params)
 
 internal fun LoginFlowDto.toLoginFlow(): NetworkLoginFlow {
-    val missing = requiredClientCapabilities.filter { it in BLOCKING_CAPABILITIES && it !in STONECHAT_CLIENT_CAPABILITIES }
+    val missing = requiredClientCapabilities.filter { it !in STONECHAT_CLIENT_CAPABILITIES && it !in NON_BLOCKING_CAPABILITIES }
     return NetworkLoginFlow(
         id = id,
         name = name.toLocalizedText(),
@@ -38,7 +39,7 @@ internal fun WhoamiDto.toWhoami() = Whoami(
     beeperBridgeType = network?.beeperBridgeType,
     loginFlows = loginFlows.map { it.toLoginFlow() },
     homeserver = homeserver,
-    botUserId = bridgeBot?.takeIf { it.isNotBlank() },
+    botUserId = bridgeBot.takeIf { it.isNotBlank() },
     commandPrefix = commandPrefix,
     managementRoomId = managementRoom?.takeIf { it.isNotBlank() },
     logins = logins.map { it.toNetworkLogin() },
@@ -169,7 +170,12 @@ private fun CookieFieldDto.toCookieField() = CookieField(
     cookieDomain = cookieDomain,
 )
 
-/** Room and user IDs check their format in debug builds and throw on a bad one. A bad ID from a bridge is dropped instead. */
-internal fun String.toRoomIdOrNull(): RoomId? = takeIf { it.isNotBlank() }?.let { runCatching { RoomId(it) }.getOrNull() }
+/**
+ * A bad room or user ID from a bridge or the saved file is dropped. `RoomId` and `UserId` check their format only in
+ * debug builds, so the format is checked here too, in every build.
+ */
+internal fun String.toRoomIdOrNull(): RoomId? =
+    takeIf { MatrixPatterns.isRoomId(it) }?.let { runCatching { RoomId(it) }.getOrNull() }
 
-internal fun String.toUserIdOrNull(): UserId? = takeIf { it.isNotBlank() }?.let { runCatching { UserId(it) }.getOrNull() }
+internal fun String.toUserIdOrNull(): UserId? =
+    takeIf { MatrixPatterns.isUserId(it) }?.let { runCatching { UserId(it) }.getOrNull() }

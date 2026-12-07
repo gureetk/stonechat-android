@@ -71,10 +71,51 @@ class BridgeDiscoveryTest {
     }
 
     @Test
-    fun `bad JSON and wrong types mean none published`() = runTest {
-        first.answer(200, "<html>not json</html>")
-        second.answer(200, """{"fi.mau.bridges": "https://bridges.example.org/a"}""")
+    fun `a list of the wrong type means none published`() = runTest {
+        first.answer(200, """{"fi.mau.bridges": "https://bridges.example.org/a"}""")
+        second.answer(200, """{"fi.mau.bridges": {"a": 1}}""")
         assertThat(discovery.discoverAt(listOf(first.wellKnown(), second.wellKnown()))).isEqualTo(DiscoveryResult.NonePublished)
+    }
+
+    @Test
+    fun `a page that is not JSON means could not ask, so known bridges are kept`() = runTest {
+        // A captive portal or a proxy error page answers 200 with HTML.
+        first.answer(200, "<html>not json</html>")
+        second.answer(404)
+        assertThat(discovery.discoverAt(listOf(first.wellKnown(), second.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+    }
+
+    @Test
+    fun `rate limits, timeouts and redirects mean could not ask`() = runTest {
+        first.answer(429)
+        second.answer(404)
+        assertThat(discovery.discoverAt(listOf(first.wellKnown(), second.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+        // OkHttp itself retries a 408 once, so give it two.
+        first.answer(408)
+        first.answer(408)
+        second.answer(404)
+        assertThat(discovery.discoverAt(listOf(first.wellKnown(), second.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+        val before = second.requestCount
+        first.enqueue(MockResponse().setResponseCode(302).setHeader("Location", second.url("/elsewhere")))
+        assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+        assertThat(second.requestCount).isEqualTo(before)
+    }
+
+    @Test
+    fun `an over-sized answer means could not ask`() = runTest {
+        first.answer(200, """{"fi.mau.bridges": ["""" + "a".repeat(70_000) + """"]}""")
+        assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+    }
+
+    @Test
+    fun `external bridge servers are ignored`() = runTest {
+        first.answer(200, """{"fi.mau.external_bridge_servers": ["https://elsewhere.example.org"]}""")
+        assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.NonePublished)
+    }
+
+    @Test
+    fun `no places means could not ask`() = runTest {
+        assertThat(discovery.discoverAt(emptyList())).isEqualTo(DiscoveryResult.CouldNotAsk)
     }
 
     @Test
@@ -118,11 +159,12 @@ class BridgeDiscoveryTest {
     }
 
     @Test
-    fun `one place offline and one with no file means none published`() = runTest {
+    fun `one place offline and one with no file means could not ask`() = runTest {
+        // The offline place may be the one that lists the bridges: do not forget them.
         val firstUrl = first.wellKnown()
         first.shutdown()
         second.answer(404)
-        assertThat(discovery.discoverAt(listOf(firstUrl, second.wellKnown()))).isEqualTo(DiscoveryResult.NonePublished)
+        assertThat(discovery.discoverAt(listOf(firstUrl, second.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
     }
 
     @Test
@@ -133,27 +175,36 @@ class BridgeDiscoveryTest {
 
     @Test
     fun `places are the server name over https, then the homeserver URL`() {
-        assertThat(wellKnownLocations("example.org", "https://matrix.example.org/some/path?x=1").map { it.toString() }).containsExactly(
+        assertThat(wellKnownLocations("example.org", "https://matrix.example.org/some/path?x=1", allowCleartext = false).map { it.toString() }).containsExactly(
             "https://example.org/.well-known/matrix/mautrix",
             "https://matrix.example.org/.well-known/matrix/mautrix",
         ).inOrder()
     }
 
     @Test
-    fun `a homeserver URL alone is asked alone, also over http`() {
-        assertThat(wellKnownLocations(null, "http://localhost:8008").map { it.toString() })
+    fun `a homeserver URL alone is asked alone, over http only when cleartext is allowed`() {
+        assertThat(wellKnownLocations(null, "http://localhost:8008", allowCleartext = true).map { it.toString() })
             .containsExactly("http://localhost:8008/.well-known/matrix/mautrix")
+        assertThat(wellKnownLocations(null, "http://localhost:8008", allowCleartext = false)).isEmpty()
+        assertThat(wellKnownLocations("example.org", "http://matrix.example.org", allowCleartext = false).map { it.toString() })
+            .containsExactly("https://example.org/.well-known/matrix/mautrix")
+    }
+
+    @Test
+    fun `user info in the homeserver URL is not sent`() {
+        assertThat(wellKnownLocations(null, "https://user:secret@matrix.example.org", allowCleartext = false).map { it.toString() })
+            .containsExactly("https://matrix.example.org/.well-known/matrix/mautrix")
     }
 
     @Test
     fun `the same place is asked once`() {
-        assertThat(wellKnownLocations("example.org", "https://example.org/").map { it.toString() })
+        assertThat(wellKnownLocations("example.org", "https://example.org/", allowCleartext = false).map { it.toString() })
             .containsExactly("https://example.org/.well-known/matrix/mautrix")
     }
 
     @Test
     fun `a server name with a port is kept`() {
-        assertThat(wellKnownLocations("example.org:8448", null).map { it.toString() })
+        assertThat(wellKnownLocations("example.org:8448", null, allowCleartext = false).map { it.toString() })
             .containsExactly("https://example.org:8448/.well-known/matrix/mautrix")
     }
 
@@ -169,6 +220,10 @@ class BridgeDiscoveryTest {
                 "https://bridges.example.org/query?x=1",
                 "ftp://bridges.example.org/ftp",
                 "not a url",
+                "https://bridges.example.org/../admin",
+                "https://bridges.example.org/a/%2e%2e/admin",
+                "https://bridges.example.org/a/./b",
+                "https://bridges.example.org/a\\..\\admin",
                 " https://bridges.example.org/b ",
             ),
             allowCleartext = false,

@@ -48,8 +48,11 @@ internal sealed interface BridgeError {
     /** Any other error. [message] is the bridge's `error` text. */
     data class ServerError(val httpStatus: Int, val errcode: String?, val message: String?) : BridgeError
 
-    /** A success status with a body that could not be read. */
+    /** A success status with a body that could not be read, or that lacks what the API requires. */
     data object MalformedAnswer : BridgeError
+
+    /** Not sent: the bridge URL or an ID in the path is not safe to send the token to. */
+    data object RefusedRequest : BridgeError
 }
 
 internal fun mapBridgeError(httpStatus: Int, error: ErrorDto?): BridgeError {

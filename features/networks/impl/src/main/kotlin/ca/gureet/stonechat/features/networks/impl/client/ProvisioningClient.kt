@@ -7,7 +7,9 @@
 
 package ca.gureet.stonechat.features.networks.impl.client
 
-import ca.gureet.stonechat.features.networks.impl.http.awaitResponse
+import ca.gureet.stonechat.features.networks.impl.discovery.isUnsafePathSegment
+import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
+import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.DeserializationStrategy
@@ -46,12 +48,15 @@ internal enum class ApiVersion(val path: String) { V4("v4"), V3("v3") }
  * the bridge host, the HTTP status and the `errcode`.
  *
  * [bridgeUrl] arguments must come from [ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery].
+ * The client checks them again before it attaches the token: an `http://` URL (unless [allowCleartext]), user info,
+ * a query or a fragment, and IDs that are empty, `.` or `..`, are refused with [BridgeError.RefusedRequest] and nothing is sent.
  */
 internal class ProvisioningClient(
     private val userId: UserId,
     private val tokens: AccessTokenProvider,
     private val httpClient: OkHttpClient,
     private val waitHttpClient: OkHttpClient,
+    private val allowCleartext: Boolean,
 ) {
     private val versions = ConcurrentHashMap<String, ApiVersion>()
 
@@ -60,7 +65,7 @@ internal class ProvisioningClient(
 
     suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
         execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer())
-    }.map { it.toWhoami() }
+    }.validate { it.isUsable() }.map { it.toWhoami() }
 
     suspend fun loginFlows(bridgeUrl: String) = versioned(bridgeUrl) { version ->
         execute(bridgeUrl, "login/flows", "GET", listOf(version.path, "login", "flows"), deserializer = LoginFlowsDto.serializer())
@@ -87,7 +92,7 @@ internal class ProvisioningClient(
                 body = body.toString(),
                 deserializer = LoginStepDto.serializer(),
             )
-        }.map { it.toLoginStep() }
+        }.validate { it.isUsable() }.map { it.toLoginStep() }
     }
 
     /** Submits a [LoginStep.UserInput] step: a map from field ID to value. */
@@ -106,17 +111,9 @@ internal class ProvisioningClient(
     suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
         submitStep(bridgeUrl, step, "display_and_wait", body = null, wait = true)
 
-    /** Goes back one step. */
-    suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<Unit> = versioned(bridgeUrl) { version ->
-        execute(
-            bridgeUrl = bridgeUrl,
-            operation = "login/step/cancel",
-            method = "POST",
-            segments = listOf(version.path, "login", "step", step.loginId, step.stepId, "cancel"),
-            body = "",
-            deserializer = null,
-        )
-    }
+    /** Goes back one step, without cancelling the login. Answers with the step to show now. */
+    suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep> =
+        submitStep(bridgeUrl, step, "cancel", body = null)
 
     /** Cancels a whole login process. Only in v3. */
     suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
@@ -155,7 +152,7 @@ internal class ProvisioningClient(
             deserializer = LoginStepDto.serializer(),
             wait = wait,
         )
-    }.map { it.toLoginStep() }
+    }.validate { it.isUsable() }.map { it.toLoginStep() }
 
     private suspend fun <T> versioned(bridgeUrl: String, block: suspend (ApiVersion) -> BridgeResult<T>): BridgeResult<T> {
         versions[bridgeUrl]?.let { return block(it) }
@@ -184,20 +181,31 @@ internal class ProvisioningClient(
         deserializer: DeserializationStrategy<T>?,
         wait: Boolean = false,
     ): BridgeResult<T> {
-        val url = buildUrl(bridgeUrl, segments, query) ?: return BridgeResult.Failure(BridgeError.Unreachable)
+        val url = buildUrl(bridgeUrl, segments, query)
+        if (url == null) {
+            Timber.tag(TAG).w("$operation: refused an unsafe bridge URL or ID")
+            return BridgeResult.Failure(BridgeError.RefusedRequest)
+        }
         var retriedToken = false
         while (true) {
-            val token = tokens.accessToken() ?: return BridgeResult.Failure(BridgeError.Unauthorised)
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .method(method, body?.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            val request = try {
+                val token = tokens.accessToken()
+                if (token.isNullOrBlank()) return BridgeResult.Failure(BridgeError.Unauthorised)
+                Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/json")
+                    .method(method, body?.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // A token that cannot be read, or that is not a valid header value. Never log the token itself.
+                Timber.tag(TAG).w("$operation: no usable token (${e.javaClass.simpleName})")
+                return BridgeResult.Failure(BridgeError.Unauthorised)
+            }
             val (status, text) = try {
-                (if (wait) waitHttpClient else httpClient).newCall(request).awaitResponse().use { response ->
-                    response.code to response.body.string()
-                }
+                (if (wait) waitHttpClient else httpClient).newCall(request).awaitAnswer().let { it.code to it.body }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: InterruptedIOException) {
@@ -243,6 +251,8 @@ internal class ProvisioningClient(
     }
 
     private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>): HttpUrl? {
+        if (sanitizeBridgeUrl(bridgeUrl, allowCleartext) == null) return null
+        if (segments.any { isUnsafePathSegment(it) }) return null
         val base = bridgeUrl.toHttpUrlOrNull() ?: return null
         return base.newBuilder()
             .apply {
@@ -257,5 +267,13 @@ internal class ProvisioningClient(
             .build()
     }
 }
+
+/** A success answer that lacks what the API requires is a malformed answer, so that callers keep what they knew. */
+private inline fun <T> BridgeResult<T>.validate(isUsable: (T) -> Boolean): BridgeResult<T> =
+    if (this is BridgeResult.Success && !isUsable(value)) BridgeResult.Failure(BridgeError.MalformedAnswer) else this
+
+private fun WhoamiDto.isUsable() = network != null && bridgeBot.isNotBlank() && logins.all { it.id.isNotBlank() }
+
+private fun LoginStepDto.isUsable() = loginId.isNotBlank() && type.isNotBlank() && stepId.isNotBlank()
 
 private fun Map<String, String>.toJsonBody(): String = JsonObject(mapValues { JsonPrimitive(it.value) }).toString()

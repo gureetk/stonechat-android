@@ -11,6 +11,10 @@ import ca.gureet.stonechat.features.networks.api.BridgeReachability
 import ca.gureet.stonechat.features.networks.api.LoginState
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -25,7 +29,7 @@ class BridgeRegistryStoreTest {
 
     private val file by lazy { File(temporaryFolder.root, "cache/$REGISTRY_FILE_NAME") }
 
-    private fun TestScope.store() = BridgeRegistryStore(file, StandardTestDispatcher(testScheduler))
+    private fun TestScope.store(allowCleartext: Boolean = false) = BridgeRegistryStore(file, StandardTestDispatcher(testScheduler), allowCleartext)
 
     private val snapshot = RegistrySnapshot(
         networks = listOf(
@@ -78,5 +82,35 @@ class BridgeRegistryStoreTest {
         assertThat(loaded.hiddenRoomIds.map { it.value }).containsExactly("!ok:example.org")
         assertThat(loaded.botUserIds).isEmpty()
         assertThat(loaded.spaceRooms).isEmpty()
+    }
+
+    @Test
+    fun `a saved bridge URL that discovery would refuse now is dropped`() = runTest {
+        val unsafe = listOf("http://bridges.example.org/a", "https://user:secret@bridges.example.org/b", "https://bridges.example.org/../c")
+        store(allowCleartext = true).save(snapshot.copy(networks = unsafe.map { aWhoami().toNetwork(it) } + snapshot.networks))
+        assertThat(store(allowCleartext = false).load()!!.networks.map { it.bridgeUrl }).containsExactly(A_BRIDGE_URL)
+        // A debug build keeps the cleartext one.
+        assertThat(store(allowCleartext = true).load()!!.networks.map { it.bridgeUrl })
+            .containsExactly("http://bridges.example.org/a", A_BRIDGE_URL)
+    }
+
+    @Test
+    fun `saves at the same time leave one whole file`() = runBlocking {
+        val store = BridgeRegistryStore(file, Dispatchers.IO, allowCleartext = false)
+        val snapshots = (1..20).map { n -> snapshot.copy(spaceRooms = mapOf(A_SPACE_ID to (1..n).map { room(it) })) }
+        snapshots.map { async(Dispatchers.IO) { store.save(it) } }.awaitAll()
+        val loaded = store.load()!!
+        assertThat(snapshots.map { it.spaceRooms }).contains(loaded.spaceRooms)
+        assertThat(File(file.parentFile, "${file.name}.tmp").exists()).isFalse()
+    }
+
+    @Test
+    fun `a save that cannot finish keeps the old file`() = runTest {
+        store().save(snapshot)
+        val before = file.readText()
+        // A directory where the temporary file should go makes the write fail.
+        File(file.parentFile, "${file.name}.tmp").mkdirs()
+        store().save(snapshot.copy(hiddenRoomIds = emptySet()))
+        assertThat(file.readText()).isEqualTo(before)
     }
 }

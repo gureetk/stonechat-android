@@ -30,6 +30,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
 // Uses runBlocking rather than runTest: these tests wait on real sockets.
@@ -54,6 +55,8 @@ class ProvisioningClientTest {
             },
             httpClient = http,
             waitHttpClient = deriveWaitHttpClient(http, waitSeconds = 1),
+            // MockWebServer speaks http. The refusal of http in release builds is tested below.
+            allowCleartext = true,
         )
     }
 
@@ -284,9 +287,15 @@ class ProvisioningClientTest {
         answer(200, BridgeFixtures.STEP_DISPLAY_QR)
         val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value
         server.takeRequest()
-        answer(200)
-        assertThat(client.cancelStep(bridgeUrl, step)).isEqualTo(BridgeResult.Success(Unit))
-        assertThat(server.takeRequest().pathOnly()).isEqualTo("/bridge/_matrix/provision/v4/login/step/process-1/fi.mau.dummy.qr/cancel")
+        answer(200, BridgeFixtures.STEP_USER_INPUT_V4)
+        // Cancelling a step goes back one step: the bridge answers with the step to show now.
+        val previous = (client.cancelStep(bridgeUrl, step) as BridgeResult.Success).value
+        assertThat(previous).isInstanceOf(LoginStep.UserInput::class.java)
+        server.takeRequest().let {
+            assertThat(it.method).isEqualTo("POST")
+            assertThat(it.pathOnly()).isEqualTo("/bridge/_matrix/provision/v4/login/step/process-1/fi.mau.dummy.qr/cancel")
+            assertThat(it.requestUrl!!.queryParameter("txn_id")).isEqualTo("txn-2")
+        }
 
         answer(200)
         assertThat(client.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Success(Unit))
@@ -345,6 +354,179 @@ class ProvisioningClientTest {
         assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
         answer(200, """{"logins": "wrong type"}""")
         assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+    }
+
+    @Test
+    fun `a whoami answer without its required parts is MalformedAnswer, not an empty bridge`() = io {
+        val bad = listOf(
+            "{}",
+            """{"network": {"network_id": "x"}, "login_flows": [], "bridge_bot": "@bot:example.org"}""",
+            """{"network": {"network_id": "x"}, "login_flows": [], "bridge_bot": "", "logins": []}""",
+            """{"network": null, "login_flows": [], "bridge_bot": "@bot:example.org", "logins": []}""",
+            """{"network": {"network_id": "x"}, "login_flows": [], "bridge_bot": "@bot:example.org", "logins": [{"name": "no id"}]}""",
+        )
+        for (body in bad) {
+            answer(200, body)
+            assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+        }
+    }
+
+    @Test
+    fun `a login step without its IDs or type is MalformedAnswer`() = io {
+        val bad = listOf(
+            "{}",
+            """{"login_id": "process-1", "type": "complete"}""",
+            """{"login_id": "", "type": "complete", "step_id": "s"}""",
+            """{"login_id": "process-1", "type": " ", "step_id": "s"}""",
+        )
+        for (body in bad) {
+            answer(200, body)
+            assertThat(client.startLogin(bridgeUrl, "x")).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+        }
+    }
+
+    @Test
+    fun `every endpoint sends user_id and the token`() = io {
+        answer(200, BridgeFixtures.STEP_USER_INPUT_V4)
+        val input = (client.startLogin(bridgeUrl, "password") as BridgeResult.Success).value as LoginStep.UserInput
+        answer(200, BridgeFixtures.STEP_DISPLAY_QR)
+        val display = (client.submitUserInput(bridgeUrl, input, mapOf("username" to "name")) as BridgeResult.Success).value as LoginStep.DisplayAndWait
+        answer(200, BridgeFixtures.STEP_COOKIES)
+        val cookies = (client.waitForStep(bridgeUrl, display) as BridgeResult.Success).value as LoginStep.Cookies
+        answer(200, BridgeFixtures.STEP_COMPLETE)
+        client.submitCookies(bridgeUrl, cookies, mapOf("session" to "x"))
+        answer(200, BridgeFixtures.STEP_USER_INPUT_V4)
+        client.cancelStep(bridgeUrl, cookies)
+        answer(200, BridgeFixtures.WHOAMI_V4)
+        client.whoami(bridgeUrl)
+        answer(200, BridgeFixtures.FLOWS_V4)
+        client.loginFlows(bridgeUrl)
+        answer(200, """{"login_ids": []}""")
+        client.logins(bridgeUrl)
+        answer(200)
+        client.cancelLogin(bridgeUrl, "process-1")
+        answer(200)
+        client.logout(bridgeUrl, "login-1")
+        assertThat(server.requestCount).isEqualTo(10)
+        repeat(10) {
+            val request = server.takeRequest()
+            assertThat(request.requestUrl!!.queryParameter("user_id")).isEqualTo("@user:example.org")
+            assertThat(request.getHeader("Authorization")).isEqualTo("Bearer token-1")
+        }
+    }
+
+    @Test
+    fun `unsafe bridge URLs and IDs are refused before anything is sent`() = io {
+        val host = server.url("/").host
+        val port = server.url("/").port
+        val badUrls = listOf(
+            "http://user:secret@$host:$port/bridge",
+            "$bridgeUrl?x=1",
+            "$bridgeUrl#x",
+            "http://$host:$port/bridge/../admin",
+            "ftp://$host:$port/bridge",
+            "not a url",
+        )
+        for (url in badUrls) {
+            assertThat(client.whoami(url)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        }
+        for (id in listOf("", ".", "..", "%2e%2E", " ")) {
+            assertThat(client.logout(bridgeUrl, id)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+            assertThat(client.cancelLogin(bridgeUrl, id)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        }
+        assertThat(server.requestCount).isEqualTo(0)
+        assertThat(tokenReads).isEqualTo(0)
+    }
+
+    @Test
+    fun `cleartext is refused when it is not allowed`() = io {
+        val strict = ProvisioningClient(
+            userId = userId,
+            tokens = { "token-1" },
+            httpClient = OkHttpClient(),
+            waitHttpClient = OkHttpClient(),
+            allowCleartext = false,
+        )
+        assertThat(strict.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `a redirect is not followed, so the token never reaches another host`() = io {
+        val other = MockWebServer().apply { start() }
+        try {
+            other.enqueue(MockResponse().setResponseCode(200).setBody(BridgeFixtures.WHOAMI_V4))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", other.url("/steal").toString()))
+            assertThat(client.whoami(bridgeUrl)).isInstanceOf(BridgeResult.Failure::class.java)
+            assertThat(server.requestCount).isEqualTo(1)
+            assertThat(other.requestCount).isEqualTo(0)
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test
+    fun `a blank token, or one that cannot be a header, is Unauthorised without a call`() = io {
+        for (token in listOf("", "   ", "bad\ntoken")) {
+            tokens.clear()
+            tokens.add(token)
+            assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.Unauthorised))
+        }
+        val throwing = ProvisioningClient(
+            userId = userId,
+            tokens = { error("store not ready") },
+            httpClient = OkHttpClient(),
+            waitHttpClient = OkHttpClient(),
+            allowCleartext = true,
+        )
+        assertThat(throwing.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.Unauthorised))
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `logs never hold the token, the user ID, login data or step data`() = io {
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += message
+            }
+        }
+        Timber.plant(tree)
+        try {
+            tokens.clear()
+            tokens.addAll(listOf("secret-token-1", "secret-token-2"))
+            answer(401, BridgeFixtures.error("M_UNKNOWN_TOKEN", "secret-token-1 is unknown"))
+            answer(200, BridgeFixtures.WHOAMI_V4)
+            client.whoami(bridgeUrl)
+            answer(500, BridgeFixtures.error("M_UNKNOWN", "+10000000000"))
+            client.logout(bridgeUrl, "login-1")
+            answer(200, BridgeFixtures.STEP_DISPLAY_QR)
+            val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value
+            assertThat(step.toString()).doesNotContain("qr-data")
+            answer(200, "not json +10000000000")
+            client.whoami(bridgeUrl)
+            client.whoami("http://user:secret@example.org/bridge")
+        } finally {
+            Timber.uprootAll()
+        }
+        val forbidden = listOf("secret", "token-", "@user:example.org", "+10000000000", "qr-data", "Test Login", "Test User")
+        for (line in lines) {
+            for (word in forbidden) assertThat(line).doesNotContain(word)
+        }
+    }
+
+    @Test
+    fun `a flow that needs a capability Stonechat lacks is unsupported, unless it is known to be harmless`() = io {
+        answer(
+            200,
+            """{"flows": [
+              {"id": "a", "name": {"text": "A"}, "required_client_capabilities": ["webview_third_party_cookies"]},
+              {"id": "b", "name": {"text": "B"}, "required_client_capabilities": ["some_future_capability"]},
+              {"id": "c", "name": {"text": "C"}}
+            ]}""",
+        )
+        val flows = (client.loginFlows(bridgeUrl) as BridgeResult.Success).value
+        assertThat(flows.map { it.id to it.isSupported }).containsExactly("a" to true, "b" to false, "c" to true).inOrder()
     }
 
     @Test

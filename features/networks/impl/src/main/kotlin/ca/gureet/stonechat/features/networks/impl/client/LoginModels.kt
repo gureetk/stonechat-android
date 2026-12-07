@@ -14,8 +14,11 @@ import ca.gureet.stonechat.features.networks.api.NetworkLogin
 /** Client capabilities Stonechat has. Empty for now: `webauthn`, `client_http` and `client_websocket` are not supported. */
 internal val STONECHAT_CLIENT_CAPABILITIES: Set<String> = emptySet()
 
-/** Capabilities that change how a login runs. A flow that needs one of them and Stonechat lacks it is unsupported. */
-internal val BLOCKING_CAPABILITIES = setOf("webauthn", "client_http", "client_websocket")
+/**
+ * Capabilities a flow may ask for that do not stop Stonechat from running it. Any other capability Stonechat lacks,
+ * including ones added to the API later, marks the flow unsupported.
+ */
+internal val NON_BLOCKING_CAPABILITIES = setOf("webview_third_party_cookies")
 
 /** What `whoami` says about a bridge and the user's logins on it. */
 internal data class Whoami(
@@ -53,7 +56,10 @@ internal sealed interface LoginStep {
         val data: String?,
         val imageUrl: String?,
         val canCancel: Boolean,
-    ) : LoginStep
+    ) : LoginStep {
+        // The data is a login secret (a QR code or a pairing code): keep it out of logs.
+        override fun toString() = "DisplayAndWait(loginId=$loginId, stepId=$stepId, displayType=$displayType, canCancel=$canCancel, data=<redacted>)"
+    }
 
     /** Ask the user for some fields. Submit a map from field ID to value. */
     data class UserInput(

@@ -1,8 +1,8 @@
 # M03 Networks core
 
-Status: done
+Status: in progress (audit fixes pushed, CI pending)
 Date: 2026-12-07
-Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6), squash-merged by the builder after green CI
+Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6). Not merged by the builder: the owner merges after the audit fixes below are green.
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
 
 ## Result
@@ -24,13 +24,38 @@ Not verified:
 - Double puppeting (Part 8 not attempted, see Decisions).
 - Anything on a phone.
 
+## Audit fixes (after the first green CI)
+The owner had PR 6 audited by another model before merging. Each finding was checked against the code first. All held up; none was rejected.
+
+| Finding | What changed |
+|---|---|
+| c1 (blocker) | `whoami` and login-step answers without their required parts (`network`, `login_flows`, `bridge_bot`, `logins`, login IDs; `login_id`, `type`, `step_id`) are `MalformedAnswer`, so a `{}` from a proxy no longer wipes a bridge's logins |
+| c2 (blocker) | Discovery: see Decisions. One place failing, a non-JSON 200, 3xx, 408 or 429 now means `CouldNotAsk`, which keeps known bridges |
+| e1 (blocker) | Confirmed: `sessionCoroutineScope` is built on `dispatchers.main` (`RustMatrixClient.kt`). The registry takes a `workContext` and the factory passes `dispatchers.io` for the load, the filter reader, refresh and saves |
+| a1 | The client checks each bridge URL again before it attaches the token (https unless debug, no user info, query, fragment or dot segments) and refuses empty, `.` and `..` IDs. The saved file's bridge URLs are checked again on load |
+| a2 | An `http://` homeserver URL is not asked for the well-known file in release builds; user info is stripped from it |
+| a3 | The bridge client sets no redirects, no cache, no cookies, no authenticator and no event listener explicitly. Discovery does not follow redirects either. Bodies are read on OkHttp's thread with a size cap (1 MiB, 64 KiB for the well-known file) |
+| a4 | `NetworkLogin`, `RemoteProfile` and `LoginStep.DisplayAndWait` redact personal data and the QR data in `toString`. `rig_user.py` masks the registration token in CI output |
+| b1 | Invites are accepted only in spaces the SDK has listed in this run, never from the saved file alone |
+| b2 | Room and user IDs from a bridge or the file are checked with `MatrixPatterns` in every build, not only debug |
+| c3 | Saves run one at a time, are not cut off by cancellation, and never delete the old file when the rename fails |
+| e2 | `cancelStep` sends `txn_id` and returns the `LoginStep` the bridge answers with |
+| e3 | No wait after the last rate-limited join attempt |
+| e4 | A blank token, a token that is not a valid header, or a token store that throws gives `Unauthorised` without a call |
+| e5 | `RefreshResult.joinedRoomsUnavailable`, counted in `needsAnotherRefresh` |
+| e6 | Capability allow-list, see Decisions |
+| f1, f2, f3 | This log corrected; licence headers above the imports in both Gradle files; `createBridgeRegistry` made `internal`; unused `StartLoginBodyDto` removed |
+| g1, g2, g3 | New negative tests: unsafe URLs and IDs refused with nothing sent; cleartext refused; a 302 not followed and the token never reaching the other host; a planted Timber tree sees no token, user ID, phone number, login name or QR data; `external_bridge_servers` ignored; `http` homeserver dropped; unreachable, unauthorised or malformed bridges' spaces not auto-accepted; stale saved spaces not used for joins; release-build ID checks (`withReleaseBehavior`); whoami `{}` keeping the saved network; concurrent saves; `user_id` and the token on every endpoint |
+
+The auditor's local run hit a Maven Central 429 on Robolectric's native runtime. CI did not hit it.
+
 ## Changes
 New modules (no Element file edited):
 
 | Module | Files |
 |---|---|
 | `features/networks/api` | `BridgeRegistry.kt` (interface, `isBridgeBotRoom`), `Network.kt` (models, `RefreshResult`). Test: `BridgeRegistryApiTest` |
-| `features/networks/impl` | `discovery/BridgeDiscovery.kt`; `http/BridgeHttp.kt` (derived HTTP clients, `awaitResponse`); `client/` `ProvisioningClient.kt`, `ProvisioningDtos.kt`, `ProvisioningMappers.kt`, `LoginModels.kt`, `BridgeResult.kt`; `registry/` `DefaultBridgeRegistry.kt`, `BridgeDirectory.kt`, `BridgeRoomGateway.kt`, `BridgeRegistryStore.kt`; `sdk/` `SdkBridgeRoomGateway.kt`, `BridgeRegistryFactory.kt` |
+| `features/networks/impl` | `discovery/BridgeDiscovery.kt`; `http/BridgeHttp.kt` (derived HTTP clients, `awaitAnswer`); `client/` `ProvisioningClient.kt`, `ProvisioningDtos.kt`, `ProvisioningMappers.kt`, `LoginModels.kt`, `BridgeResult.kt`; `registry/` `DefaultBridgeRegistry.kt`, `BridgeDirectory.kt`, `BridgeRoomGateway.kt`, `BridgeRegistryStore.kt`; `sdk/` `SdkBridgeRoomGateway.kt`, `BridgeRegistryFactory.kt` |
 | `features/networks/test` | `FakeBridgeRegistry.kt` with `aNetwork`, `aNetworkLogin`, `aNetworkLoginFlow` |
 
 About 2,150 lines of production code (with KDoc) and 1,830 of tests. More than the brief's estimate of 1,500, mostly the wire models and the persistence mapping.
@@ -91,7 +116,7 @@ From `BridgeRigTest` in run 47749251682 (Tuwunel, dummybridge built from source,
 | Call | Version | Result |
 |---|---|---|
 | well-known discovery (`http://localhost:8008`, cleartext allowed in tests) | | `http://localhost:29320`; with cleartext off, "none published" |
-| `whoami` without `user_id` | v3 | refused, HTTP 401 |
+| `v3/logins` without `user_id` (a raw call) | v3 | refused, HTTP 401 |
 | `whoami` before login | v4 | network, bot, flows `password, cookies, localstorage, displayandwait, webauthn`, no logins |
 | `login/flows` | v4 | lists `password` |
 | `login/start/password`, then `login/step/.../user_input` | v4 | `UserInput` then `Complete` |
@@ -110,11 +135,11 @@ Answers:
 - **No dependency injection yet.** The brief allows contributing the registry to the session graph. It is not contributed: `createBridgeRegistry(...)` in `impl/.../sdk/BridgeRegistryFactory.kt` builds it from `MatrixClient`, `SessionStore`, the app's `OkHttpClient`, `BuildMeta`, `CoroutineDispatchers` and the session scope. Reason: Metro was not applied to the new modules, so a binding mistake could not break the app's graph in a milestone where nothing asks for the registry. M4 adds the `@ContributesBinding(SessionScope::class)` wrapper when it first needs it.
 - **Plain OkHttp, not Retrofit, for the provisioning client.** The v4/v3 fallback, Matrix error bodies, per-call timeouts and the "log only host, call name, status, errcode" rule are simpler to control directly. kotlinx-serialization does the JSON with its own `Json` (ignore unknown keys), not Element's `JsonProvider`.
 - **The bridge client keeps only the user-agent interceptor** (an allow-list), rather than removing the logging interceptor by name. Any interceptor Element adds later is dropped too. Redirects are off so the token cannot follow a redirect to another host.
-- **Discovery: a 5xx answer counts as "could not ask"**, like a network error; any answer below 500 (a 404 included) counts as "answered". A well-known list with only unusable URLs falls through to the next place. Cleartext is allowed by `BuildMeta.isDebuggable` (`libraries/core/.../meta/BuildMeta.kt`).
+- **Discovery: only a clean answer can make the registry forget bridges.** A 2xx with a JSON object, or a 4xx other than 408 and 429, counts as "answered". A 5xx, 408, 429, a redirect (not followed), a 200 that is not JSON (a captive portal), an answer over 64 KiB, or a network error counts as "could not ask", and if any place could not be asked the result is `CouldNotAsk`, which keeps known data (audit c2). A well-known list with only unusable URLs falls through to the next place. Cleartext is allowed by `BuildMeta.isDebuggable` (`libraries/core/.../meta/BuildMeta.kt`).
 - **v3 fallback only on `M_UNRECOGNIZED`, or a 404/405 without a Matrix error.** `M_NOT_FOUND` (unknown login) must not fall back. A version is remembered only after a successful answer, because the bridge checks auth before routing.
 - **Token retry only on `M_UNKNOWN_TOKEN`**, as the brief says; `M_MISSING_TOKEN` maps straight to `Unauthorised`.
 - **Logs name the call, not the path.** Paths can hold login IDs, and a WhatsApp login ID is a phone number. Timber logs e.g. `whoami localhost: HTTP 200`, never the path, token, body or `user_id`.
-- **Login flows needing `webauthn`, `client_http` or `client_websocket` are marked unsupported.** `webview_third_party_cookies` is not treated as blocking: it only says how the cookie web view should behave, which is M15's business.
+- **Login flows are checked against an allow-list of harmless capabilities** (audit e6). A flow that needs any capability Stonechat lacks is unsupported, including ones added to the API later. Only `webview_third_party_cookies` is allowed without support: it only says how the cookie web view should behave, which is M15's business.
 - **`LocalizedText.params` are flattened to strings**: numbers as their text, a nested message by its `text`. Enough for M12 to translate.
 - **The registry talks to the bridges through `BridgeDirectory`** (discovery plus `whoami`) as well as to the SDK through `BridgeRoomGateway`, so the registry tests need no HTTP and run on virtual time.
 - **Membership budget per refresh:** up to 100 invites accepted per `refresh()`, 4 at a time with 1 s between batches; `M_LIMIT_EXCEEDED` waits the given time (5 s if none, capped at 2 min) and retries up to 4 times. A space joined in one refresh gets its chats accepted in a later refresh, once sync has delivered the space and the SDK lists it. `RefreshResult.needsAnotherRefresh` tells M4 to call again.
@@ -136,10 +161,10 @@ Answers:
 Nothing to try: nothing in this milestone is visible or called by the app.
 
 ## Handoff
-1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. Wrap it in a Metro `@ContributesBinding(SessionScope::class)` binding then.
+1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. The function is `internal`, so the Metro `@ContributesBinding(SessionScope::class)` binding goes in the `impl` module. The registry runs its own work on `dispatchers.io`, because the session scope is on the main thread.
 2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
 3. Timeouts: discovery 10 s per place; `whoami` 20 s per bridge in the registry; ordinary client calls 15 s per read, 30 s per call. `waitForStep` (display_and_wait) waits up to 180 s; `BridgeError.TimedOut` from it means "call again with the same step", which the step's `txn_id` makes safe. Cancel the coroutine to stop.
-4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient))` and the internal `LoginStep` types. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
+4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient), allowCleartext = buildMeta.isDebuggable)` and the internal `LoginStep` types. `cancelStep` goes back one step and returns the step to show; `cancelLogin` ends the login. The client refuses unsafe URLs and IDs with `BridgeError.RefusedRequest` before it reads the token. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
 5. Treat rooms with no badge as normal rooms (the Tuwunel admin room is one). Hide `hiddenRoomIds`, and rooms for which `isBridgeBotRoom(...)` is true (M7 wires that).
 6. `BridgeReachability.NOT_CHECKED` means "from the saved file, not asked since start". `UNAUTHORISED` is a token problem, not a network one.
 7. The SDK has not run this code. Item 3 under open questions lists what the emulator run must check.
