@@ -21,7 +21,7 @@ import java.io.File
 private const val TAG = "StonechatBridges"
 
 /** Files larger than this are not read: they are not ours, or are broken. */
-private const val MAX_FILE_BYTES = 4L * 1024L * 1024L
+internal const val DEFAULT_MAX_FILE_BYTES = 4L * 1024L * 1024L
 
 /**
  * A small JSON file in app-private storage, read whole and written whole.
@@ -34,6 +34,8 @@ internal class SmallJsonFile<T>(
     private val file: File,
     private val serializer: KSerializer<T>,
     private val ioDispatcher: CoroutineDispatcher,
+    /** Larger files read as null. Set it above the largest file the caller can write. */
+    private val maxBytes: Long = DEFAULT_MAX_FILE_BYTES,
 ) {
     private val writeMutex = Mutex()
 
@@ -44,7 +46,7 @@ internal class SmallJsonFile<T>(
 
     suspend fun read(): T? = withContext(ioDispatcher) {
         try {
-            if (!file.exists() || file.length() > MAX_FILE_BYTES) return@withContext null
+            if (!file.exists() || file.length() > maxBytes) return@withContext null
             json.decodeFromString(serializer, file.readText())
         } catch (e: CancellationException) {
             throw e

@@ -81,10 +81,14 @@ class SdkBridgeRoomGatewayTest {
         val joined = mutableListOf<RoomId>()
         client.joinRoomLambda = {
             joined += it
-            Result.success(null)
+            Result.success(aRoomInfo(id = it, currentUserMembership = CurrentUserMembership.JOINED))
         }
         assertThat(gateway.join(roomId)).isEqualTo(JoinOutcome.Joined)
         assertThat(joined).containsExactly(roomId)
+
+        // The server accepted the join, but the SDK did not list the room as joined in time.
+        client.joinRoomLambda = { Result.success(null) }
+        assertThat(gateway.join(roomId)).isEqualTo(JoinOutcome.JoinedNotSeenYet)
 
         client.joinRoomLambda = {
             Result.failure(

@@ -109,6 +109,22 @@ internal class DefaultBridgeRegistry(
     /** Whether [running] is a full refresh (discovery and `whoami`), not only a membership pass. */
     private var runningIsFull = false
 
+    /** Counts the calls to [refresh] and [refreshMemberships]. Guarded by [refreshLock]. */
+    private var requestCount = 0L
+
+    /**
+     * [requestCount] when [running] started. A run answers the requests up to this number; a request made after it
+     * started may come after a change the run did not see (a login completed, a bridge removed), so it gets a new run.
+     */
+    private var runningCovers = 0L
+
+    /**
+     * Bridges the user removed by hand in this run. Kept off the list, also when a refresh that was already running
+     * writes its older answers, until discovery or the manual list names them again.
+     */
+    @Volatile
+    private var forgotten: Set<String> = emptySet()
+
     /** The networks that answered `whoami` in the last refresh of this run. Null before the first one. */
     @Volatile
     private var reachableThisRun: List<Network>? = null
@@ -158,32 +174,51 @@ internal class DefaultBridgeRegistry(
             .distinct()
     }
 
-    override suspend fun refresh(): RefreshResult {
+    override suspend fun refresh(): RefreshResult = runOrJoin(full = true)
+
+    override suspend fun refreshMemberships(): RefreshResult = runOrJoin(full = false)
+
+    /**
+     * Joins the running pass when it started after this call and does at least what was asked (a full refresh also
+     * runs the membership pass). Otherwise waits for it to end, then starts one: the running pass may have read the
+     * bridges or the rooms before the change that made the caller ask.
+     */
+    private suspend fun runOrJoin(full: Boolean): RefreshResult {
+        val request = synchronized(refreshLock) { ++requestCount }
         while (true) {
-            val (job, isFull) = synchronized(refreshLock) {
+            val (job, answersRequest) = synchronized(refreshLock) {
                 val current = running?.takeIf { it.isActive }
-                if (current != null) {
-                    current to runningIsFull
-                } else {
-                    runningIsFull = true
-                    scope.async(workContext) { safeRun { doRefresh() } }.also { running = it } to true
+                when {
+                    current == null -> startLocked(full) to true
+                    runningCovers >= request && (runningIsFull || !full) -> current to true
+                    else -> current to false
                 }
             }
             val result = await(job)
-            // A membership pass was running: wait for it, then do the full refresh the caller asked for.
-            if (isFull || result.cancelled) return result
+            if (answersRequest || result.cancelled) return result
         }
     }
 
-    override suspend fun refreshMemberships(): RefreshResult {
-        val job = synchronized(refreshLock) {
-            running?.takeIf { it.isActive } ?: run {
-                val full = reachableThisRun == null
-                runningIsFull = full
-                scope.async(workContext) { safeRun { reachableThisRun?.let { membershipPass(it) } ?: doRefresh() } }.also { running = it }
-            }
-        }
-        return await(job)
+    /** Call with [refreshLock] held. A membership pass before any full refresh in this run is a full refresh. */
+    private fun startLocked(full: Boolean): Deferred<RefreshResult> {
+        // Read once, here: the pass works on the bridges as they were when it started.
+        val targets = reachableThisRun
+        val isFull = full || targets == null
+        runningIsFull = isFull
+        runningCovers = requestCount
+        return scope.async(workContext) {
+            safeRun { if (isFull || targets == null) doRefresh() else membershipPass(targets) }
+        }.also { running = it }
+    }
+
+    /**
+     * Takes a bridge off the list at once: the user removed it by hand. Without this, a refresh while the homeserver
+     * cannot be asked would keep showing it. It comes back only when discovery or the manual list names it again.
+     */
+    suspend fun forgetBridge(bridgeUrl: String) {
+        forgotten = forgotten + bridgeUrl
+        synchronized(refreshLock) { reachableThisRun = reachableThisRun?.filter { it.bridgeUrl != bridgeUrl } }
+        updateNetworks(networksState.value)
     }
 
     private suspend fun await(job: Deferred<RefreshResult>): RefreshResult {
@@ -224,6 +259,7 @@ internal class DefaultBridgeRegistry(
             DiscoveryResult.CouldNotAsk -> {
                 lastDiscovery = DiscoveryOutcome.COULD_NOT_ASK
                 val manual = directory.manualBridgeUrls()
+                forgotten = forgotten - manual.toSet()
                 if (manual.isEmpty()) {
                     return RefreshResult(discovery = DiscoveryOutcome.COULD_NOT_ASK, bridgeCount = networksState.value.size)
                 }
@@ -238,6 +274,7 @@ internal class DefaultBridgeRegistry(
             }
             is DiscoveryResult.Found -> {
                 lastDiscovery = DiscoveryOutcome.FOUND
+                forgotten = forgotten - found.bridgeUrls.toSet()
                 found.bridgeUrls
             }
         }
@@ -263,7 +300,9 @@ internal class DefaultBridgeRegistry(
         updateNetworks(networks)
         val answered = asked.filter { it.reachability == BridgeReachability.REACHABLE }
         // With only the manual bridges asked, the bridges that answered earlier in this run stay trusted.
-        val reachable = if (onlyManual) reachableThisRun.orEmpty().filter { it.bridgeUrl !in urls } + answered else answered
+        val gone = forgotten
+        val reachable = (if (onlyManual) reachableThisRun.orEmpty().filter { it.bridgeUrl !in urls } + answered else answered)
+            .filter { it.bridgeUrl !in gone }
         reachableThisRun = reachable
         return membershipPass(reachable, bridgeCount = networks.size)
     }
@@ -308,15 +347,27 @@ internal class DefaultBridgeRegistry(
         var spacesPending = 0
         val joinedSpaces = mutableListOf<RoomId>()
         val newlyLeft = mutableListOf<RoomId>()
+        // Rooms this pass joined and the SDK has seen joined. Remembered as joined like the ones found joined, so that a
+        // later invite to one of them is read as "left elsewhere". A join the SDK has not shown yet waits for a refresh
+        // that sees it, because the SDK may still list the room as invited for a moment.
+        val seenJoined = mutableListOf<RoomId>()
         for (space in spaces) {
             if (isRememberedLeft(space)) continue
             when (gateway.membership(space)) {
                 RoomMembership.JOINED -> joinedSpaces += space
-                RoomMembership.INVITED -> when {
+                RoomMembership.INVITED -> if (wasJoined(space)) {
                     // Joined before, invited again: the user left it somewhere else.
-                    wasJoined(space) -> newlyLeft += space
-                    joinWithRetry(space) -> spacesJoined++
-                    else -> spacesPending++
+                    newlyLeft += space
+                } else {
+                    when (joinWithRetry(space)) {
+                        JoinResult.JOINED_SEEN -> {
+                            spacesJoined++
+                            seenJoined += space
+                        }
+                        JoinResult.JOINED -> spacesJoined++
+                        JoinResult.NOT_JOINED -> spacesPending++
+                        JoinResult.LEFT_MEANWHILE -> Unit
+                    }
                 }
                 // Sync has not delivered the invite yet. Try again on the next refresh.
                 null -> spacesPending++
@@ -325,7 +376,7 @@ internal class DefaultBridgeRegistry(
                 RoomMembership.KNOCKED -> Unit
             }
         }
-        leftRooms?.rememberJoined(joinedSpaces)
+        leftRooms?.rememberJoined(joinedSpaces + seenJoined)
         if (joinedSpaces.isEmpty()) {
             leftRooms?.rememberLeft(newlyLeft)
             return MembershipCounts(spacesJoined, spacesPending)
@@ -368,13 +419,24 @@ internal class DefaultBridgeRegistry(
         }
         var accepted = 0
         var skipped = 0
+        val seenJoinedChats = mutableListOf<RoomId>()
         invited.take(config.maxJoinsPerRefresh).chunked(config.joinBatchSize).forEachIndexed { index, batch ->
             if (index > 0) delay(config.pauseBetweenBatchesMs)
-            // Checked again just before joining: the user may have declined the invite in the meantime.
-            val stillWanted = batch.filterNot { isRememberedLeft(it) }
-            skipped += batch.size - stillWanted.size
-            accepted += coroutineScope { stillWanted.map { async { joinWithRetry(it) } }.awaitAll() }.count { it }
+            // Each join checks again that the user has not declined the invite in the meantime (see joinWithRetry).
+            val results = coroutineScope { batch.map { room -> async { room to joinWithRetry(room) } }.awaitAll() }
+            for ((room, result) in results) {
+                when (result) {
+                    JoinResult.JOINED_SEEN -> {
+                        accepted++
+                        seenJoinedChats += room
+                    }
+                    JoinResult.JOINED -> accepted++
+                    JoinResult.LEFT_MEANWHILE -> skipped++
+                    JoinResult.NOT_JOINED -> Unit
+                }
+            }
         }
+        leftRooms?.rememberJoined(seenJoinedChats)
         if (invited.isNotEmpty()) Timber.tag(TAG).d("accepted $accepted of ${invited.size} bridge invites")
         return MembershipCounts(
             spacesJoined = spacesJoined,
@@ -389,19 +451,34 @@ internal class DefaultBridgeRegistry(
 
     private suspend fun wasJoined(roomId: RoomId) = leftRooms?.wasJoined(roomId) == true
 
-    private suspend fun joinWithRetry(roomId: RoomId): Boolean {
+    private enum class JoinResult {
+        /** Joined, and the SDK already lists the room as joined. */
+        JOINED_SEEN,
+
+        /** Joined, but the SDK did not show it yet. */
+        JOINED,
+        NOT_JOINED,
+
+        /** The user left or declined the room before this attempt. Not joined. */
+        LEFT_MEANWHILE,
+    }
+
+    private suspend fun joinWithRetry(roomId: RoomId): JoinResult {
         repeat(config.maxAttemptsPerJoin) { attempt ->
+            // Checked before every attempt: a rate-limit wait can last two minutes, and the user may decline meanwhile.
+            if (isRememberedLeft(roomId)) return JoinResult.LEFT_MEANWHILE
             when (val outcome = gateway.join(roomId)) {
-                JoinOutcome.Joined -> return true
-                JoinOutcome.Failed -> return false
+                JoinOutcome.Joined -> return JoinResult.JOINED_SEEN
+                JoinOutcome.JoinedNotSeenYet -> return JoinResult.JOINED
+                JoinOutcome.Failed -> return JoinResult.NOT_JOINED
                 is JoinOutcome.RateLimited -> {
                     // No wait after the last attempt: the invite is left for the next refresh.
-                    if (attempt == config.maxAttemptsPerJoin - 1) return false
+                    if (attempt == config.maxAttemptsPerJoin - 1) return JoinResult.NOT_JOINED
                     delay((outcome.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(0, config.maxRateLimitWaitMs))
                 }
             }
         }
-        return false
+        return JoinResult.NOT_JOINED
     }
 
     private suspend fun onSpaceFilters(filters: List<SpaceRooms>) {
@@ -416,7 +493,9 @@ internal class DefaultBridgeRegistry(
         scheduleSave()
     }
 
-    private suspend fun updateNetworks(networks: List<Network>) {
+    private suspend fun updateNetworks(all: List<Network>) {
+        val gone = forgotten
+        val networks = if (gone.isEmpty()) all else all.filter { it.bridgeUrl !in gone }
         stateMutex.withLock {
             networksState.value = networks
             hiddenState.value = networks.mapNotNull { it.managementRoomId }.toSet()

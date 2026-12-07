@@ -20,6 +20,12 @@ internal const val LEFT_ROOMS_FILE_VERSION = 1
 internal const val LEFT_ROOMS_FILE_NAME = "stonechat-left-rooms.json"
 
 /**
+ * The size the left-rooms file may reach: both sets full of the longest room IDs Matrix allows (255 bytes), with
+ * quotes and commas. Typical IDs are about 40 bytes, so a real file stays far below this.
+ */
+internal const val LEFT_ROOMS_MAX_FILE_BYTES = (10_000L + 20_000L) * (255L + 3L) + 1_024L
+
+/**
  * Remembers bridged rooms the registry must never join or accept by itself again (owner decision, 2026-12-07:
  * a chat the user leaves stays left).
  *
@@ -49,14 +55,14 @@ internal class LeftRoomMemory(
     suspend fun leftRoomIds(): Set<RoomId> = locked { left.toSet() }
 
     suspend fun rememberLeft(roomIds: Collection<RoomId>) {
-        val changed = locked {
-            val added = roomIds.count { left.add(it) }
+        val added = locked {
+            val count = roomIds.count { left.add(it) }
             joined.removeAll(roomIds.toSet())
             trim(left, maxLeft)
-            added > 0
+            count
         }
-        if (changed) {
-            Timber.tag(TAG).d("remembered ${roomIds.size} left bridge rooms")
+        if (added > 0) {
+            Timber.tag(TAG).d("remembered $added left bridge rooms")
             save()
         }
     }

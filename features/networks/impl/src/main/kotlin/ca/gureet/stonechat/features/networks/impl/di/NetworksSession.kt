@@ -15,6 +15,7 @@ import ca.gureet.stonechat.features.networks.impl.manual.ManualBridgesFileDto
 import ca.gureet.stonechat.features.networks.impl.persist.SmallJsonFile
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.LEFT_ROOMS_FILE_NAME
+import ca.gureet.stonechat.features.networks.impl.registry.LEFT_ROOMS_MAX_FILE_BYTES
 import ca.gureet.stonechat.features.networks.impl.registry.LeftRoomMemory
 import ca.gureet.stonechat.features.networks.impl.registry.LeftRoomsFileDto
 import ca.gureet.stonechat.features.networks.impl.sdk.createBridgeHttpClient
@@ -63,13 +64,21 @@ class NetworksSession(
     )
 
     internal val leftRooms = LeftRoomMemory(
-        file = SmallJsonFile(File(matrixClient.sessionPaths.fileDirectory, LEFT_ROOMS_FILE_NAME), LeftRoomsFileDto.serializer(), dispatchers.io),
+        file = SmallJsonFile(
+            File(matrixClient.sessionPaths.fileDirectory, LEFT_ROOMS_FILE_NAME),
+            LeftRoomsFileDto.serializer(),
+            dispatchers.io,
+            maxBytes = LEFT_ROOMS_MAX_FILE_BYTES,
+        ),
     )
+
+    /** One bridge HTTP client and one provisioning client per session, shared by the registry and the screens. */
+    private val bridgeHttpClient = createBridgeHttpClient(okHttpClient)
 
     internal val provisioningClient = createProvisioningClient(
         matrixClient = matrixClient,
         sessionStore = sessionStore,
-        bridgeHttpClient = createBridgeHttpClient(okHttpClient),
+        bridgeHttpClient = bridgeHttpClient,
         allowCleartext = buildMeta.isDebuggable,
         discoveredBridges = discoveredBridges,
     )
@@ -84,6 +93,8 @@ class NetworksSession(
         discoveredBridges = discoveredBridges,
         leftRooms = leftRooms,
         manualBridgeUrls = manualBridges::urls,
+        bridgeHttpClient = bridgeHttpClient,
+        provisioningClient = provisioningClient,
     )
 
     /** The registry as its public interface, for [SessionBridgeRegistry]. */

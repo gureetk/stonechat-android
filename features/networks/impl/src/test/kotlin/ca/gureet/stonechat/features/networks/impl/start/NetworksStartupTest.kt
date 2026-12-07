@@ -15,6 +15,7 @@ import ca.gureet.stonechat.features.networks.impl.registry.room
 import ca.gureet.stonechat.features.networks.test.FakeBridgeRegistry
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -107,6 +108,37 @@ class NetworksStartupTest {
         startup.requestRefresh()
         runCurrent()
         assertThat(registry.refreshCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a refresh request while a refresh is still running asks the registry again`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val registry = FakeBridgeRegistry(
+            refreshResult = {
+                if (calls++ == 0) gate.await()
+                done
+            }
+        )
+        val startup = aStartup(registry)
+        startup.start()
+        runCurrent()
+        assertThat(registry.refreshCount).isEqualTo(1)
+        // A login completes while the first refresh is still running: the registry is asked again (and itself runs a new
+        // pass rather than handing back the running one; see DefaultBridgeRegistryTest).
+        startup.requestRefresh()
+        runCurrent()
+        assertThat(registry.refreshCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a cancelled refresh ends the retries`() = runTest {
+        val registry = FakeBridgeRegistry(refreshResult = { pending.copy(cancelled = true) })
+        aStartup(registry).start()
+        runCurrent()
+        advanceTimeBy(10_000)
+        assertThat(registry.refreshCount).isEqualTo(1)
+        assertThat(registry.membershipRefreshCount).isEqualTo(0)
     }
 
     @Test

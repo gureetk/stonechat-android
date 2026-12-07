@@ -7,8 +7,10 @@
 
 package ca.gureet.stonechat.features.networks.impl.registry
 
+import ca.gureet.stonechat.features.networks.impl.persist.DEFAULT_MAX_FILE_BYTES
 import ca.gureet.stonechat.features.networks.impl.persist.SmallJsonFile
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -64,6 +66,34 @@ class LeftRoomMemoryTest {
         memory.rememberLeft(listOf(room(1), room(2)))
         memory.rememberLeft(listOf(room(3)))
         assertThat(memory.leftRoomIds()).containsExactly(room(2), room(3))
+    }
+
+    @Test
+    fun `the oldest joined entries are dropped past their cap`() = runTest {
+        val memory = aMemory(maxJoined = 2)
+        memory.rememberJoined(listOf(room(1), room(2)))
+        memory.rememberJoined(listOf(room(3)))
+        assertThat(memory.wasJoined(room(1))).isFalse()
+        assertThat(memory.wasJoined(room(2))).isTrue()
+        assertThat(memory.wasJoined(room(3))).isTrue()
+    }
+
+    @Test
+    fun `a full file with the longest room IDs Matrix allows still reads back`() = runTest {
+        fun longId(prefix: String, n: Int) = RoomId("!" + "$prefix$n".padEnd(240, 'x') + ":example.org")
+        val file = File(temporaryFolder.root, LEFT_ROOMS_FILE_NAME)
+        val writer = LeftRoomMemory(
+            SmallJsonFile(file, LeftRoomsFileDto.serializer(), StandardTestDispatcher(testScheduler), maxBytes = LEFT_ROOMS_MAX_FILE_BYTES),
+        )
+        writer.rememberLeft((1..10_000).map { longId("l", it) })
+        writer.rememberJoined((1..20_000).map { longId("j", it) })
+        assertThat(file.length()).isGreaterThan(DEFAULT_MAX_FILE_BYTES)
+        assertThat(file.length()).isAtMost(LEFT_ROOMS_MAX_FILE_BYTES)
+        val reader = LeftRoomMemory(
+            SmallJsonFile(file, LeftRoomsFileDto.serializer(), StandardTestDispatcher(testScheduler), maxBytes = LEFT_ROOMS_MAX_FILE_BYTES),
+        )
+        assertThat(reader.isLeft(longId("l", 1))).isTrue()
+        assertThat(reader.wasJoined(longId("j", 20_000))).isTrue()
     }
 
     @Test

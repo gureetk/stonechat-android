@@ -63,15 +63,22 @@ internal fun createBridgeRegistry(
     discoveredBridges: DiscoveredBridges,
     leftRooms: LeftRoomMemory? = null,
     manualBridgeUrls: suspend () -> List<String> = { emptyList() },
+    /** The session's bridge client, from [createBridgeHttpClient]. Made here when not given. */
+    bridgeHttpClient: OkHttpClient = createBridgeHttpClient(appOkHttpClient),
+    /**
+     * The session's provisioning client, so that the registry and the screens share one, with one memory of each
+     * bridge's API version. Made here when not given.
+     */
+    provisioningClient: ProvisioningClient? = null,
 ): DefaultBridgeRegistry {
-    val bridgeClient = createBridgeHttpClient(appOkHttpClient)
+    val bridgeClient = bridgeHttpClient
     val allowCleartext = buildMeta.isDebuggable
     return DefaultBridgeRegistry(
         directory = HttpBridgeDirectory(
             serverName = matrixClient.userIdServerName(),
             homeserverUrl = matrixClient.homeserverUrl,
             discovery = BridgeDiscovery(bridgeClient, allowCleartext = allowCleartext, discovered = discoveredBridges),
-            client = createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext, discoveredBridges),
+            client = provisioningClient ?: createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext, discoveredBridges),
             manualBridges = manualBridgeUrls,
         ),
         gateway = SdkBridgeRoomGateway(matrixClient),

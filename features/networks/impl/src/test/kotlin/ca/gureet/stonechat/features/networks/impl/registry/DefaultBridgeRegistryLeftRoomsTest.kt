@@ -14,9 +14,12 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import ca.gureet.stonechat.features.networks.impl.persist.SmallJsonFile
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -191,6 +194,143 @@ class DefaultBridgeRegistryLeftRoomsTest {
         assertThat(registry.networks.value.map { it.bridgeUrl }).containsExactly(A_BRIDGE_URL, manual).inOrder()
         assertThat(registry.networks.value.first().reachability).isEqualTo(BridgeReachability.REACHABLE)
         assertThat(result.reachableBridgeCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a chat the registry accepts itself is remembered as joined, so leaving it elsewhere is respected`() = runTest {
+        val memory = aMemory()
+        val registry = createRegistry(memory)
+        withJoinedSpaceListing(1)
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        registry.refresh()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(memory.wasJoined(room(1))).isTrue()
+
+        // Left on another client before any other refresh; the bridge invites the user again.
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        registry.refresh()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(memory.isLeft(room(1))).isTrue()
+    }
+
+    @Test
+    fun `a space the registry joins itself is remembered as joined`() = runTest {
+        val memory = aMemory()
+        val registry = createRegistry(memory)
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        gateway.memberships[A_SPACE_ID] = RoomMembership.INVITED
+        registry.refresh()
+        assertThat(memory.wasJoined(A_SPACE_ID)).isTrue()
+    }
+
+    @Test
+    fun `a join the client has not shown yet is not remembered, so it is not mistaken for a leave`() = runTest {
+        val memory = aMemory()
+        val registry = createRegistry(memory)
+        withJoinedSpaceListing(1)
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        gateway.joinBehaviour = { JoinOutcome.JoinedNotSeenYet }
+        val result = registry.refresh()
+        assertThat(result.invitesAccepted).isEqualTo(1)
+        assertThat(memory.wasJoined(room(1))).isFalse()
+
+        // The client still shows the invite for a moment: the next pass joins again (harmless), it does not mark it left.
+        registry.refresh()
+        assertThat(gateway.joinCalls).containsExactly(room(1), room(1))
+        assertThat(memory.isLeft(room(1))).isFalse()
+    }
+
+    @Test
+    fun `an invite declined during a rate-limit wait is not accepted after the wait`() = runTest {
+        val memory = aMemory()
+        val registry = createRegistry(memory)
+        withJoinedSpaceListing(1)
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        var attempts = 0
+        gateway.joinBehaviour = { if (attempts++ == 0) JoinOutcome.RateLimited(retryAfterMs = 30_000) else JoinOutcome.Joined }
+        val running = async { registry.refresh() }
+        runCurrent()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        // The user declines while the registry waits.
+        memory.rememberLeft(listOf(room(1)))
+        advanceTimeBy(31_000)
+        val result = running.await()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(result.invitesAccepted).isEqualTo(0)
+        assertThat(result.invitesRemaining).isEqualTo(0)
+    }
+
+    @Test
+    fun `a banned chat is remembered as left`() = runTest {
+        val memory = aMemory()
+        val registry = createRegistry(memory)
+        withJoinedSpaceListing(1)
+        gateway.memberships[room(1)] = RoomMembership.BANNED
+        registry.refresh()
+        assertThat(memory.isLeft(room(1))).isTrue()
+        assertThat(gateway.joinCalls).isEmpty()
+    }
+
+    @Test
+    fun `a bridge removed by hand while the homeserver cannot be asked leaves the list at once and stays off it`() = runTest {
+        val manual = "https://bridges.example.org/telegram"
+        directory.discoverResult = DiscoveryResult.CouldNotAsk
+        directory.manualUrls = listOf(manual)
+        directory.whoamiResults[manual] = BridgeResult.Success(aWhoami(networkId = "telegram", name = "Telegram", logins = emptyList()))
+        val registry = createRegistry()
+        registry.refresh()
+        assertThat(registry.networks.value.map { it.bridgeUrl }).containsExactly(manual)
+
+        directory.manualUrls = emptyList()
+        registry.forgetBridge(manual)
+        assertThat(registry.networks.value).isEmpty()
+        registry.refresh()
+        assertThat(registry.networks.value).isEmpty()
+
+        // Added again by hand: it comes back.
+        directory.manualUrls = listOf(manual)
+        registry.refresh()
+        assertThat(registry.networks.value.map { it.bridgeUrl }).containsExactly(manual)
+    }
+
+    @Test
+    fun `a refresh already running when a bridge is removed does not bring it back`() = runTest {
+        val manual = "https://bridges.example.org/telegram"
+        directory.discoverResult = DiscoveryResult.CouldNotAsk
+        directory.manualUrls = listOf(manual)
+        directory.whoamiResults[manual] = BridgeResult.Success(aWhoami(networkId = "telegram", name = "Telegram", logins = emptyList()))
+        val registry = createRegistry()
+        val gate = CompletableDeferred<Unit>()
+        directory.whoamiGate = gate
+        val running = async { registry.refresh() }
+        runCurrent()
+        // The refresh is asking the bridge when the user removes it.
+        assertThat(directory.whoamiCalls).containsExactly(manual)
+        directory.manualUrls = emptyList()
+        registry.forgetBridge(manual)
+        gate.complete(Unit)
+        running.await()
+        assertThat(registry.networks.value).isEmpty()
+    }
+
+    @Test
+    fun `a membership pass asked during a full refresh gets its own pass afterwards`() = runTest {
+        val registry = createRegistry()
+        withJoinedSpaceListing(1)
+        registry.refresh()
+        val gate = CompletableDeferred<Unit>()
+        directory.discoverGate = gate
+        val full = async { registry.refresh() }
+        runCurrent()
+        // A new chat appears while the full refresh is still asking the homeserver.
+        val pass = async { registry.refreshMemberships() }
+        runCurrent()
+        gate.complete(Unit)
+        full.await()
+        pass.await()
+        // The full refresh ran discovery again; the membership pass after it did not, but it did run.
+        assertThat(directory.discoverCalls).isEqualTo(2)
+        assertThat(gateway.joinedRoomIdsCalls).isEqualTo(3)
     }
 
     @Test
