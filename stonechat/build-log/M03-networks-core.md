@@ -1,6 +1,6 @@
 # M03 Networks core
 
-Status: in progress (audit fixes pushed, CI pending)
+Status: done
 Date: 2026-12-07
 Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6). Not merged by the builder: the owner merges after the audit fixes below are green.
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
@@ -17,6 +17,10 @@ Nothing is visible and nothing in the app calls it. A user sees no change. M4 is
   - "Stonechat networks rig test", run 47749251682 (5 min 11 s): the rig started, `rig_user.py` prepared the users, `BridgeRigTest` ran with `--rerun` and passed, and the check that it was not skipped passed. Its output is under "Calls on the rig" below.
   - "Stonechat test rig" (M2's workflow, triggered by the new script under `stonechat/testrig/`): both legs green; `rig_checks.py` is unchanged.
   - The commit that only completed this log was pushed after; its build run was not waited for, because it changes no code.
+- **CI round 2, after the audit fixes** (commit `ea00980b`), all green:
+  - "Stonechat build", run 47755862528: the fdroid debug APK built (9 min 50 s), "Stonechat dbg"; both networks unit-test tasks ran and passed in 54 s, including the new negative tests and the CI-only `MatrixIdReleaseTest` and SDK-adapter tests. The builder's local JVM run before the push: 100 tests, 0 failures, 4 rig tests skipped.
+  - "Stonechat networks rig test", run 47755862465: passed. Discovery found the rig bridge; the call without `user_id` got HTTP 401; refresh 1 joined the space, refresh 2 accepted 3 chats with `joinedRoomsUnavailable=false`; the outsider's room stayed invited; login `UserInput -> Complete` and logout worked.
+  - "Stonechat test rig", run 47755862464: both legs green.
 
 Not verified:
 - The real Rust SDK: `spaceFiltersFlow`, `getRoomInfo`, `getJoinedRoomIds` and `joinRoom` through the SDK. A JVM unit test cannot load the SDK; `SdkBridgeRoomGateway` is tested only against Element's fakes, and the rig test replaces it with plain Matrix HTTP calls. First real run: the emulator (T1 or M4).
