@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+import extension.setupDependencyInjection
+import extension.testCommonDependencies
+
+plugins {
+    id("io.element.android-compose-library")
+    id("kotlin-parcelize")
+}
+
+android {
+    namespace = "ca.gureet.stonechat.features.inbox.impl"
+}
+
+setupDependencyInjection()
+
+dependencies {
+    api(projects.features.inbox.api)
+    implementation(projects.features.home.api)
+    implementation(projects.features.invite.api)
+    implementation(projects.libraries.androidutils)
+    implementation(projects.libraries.architecture)
+    implementation(projects.libraries.core)
+    implementation(projects.libraries.dateformatter.api)
+    implementation(projects.libraries.designsystem)
+    implementation(projects.libraries.eventformatter.api)
+    implementation(projects.libraries.indicator.api)
+    implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.matrixui)
+    implementation(projects.libraries.testtags)
+    implementation(projects.libraries.uiStrings)
+    implementation(libs.coroutines.core)
+
+    testCommonDependencies(libs)
+    testImplementation(projects.features.invite.test)
+    testImplementation(projects.libraries.dateformatter.test)
+    testImplementation(projects.libraries.eventformatter.test)
+    testImplementation(projects.libraries.indicator.test)
+    testImplementation(projects.libraries.matrix.test)
+}

@@ -3,17 +3,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Please see LICENSE files in the repository root for full details.
 
-# M4 (replaces T1's negative check): signed in as the user who is only invited to the bridge space and
-# its chats, the app itself joins the space and accepts the bridge bot's invites (features/networks,
-# started by LoggedInFlowNode). So the invite rows with Accept and Decline go away, and the space filter
-# ("Your spaces") appears. The app finds the bridge through the rig's /.well-known/matrix/mautrix, which
-# lists http://localhost:29320; run_on_emulator.sh forwards that port to the runner with `adb reverse`.
+# M4 (replaces T1's negative check), rewritten in M5 for the inbox: signed in as the user who is only invited
+# to the bridge space and its chats, the app itself joins the space and accepts the bridge bot's invites
+# (features/networks, started by LoggedInFlowNode). So the invite rows with Accept and Decline go away, and the
+# invitee's bridged chats stay as rows. An invite row shows the chat's name too, so the flow first waits for a
+# chat's name, then for every "Accept" to go, then checks the chat is still listed. The app finds the bridge
+# through the rig's /.well-known/matrix/mautrix, which lists http://localhost:29320; run_on_emulator.sh
+# forwards that port to the runner with `adb reverse`.
 appId: ca.gureet.stonechat.debug
 ---
 - tapOn:
     text: "Wait"
     optional: true
-# The push error dialog (no UnifiedPush distributor) hides the home screen until dismissed.
+# The push error dialog (no UnifiedPush distributor) hides the inbox until dismissed.
 - tapOn:
     id: "dialog-positive"
     optional: true
@@ -32,21 +34,25 @@ appId: ca.gureet.stonechat.debug
           visible: "Chats|.*isn't responding.*"
           timeout: 120000
 - assertVisible: "Chats"
-- takeScreenshot: build/maestro/050-InviteeHome
-# The space is joined first; its chats are accepted once the SDK lists the space's rooms.
+- takeScreenshot: build/maestro/050-InviteeInbox
+# Rows are listed (the invites arrive with the first sync), so "Accept" not being visible below means something.
 - extendedWaitUntil:
-    visible: "Your spaces"
-    timeout: 180000
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 90000
+- runFlow:
+    when:
+      true: ${SMOKE_INVITEE_CHAT1 != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_INVITEE_CHAT1}
+          timeout: 180000
 - extendedWaitUntil:
     notVisible: "Accept"
     timeout: 180000
 - takeScreenshot: build/maestro/051-InviteeJoined
-- tapOn: "Your spaces"
 - runFlow:
     when:
-      true: ${SMOKE_INVITEE_SPACE_NAME != ''}
+      true: ${SMOKE_INVITEE_CHAT1 != ''}
     commands:
-      - extendedWaitUntil:
-          visible: ${SMOKE_INVITEE_SPACE_NAME}
-          timeout: 20000
-- takeScreenshot: build/maestro/052-InviteeSpaces
+      - assertVisible: ${SMOKE_INVITEE_CHAT1}

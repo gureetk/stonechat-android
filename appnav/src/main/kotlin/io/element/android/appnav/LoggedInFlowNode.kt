@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import ca.gureet.stonechat.features.inbox.api.InboxEntryPoint
 import ca.gureet.stonechat.features.networks.api.NetworksSessionStarter
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
@@ -126,7 +127,8 @@ private const val MAX_ROOM_NODE_COUNT = 5
 class LoggedInFlowNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
-    private val homeEntryPoint: HomeEntryPoint,
+    // STONECHAT: Stonechat's inbox (features/inbox) replaces Element's home screen. It takes the same HomeEntryPoint.Callback.
+    private val homeEntryPoint: InboxEntryPoint,
     private val preferencesEntryPoint: PreferencesEntryPoint,
     private val startChatEntryPoint: StartChatEntryPoint,
     private val appNavigationStateService: AppNavigationStateService,

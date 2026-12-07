@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Please see LICENSE files in the repository root for full details.
 
-# T1 step 3: the home screen shows, with the bridged chats the smoker was joined to.
+# T1 step 3, rewritten in M5: Stonechat's inbox (features/inbox) shows, with the bridged chats the smoker
+# was joined to as rows. The inbox's top bar says "Chats" and its list has the tag stonechat-inbox-list.
 appId: ca.gureet.stonechat.debug
 ---
 # A slow emulator can show "isn't responding" (seen in round 3). Wait for the app.
@@ -29,7 +30,12 @@ appId: ca.gureet.stonechat.debug
           visible: "Chats|.*isn't responding.*"
           timeout: 120000
 - assertVisible: "Chats"
-- takeScreenshot: build/maestro/030-Home
+- takeScreenshot: build/maestro/030-Inbox
+# The list replaces the placeholder rows once the first page has arrived.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 90000
 - runFlow:
     when:
       true: ${SMOKE_CHAT1 != ''}
@@ -37,3 +43,20 @@ appId: ca.gureet.stonechat.debug
       - extendedWaitUntil:
           visible: ${SMOKE_CHAT1}
           timeout: 90000
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT2 != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_CHAT2}
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT3 != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_CHAT3}
+          timeout: 30000
+- assertVisible:
+    id: "stonechat-inbox-new-chat"
+- takeScreenshot: build/maestro/031-InboxRows

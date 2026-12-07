@@ -1,6 +1,6 @@
 # Emulator smoke test
 
-Built in T1 (`stonechat/build-log/T01-emulator-smoke-test.md`). CI boots an Android emulator, installs the debug APK, signs in to the test rig through the app's own screens and checks the home screen and the space filters. It is the stand-in for a phone until hand test H1.
+Built in T1 (`stonechat/build-log/T01-emulator-smoke-test.md`). CI boots an Android emulator, installs the debug APK, signs in to the test rig through the app's own screens and checks the inbox (Stonechat's home screen since M5), opening a chat, and Settings → Networks. It is the stand-in for a phone until hand test H1.
 
 ## What runs
 
@@ -16,10 +16,10 @@ Job `smoke` in `.github/workflows/stonechat-build.yml`, after the `build` job:
 |---|---|
 | `01_signin.yaml` | Clears state, signs in at `http://10.0.2.2:8008` (the runner's rig, seen from the emulator) with the password screen |
 | `02_firstrun.yaml` | First-run screens: for a new account, "Can't confirm?" then the identity reset, then analytics |
-| `03_home.yaml` | The home screen ("Chats") and the first bridged chat by name |
-| `04_spaces.yaml` | The space filter button ("Your spaces"), the bridge space in its list, and the room list narrowing when it is picked |
+| `03_home.yaml` | M5: the inbox ("Chats", tag `stonechat-inbox-list`), the three bridged chats by name as rows, and the new chat button |
+| `04_open_chat.yaml` | M5, replaces T1's `04_spaces.yaml` (its "Your spaces" button was on Element's home screen): taps the first bridged chat, waits for the room's timeline (tag `timeline`), goes back to the inbox |
 | `06_networks.yaml` | M4, as `smoker`: Settings, Networks lists "Dummy" under Connected; "Connect another account" with the display-and-wait flow shows the code and "Waiting for your phone"; back ends the login |
-| `05_invitee_auto_join.yaml` | M4, as `invitee` (only invited): the app itself joins the bridge space and accepts the chats, so "Accept" goes away and "Your spaces" appears. Fatal. Replaces T1's `05_no_space_filter.yaml` |
+| `05_invitee_auto_join.yaml` | M4, as `invitee` (only invited), rewritten in M5: the app itself joins the bridge space and accepts the chats, so every "Accept" goes away and the chat named in `SMOKE_INVITEE_CHAT1` (taken from its invite) stays as a row. Fatal. Replaces T1's `05_no_space_filter.yaml` |
 
 M4: the rig's well-known file lists the bridge as `http://localhost:29320`. `run_on_emulator.sh` runs `adb reverse tcp:29320 tcp:29320` so the app reaches it at that address. The log ends with the app's `StonechatBridges` lines (counts only).
 
