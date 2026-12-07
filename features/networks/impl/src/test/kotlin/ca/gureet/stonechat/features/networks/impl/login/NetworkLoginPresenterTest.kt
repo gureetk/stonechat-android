@@ -149,11 +149,12 @@ class NetworkLoginPresenterTest {
             val failed = awaitStep { it is LoginScreenStep.Failed }
             assertThat(failed.step).isEqualTo(LoginScreenStep.Failed(LoginFailureReason.CANNOT_REACH))
             failed.eventSink(NetworkLoginEvent.Retry)
-            awaitStep { it == LoginScreenStep.Starting }
-            awaitStep { it is LoginScreenStep.Failed }
+            // The fake answers at once, so "starting" may never be drawn: check that it asked again.
+            runCurrent()
+            assertThat(backend.refreshCount).isEqualTo(2)
+            assertThat(expectMostRecentItem().step).isEqualTo(LoginScreenStep.Failed(LoginFailureReason.CANNOT_REACH))
             cancelAndIgnoreRemainingEvents()
         }
-        assertThat(backend.refreshCount).isEqualTo(2)
         assertThat(backend.loginApi.startCalls).isEmpty()
     }
 

@@ -143,7 +143,7 @@ class NetworksListPresenterTest {
 
     @Test
     fun `an address without a scheme is taken as https and must be confirmed`() = runTest {
-        val backend = FakeNetworksBackend()
+        val backend = FakeNetworksBackend(isListedResult = { false })
         NetworksScreenPresenter(backend).test {
             awaitItem().eventSink(NetworksListEvent.SubmitBridgeAddress("  bridges.example.org/telegram "))
             awaitState { it.dialog == NetworksDialog.ConfirmBridgeAddress(TELEGRAM) }
@@ -164,7 +164,7 @@ class NetworksListPresenterTest {
 
     @Test
     fun `a confirmed address is added once, then the list is refreshed`() = runTest {
-        val backend = FakeNetworksBackend()
+        val backend = FakeNetworksBackend(isListedResult = { false })
         backend.addGate = CompletableDeferred()
         NetworksScreenPresenter(backend).test {
             val start = awaitState { !it.isRefreshing && backend.refreshCount == 1 }
@@ -189,7 +189,7 @@ class NetworksListPresenterTest {
 
     @Test
     fun `a bridge for another homeserver is refused with its own message`() = runTest {
-        val backend = FakeNetworksBackend()
+        val backend = FakeNetworksBackend(isListedResult = { false })
         backend.addResult = { AddBridgeResult.OtherHomeserver }
         NetworksScreenPresenter(backend).test {
             awaitItem().eventSink(NetworksListEvent.SubmitBridgeAddress(TELEGRAM))

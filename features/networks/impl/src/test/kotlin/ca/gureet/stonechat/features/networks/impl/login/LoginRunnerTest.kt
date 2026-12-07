@@ -234,6 +234,8 @@ class LoginRunnerTest {
         val runner = aRunner(maxWaitCalls = 5)
         runner.start("qr", null)
         advanceUntilIdle()
+        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
+        runCurrent()
         assertThat(api.waitCalls).hasSize(5)
         assertThat(testScheduler.currentTime).isAtLeast(4 * 2_000L)
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
@@ -248,6 +250,8 @@ class LoginRunnerTest {
         val runner = aRunner(maxTimeoutsInARow = 2)
         runner.start("qr", null)
         advanceUntilIdle()
+        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
+        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
         assertThat(api.cancelCalls).containsExactly("process-1")
     }
@@ -259,6 +263,8 @@ class LoginRunnerTest {
         val runner = aRunner()
         runner.start("qr", null)
         advanceUntilIdle()
+        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
+        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.CannotReach))
         assertThat(api.cancelCalls).containsExactly("process-4")
     }
@@ -270,9 +276,13 @@ class LoginRunnerTest {
         val runner = aRunner()
         runner.start("qr", null)
         advanceUntilIdle()
+        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
+        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
         runner.abandon()
         advanceUntilIdle()
+        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
+        runCurrent()
         assertThat(api.cancelCalls).isEmpty()
     }
 
