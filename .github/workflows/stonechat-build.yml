@@ -100,15 +100,16 @@ jobs:
           retention-days: 30
 
   # M4: renders every Compose preview of Stonechat's networks screens with Paparazzi (features/networks/uitests).
-  # Builders cannot download artifacts, so on a milestone branch (m/NN-slug) the images are also pushed, as one
-  # commit with only stonechat/build-log/img/MNN/, to the branch ci-previews/MNN. The builder copies them from there
-  # into the pull request and lists them in the build log. Pushes made with GITHUB_TOKEN start no workflow.
+  # Builders cannot download artifacts, so on a milestone branch (m/NN-slug) the job publish-previews below also
+  # pushes the images, as one commit with only stonechat/build-log/img/MNN/, to the branch ci-previews/MNN. The
+  # builder copies them from there into the pull request and lists them in the build log. This job runs the build
+  # with a read-only token; only publish-previews, which runs no project code, may write.
   previews:
     name: Render the networks previews
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
     concurrency:
       group: stonechat-previews-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -139,17 +140,45 @@ jobs:
         run: |
           ls -1 features/networks/uitests/src/test/snapshots/images/ | tee -a "$GITHUB_STEP_SUMMARY"
           echo "$(ls -1 features/networks/uitests/src/test/snapshots/images/*.png | wc -l) images" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the images
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stonechat-networks-previews
+          path: features/networks/uitests/src/test/snapshots/images/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Pushes the images rendered by previews to ci-previews/MNN. Only for pull requests from a branch of this
+  # repository named m/NN-slug. Pushes made with GITHUB_TOKEN start no workflow. The token reaches git through
+  # environment variables, never through a command's arguments.
+  publish-previews:
+    name: Publish the networks previews
+    needs: previews
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'm/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: stonechat-previews-publish-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Download the images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stonechat-networks-previews
+          path: images
       - name: Push the images to ci-previews/MNN
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NN=$(printf '%s' "$HEAD_REF" | sed -nE 's#^m/([0-9][0-9.]*)-.*#\1#p')
+          NN=$(printf '%s' "$HEAD_REF" | sed -nE 's#^m/([0-9]+(\.[0-9]+)?)-.*#\1#p')
           if [ -z "$NN" ]; then echo "Not a milestone branch: nothing pushed."; exit 0; fi
           DIR="stonechat/build-log/img/M$NN"
-          SRC="$PWD/features/networks/uitests/src/test/snapshots/images"
+          SRC="$PWD/images"
           WORK=$(mktemp -d)
           mkdir -p "$WORK/$DIR"
           cp "$SRC"/*.png "$WORK/$DIR/"
@@ -159,16 +188,12 @@ jobs:
           git config user.email noreply@git.gureet.ca
           git add -A
           git commit -q -m "M$NN: rendered previews of ${HEAD_SHA}"
-          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/ci-previews/M$NN"
+          echo "::add-mask::$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git push -q -f "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/ci-previews/M$NN"
           echo "Pushed $(ls -1 "$DIR" | wc -l) images to ci-previews/M$NN" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Upload the images
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: stonechat-networks-previews
-          path: features/networks/uitests/src/test/snapshots/images/
-          if-no-files-found: warn
-          retention-days: 30
 
   # T1: the emulator smoke test. Installs the APK built above on an Android emulator, signs in to the
   # test rig (Tuwunel and the test bridge) through the app's own screens and checks the home screen
