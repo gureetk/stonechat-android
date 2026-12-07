@@ -30,6 +30,8 @@ All four checks green on the first CI run, at `b053577` (2026-12-07):
 
 Run 2, at `29a1ec3` (images and log only): build, unit tests, rig and previews green; the smoke test failed in its first step, `01_signin`, because the emulator showed "System UI isn't responding" over the app right after boot (screen dump in the job log). `01_signin` now taps "Wait" when that dialog is up (`d466e1c`), as `02_firstrun` already did for the app's own ANR dialog. Run 3, at `8590700`: the same step failed one screen later, under "Pixel Launcher isn't responding". Run 4, at `e37fde0`, set `hide_error_dialogs` and waited 30 seconds after boot: sign-in passed, but the app then vanished during `02_firstrun`. The system log shows `ANR in ca.gureet.stonechat.debug` while running WorkManager's job service, with the main thread in Element's `DefaultNotificationChannels.createNotificationChannels` (`runBlocking`), and with dialogs hidden the system kills the app instead of asking. That ANR is Element code on a slow emulator (T1 saw the same dialog and its flows tap "Wait"). So the dialogs are back on, and the emulator now settles for 60 seconds after boot. None of runs 2 to 4 failed in Stonechat code.
 
+Run 5, at `6890eee`: all four checks green again. Every smoke flow passed (the app accepted 3 of 3 invites for the only-invited user; the display-and-wait login was cancelled on back). The preview images were identical to run 1's.
+
 Images (Paparazzi, Nexus 5 size):
 
 - `stonechat_NetworksListView_{Day,Night}_0..4.png`: all three groups; available only, refreshing; none published; could not ask; all three groups, refreshing.
