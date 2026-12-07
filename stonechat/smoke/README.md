@@ -28,6 +28,7 @@ M4: the rig's well-known file lists the bridge as `http://localhost:29320`. `run
 Builders cannot download artifacts. Everything needed is in the log of the step **Boot the emulator and run the flows**:
 
 - `=== [smoker] flow NAME FAILED` marks the flow that stopped.
+- `02_firstrun` gets one second attempt after the app is restarted, because Element can freeze at start on the emulator (M04). Its screen block is `--- screen after smoker-02_firstrun-retry`.
 - The block `--- screen after smoker-NAME` right after it lists every element on screen: `text=`, `desc=` (content description), `id=` (test tag) and `clickable`. Fix the flow's texts from that.
 - At the end, the app and SDK log (tags `org.matrix.rust.sdk`, `AndroidRuntime`, lines with `ca.gureet.stonechat`) with token and password lines removed, and a `=== result:` line.
 - The step **Rig logs** (on failure) holds the homeserver and bridge logs.

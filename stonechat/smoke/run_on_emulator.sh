@@ -68,6 +68,19 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
     "$MAESTRO" test "${RUN_ENV[@]}" --debug-output "/tmp/maestro-$label-$f" "$HERE/flows/$f.yaml"
     rc=$?
     dump_screen "$label-$f"
+    if [ $rc -ne 0 ] && [ "$f" = 02_firstrun ]; then
+      # M4 runs 4, 6 and 10: the app can stay stuck at start in Element's DefaultNotificationChannels (runBlocking on
+      # the main thread), and tapping "Wait" does not free it. The session is saved by then, so restart the app once
+      # and try the first-run screens again. A second failure is real.
+      echo "=== [$label] flow $f FAILED (exit $rc); restarting the app and trying it once more"
+      adb shell am force-stop "$APP"
+      sleep 5
+      adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+      sleep 20
+      "$MAESTRO" test "${RUN_ENV[@]}" --debug-output "/tmp/maestro-$label-$f-retry" "$HERE/flows/$f.yaml"
+      rc=$?
+      dump_screen "$label-$f-retry"
+    fi
     if [ $rc -ne 0 ]; then
       echo "=== [$label] flow $f FAILED (exit $rc)"
       return $rc
