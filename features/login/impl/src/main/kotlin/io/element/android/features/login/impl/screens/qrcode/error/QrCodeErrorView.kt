@@ -147,7 +147,7 @@ internal fun QrCodeErrorViewPreview(@PreviewParameter(QrCodeErrorScreenTypePrevi
     ElementPreview {
         QrCodeErrorView(
             errorScreenType = errorScreenType,
-            appName = "Element X",
+            appName = "Stonechat", // STONECHAT: preview only; the real screen gets the app name at run time.
             onRetry = {},
             onCancel = {},
         )
