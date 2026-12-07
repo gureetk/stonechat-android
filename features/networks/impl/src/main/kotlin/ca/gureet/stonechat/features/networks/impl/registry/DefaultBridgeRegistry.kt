@@ -202,12 +202,11 @@ internal class DefaultBridgeRegistry(
     /** Call with [refreshLock] held. A membership pass before any full refresh in this run is a full refresh. */
     private fun startLocked(full: Boolean): Deferred<RefreshResult> {
         // Read once, here: the pass works on the bridges as they were when it started.
-        val targets = reachableThisRun
-        val isFull = full || targets == null
-        runningIsFull = isFull
+        val targets = reachableThisRun.takeUnless { full }
+        runningIsFull = targets == null
         runningCovers = requestCount
         return scope.async(workContext) {
-            safeRun { if (isFull || targets == null) doRefresh() else membershipPass(targets) }
+            safeRun { if (targets == null) doRefresh() else membershipPass(targets) }
         }.also { running = it }
     }
 

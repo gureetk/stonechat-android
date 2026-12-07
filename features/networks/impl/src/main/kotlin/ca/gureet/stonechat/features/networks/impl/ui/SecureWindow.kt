@@ -46,13 +46,13 @@ fun SecureWindow(enabled: Boolean, content: Any? = null) {
 internal interface FlagWindow {
     val key: Any
     val isSecure: Boolean
-    fun setSecure(secure: Boolean)
+    fun applySecure(secure: Boolean)
 }
 
 private fun Window.asFlagWindow(): FlagWindow = object : FlagWindow {
     override val key: Any = this@asFlagWindow
     override val isSecure: Boolean get() = (attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
-    override fun setSecure(secure: Boolean) {
+    override fun applySecure(secure: Boolean) {
         if (secure) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 }
@@ -69,12 +69,12 @@ internal object SecureWindowFlag {
         val entry = holders.getOrPut(window.key) { Holders(wasSecureBefore = window.isSecure) }
         entry.count++
         // Set again for every screen, in case something else cleared it in between.
-        window.setSecure(true)
+        window.applySecure(true)
     }
 
     /** Sets the flag again if it was cleared by something else while a secure screen is up. */
     fun reassert(window: FlagWindow) {
-        if (holders[window.key] != null && !window.isSecure) window.setSecure(true)
+        if (holders[window.key] != null && !window.isSecure) window.applySecure(true)
     }
 
     fun release(window: FlagWindow) {
@@ -82,6 +82,6 @@ internal object SecureWindowFlag {
         entry.count--
         if (entry.count > 0) return
         holders.remove(window.key)
-        if (!entry.wasSecureBefore) window.setSecure(false)
+        if (!entry.wasSecureBefore) window.applySecure(false)
     }
 }

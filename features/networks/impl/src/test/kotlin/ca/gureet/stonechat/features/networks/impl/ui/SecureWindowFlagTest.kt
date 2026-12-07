@@ -14,7 +14,7 @@ private class FakeFlagWindow(override var isSecure: Boolean = false) : FlagWindo
     override val key: Any = this
     var changes = 0
 
-    override fun setSecure(secure: Boolean) {
+    override fun applySecure(secure: Boolean) {
         if (secure != isSecure) changes++
         isSecure = secure
     }
