@@ -20,6 +20,14 @@ MAESTRO="$HOME/.maestro/bin/maestro"
 mkdir -p "$OUT"
 cd "$OUT" || exit 1
 
+# M4 runs 2 and 3: right after boot, "System UI isn't responding" and then "Pixel Launcher isn't responding"
+# covered the app and broke the sign-in flow. Turn the system's crash and ANR dialogs off (the global setting
+# test labs use), and give the system a moment to settle after boot before the app starts.
+adb shell settings put global hide_error_dialogs 1 || echo "(could not hide error dialogs)"
+adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
+sleep 30
+adb shell input keyevent KEYCODE_HOME
+
 APK=$(ls "$SMOKE_APK_DIR"/*.apk | head -1)
 echo "=== installing $APK"
 adb install -r "$APK" || exit 1
