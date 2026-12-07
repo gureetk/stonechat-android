@@ -32,6 +32,8 @@ Run 2, at `29a1ec3` (images and log only): build, unit tests, rig and previews g
 
 Run 5, at `6890eee`: all four checks green again. Every smoke flow passed (the app accepted 3 of 3 invites for the only-invited user; the display-and-wait login was cancelled on back). The preview images were identical to run 1's.
 
+Run 6, at `fea1f27` (log only): the previews job failed because Maven Central answered HTTP 429 (Too Many Requests) for the Paparazzi artifacts, and the smoke test failed in `02_firstrun` under "Stonechat dbg isn't responding". The ANR trace is Element's `DefaultNotificationChannels.createNotificationChannels` (a `runBlocking` read of app preferences on the main thread, from WorkManager's job service), the same as in run 4; the flows tapped "Wait" only once, before the dialog appeared. `02_firstrun`, `03_home` and `05_invitee_auto_join` now tap "Wait" whenever the dialog shows while they wait for their first screen (up to five times).
+
 Images (Paparazzi, Nexus 5 size):
 
 - `stonechat_NetworksListView_{Day,Night}_0..4.png`: all three groups; available only, refreshing; none published; could not ask; all three groups, refreshing.
@@ -83,9 +85,10 @@ Element files edited (each marked `STONECHAT:`, all in the ledger in `UPSTREAM.m
 1. **Rotation restarts a login.** The login lives in the screen's presenter, so a rotation ends it and starts a new one with a new QR code. Fine for QR; for a pairing code the user would have to type the new code. Keep the login across rotation later?
 2. **Account names on the Networks screen** are the bridge's login names, which are phone numbers for WhatsApp. That is the point of the row, but the screen can be seen over a shoulder. Hide part of the number?
 3. **"Left elsewhere" rule.** A bridge room the app saw joined and later sees only invited is treated as left on another device and never re-joined. If a bridge ever kicks and re-invites a user by itself (for example after recreating a portal), that chat would stay out until the user accepts it by hand. Not seen with the rig bridge.
-4. **The device logs name hosts** (`well-known example.org: HTTP 404`, `whoami localhost: HTTP 200`), as M3 decided. On a real install these are the user's server and bridge hosts in bug reports. Keep?
-5. **Size**: about 2,800 lines of production code, over the brief's 2,000.
-6. Previews show "+1 555 0100" as a sample account name (a fictional number).
+4. **Element's notification channels can make the app not respond at start** on a slow device: `DefaultNotificationChannels` reads preferences with `runBlocking` on the main thread (seen twice on the CI emulator, runs 4 and 6). Upstream code; the smoke flows work around it. Worth watching on the owner's phone.
+5. **The device logs name hosts** (`well-known example.org: HTTP 404`, `whoami localhost: HTTP 200`), as M3 decided. On a real install these are the user's server and bridge hosts in bug reports. Keep?
+6. **Size**: about 2,800 lines of production code, over the brief's 2,000.
+7. Previews show "+1 555 0100" as a sample account name (a fictional number).
 
 ## For the next hand test
 
