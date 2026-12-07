@@ -6,6 +6,10 @@
 # T1 step 3: the home screen shows, with the bridged chats the smoker was joined to.
 appId: ca.gureet.stonechat.debug
 ---
+# A slow emulator can show "isn't responding" (seen in round 3). Wait for the app.
+- tapOn:
+    text: "Wait"
+    optional: true
 # The push error dialog (no UnifiedPush distributor) may still be up.
 - tapOn:
     id: "dialog-positive"

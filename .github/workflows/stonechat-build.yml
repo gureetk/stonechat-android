@@ -153,6 +153,9 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           disk-size: 3G
+          # The runner has 4 cores and 16 GB. Round 3 showed an "isn't responding" dialog on the default size.
+          cores: 3
+          ram-size: 4096M
           script: bash stonechat/smoke/run_on_emulator.sh
       - name: Rig logs
         if: failure()

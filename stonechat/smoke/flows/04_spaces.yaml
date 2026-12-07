@@ -8,6 +8,10 @@
 # smoker is joined to the bridge space, so the filter should list it. Texts are read from the source.
 appId: ca.gureet.stonechat.debug
 ---
+# A slow emulator can show "isn't responding" (seen in round 3). Wait for the app.
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "Your spaces"
     timeout: 60000

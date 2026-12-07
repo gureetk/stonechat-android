@@ -38,7 +38,7 @@ done < <(env)
 
 dump_screen() { # dump_screen label
   echo "--- screen after $1"
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || { sleep 3; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; }
   adb pull /sdcard/ui.xml "$OUT/ui-$1.xml" > /dev/null 2>&1
   python3 -I "$HERE/screen_text.py" "$OUT/ui-$1.xml"
 }
@@ -75,12 +75,19 @@ echo
 kill "$LOGCAT_PID" 2>/dev/null
 # Never print lines that could hold a token or password.
 SAFE='access_token|authorization|password'
-echo "=== app log: errors, warnings and crashes (last 80)"
+echo "=== system log: ANR and process kills for the app"
+grep -E "ANR in|Input dispatching timed out|am_anr|Process .*ca.gureet.stonechat.debug.*(died|killed)|lowmemorykiller|Reason:" "$LOG" | cut -c1-300 | tail -n 15
+echo "=== ANR traces, main thread (needs a rootable emulator image)"
+adb root > /dev/null 2>&1
+for t in $(adb shell 'ls /data/anr 2>/dev/null' | tr -d '\r' | tail -n 1); do
+  adb shell "grep -A 30 '\"main\" prio' /data/anr/$t | head -n 45" | cut -c1-200
+done
+echo "=== app log: errors, warnings and crashes (last 60)"
 grep -E " [EW]/(org.matrix.rust.sdk|AndroidRuntime)|FATAL" "$LOG" | grep -viE "$SAFE" | grep -vP "^\S+ \S+ \w/\S+\s*\(\s*\d+\): \tat " | cut -c1-300 | tail -n 60
 echo
-echo "=== app log: sign-in, sync and space lines of the SDK (last 120)"
-grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "10\.0\.2\.2|homeserver|login|sliding|sync|space|well-known|unreach|refus|cleartext" \
-  | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" | grep -viE "$SAFE" | tail -n 120
+echo "=== app log: space and room-list lines of the SDK (last 40)"
+grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
+  | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
 echo "=== result: main flow exit $MAIN, only-invited user: $STRETCH"
 exit $MAIN

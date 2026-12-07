@@ -8,6 +8,10 @@
 # offer only "Can't confirm?", which leads to resetting the digital identity.
 appId: ca.gureet.stonechat.debug
 ---
+# A slow emulator can show "isn't responding" (seen in round 3). Wait for the app.
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*"
     timeout: 120000
