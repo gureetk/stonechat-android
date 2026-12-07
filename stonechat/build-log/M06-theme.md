@@ -1,19 +1,43 @@
 # M06 Theme
 
-Status: in progress
+Status: done (CI green; merge waits for the owner's permission)
 Date: 2026-12-07
-Branch and pull request: `m/06-theme`, pull request not yet opened
+Branch and pull request: `m/06-theme`, [pull request 9](https://github.com/gureetk/stonechat-android/pull/9)
 Upstream base: Element X v26.11.1, on `stonechat` at `eabf917` (M4 merged)
 
 ## Result
 
-(Filled in when CI is done.) The app is graphite and coral, dark only, through Compound's defaults: one new palette file in `libraries/compound`, a few marked Element edits, and a Night-only theme gallery rendered by CI.
+The whole app is graphite and coral, dark only. Compound's defaults (`ElementTheme`, `SemanticColorsLightDark.default`) now point at one new palette file, so Element's own screens (Settings, chat, composer, dialogs, sheets, first run) take the mockup surfaces, greys and the coral accent `#FF8A73` with no layout, shape or font change. Whatever the phone's setting, the app runs dark: the theme is forced in `ElementThemeApp`, the window and splash colours are the canvas `#141415`, the Settings Appearance row is hidden, and the notification accent is coral. A Night-only theme gallery and M4's networks screens are rendered by CI in the new palette.
 
 ## How it was verified
 
-(Filled in after CI.)
+CI on the final code commit `4545dd58` (workflow run for pull request 9; the first round, on `9de9b99c`, failed on one test of mine and on an emulator download error, see below):
 
-Not verified: anything on a phone.
+- **Build fdroid debug APK**: green. Includes the networks unit tests, the `DefaultPreferencesEntryPointTest` step, and the new steps: `StonechatColorsTest` (9 tests) with `ThemeTest`, and `PreferencesRootViewTest` with `PreferencesRootPresenterTest`; all green. The splash check printed `canvas: FF141415`, `splashscreen_bg_dark: FF141415`, `splashscreen_bg_light: FF141415`.
+- **Render the networks previews** and **Publish the networks previews**: green. 40 images (the rest of the M4 set plus the gallery), pushed to `ci-previews/M06`.
+- **Networks code against the rig**: green.
+- **Emulator smoke test**: green. Flows 01_signin, 02_firstrun, 03_home, 04_spaces, 06_networks passed for the joined user and 01, 02, 05_invitee_auto_join for the invited user. `02_firstrun` failed once for each user and passed on the runner's one built-in retry (the start-up freeze M4 recorded); no flow changed.
+- Round 1 failures: (1) `StonechatColorsTest` "success, critical and info tokens still equal Element's" included `gradientCriticalStop2` and `gradientInfoStop2`, which point at the canvas and so correctly follow the ramp; the test now skips tokens that point at a ramp step. (2) The smoke job could not download the emulator (`Premature EOF`), an infrastructure error before any flow ran; it passed on the next push.
+- Did the dark-only change touch any Settings test? No. `PreferencesRootViewTest` clicks the Appearance row with the default `showThemeChoice = true`, and passed unchanged.
+- Contrast numbers are checked in `StonechatColorsTest`. Only Element's unchanged `textCriticalPrimary` (`#FD3E3C`) falls short: 4.49 to 1 on `#222224` (`bgSubtleSecondary`, `bgCanvasDefaultLevel1`); 5.2 on the canvas. Recorded and left.
+
+Images (in `stonechat/build-log/img/M06/`, Night only; the Day images use the unreviewed light palette and were not copied):
+
+- `stonechat_PaletteSheet_Night_0.png`: every Stonechat colour with its token name and value.
+- `stonechat_TextSheet_Night_0.png`: all heading and body styles in primary, secondary and disabled text, plus accent, warning, critical and link text.
+- `stonechat_ControlsSheet_Night_0.png`: buttons (filled, outlined, text, destructive, disabled), text and search fields, an invalid field, switches, checkboxes and radios on and off, floating buttons, counters, unread dot, snackbar, top app bar.
+- `stonechat_ListsSheet_Night_0.png`: section header, list items with icon, supporting text, switch, counter, radio, disabled; initials avatars.
+- `stonechat_DialogSample_Night_0.png`: Element's `ConfirmationDialog`.
+- `stonechat_ChatSample_Night_0.png`: incoming and outgoing bubble, date chip, composer with the coral send button.
+- `stonechat_NetworksListView_Night_0..4.png` replace `img/M04/stonechat_NetworksListView_Night_0..4.png`; `stonechat_NetworkLoginView_Night_0..11.png` replace `img/M04/stonechat_NetworkLoginView_Night_0..11.png`. M4's Day images are not replaced. M5's inbox is not merged, so there are no inbox images yet.
+
+Plain answers to the brief's questions:
+
+- *Does any Element screen in the gallery still show green?* No. Success tokens stay Element's green by decision (the palette sheet shows `textSuccessPrimary` `#129A78`), but no component in the gallery renders it. The stretch (Element's own Settings and chat screens through their own previews) was not done, so those screens are checked only through their tokens and the components in the gallery. Known green left on purpose: the logo and onboarding backgrounds (M9).
+- *Are the Night previews of M4 in line with the mockup values?* Yes. Pixel values read from the PNGs: background `#141415` (canvas), avatar fill `#2C2C2F`, coral `#FF8A73` on the floating buttons and switches, incoming bubble `#222224`, outgoing bubble `#482E2A`. These are the mockup values.
+- *Did dark-only need more than the edits listed?* Yes, two small ones: `withColoredPeriod` (a hard-coded green) and three lines in `MaterialColorSchemeDark.kt` (snackbar, tint and scrim greys), see Decisions 2 and 2b.
+
+Not verified: anything on a phone, the Day (light) palette, Element's own screens beyond the gallery components.
 
 ## Changes
 
