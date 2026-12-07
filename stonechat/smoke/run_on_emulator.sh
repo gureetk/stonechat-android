@@ -21,11 +21,12 @@ mkdir -p "$OUT"
 cd "$OUT" || exit 1
 
 # M4 runs 2 and 3: right after boot, "System UI isn't responding" and then "Pixel Launcher isn't responding"
-# covered the app and broke the sign-in flow. Turn the system's crash and ANR dialogs off (the global setting
-# test labs use), and give the system a moment to settle after boot before the app starts.
-adb shell settings put global hide_error_dialogs 1 || echo "(could not hide error dialogs)"
+# covered the app and broke the sign-in flow. Give the system a minute to settle after boot before the app
+# starts. (Run 4 tried hide_error_dialogs instead: the system then kills an app that is not responding rather
+# than asking, and Element's notification-channel setup on the main thread made the app itself time out once,
+# so the app vanished. The flows tap "Wait" on that dialog, as in T1, so the dialogs stay on.)
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-sleep 30
+sleep 60
 adb shell input keyevent KEYCODE_HOME
 
 APK=$(ls "$SMOKE_APK_DIR"/*.apk | head -1)
