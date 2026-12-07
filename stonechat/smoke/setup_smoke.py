@@ -36,6 +36,11 @@ from rig_user import find_bridge, restart_bridge, sync_rooms  # noqa: E402
 EXPECTED_PORTALS = 3
 
 
+def regex_escape(text):
+    """Maestro matches texts as regular expressions: escape what a room name may contain."""
+    return "".join("\\" + c if c in ".^$*+?()[]{}|\\" else c for c in text)
+
+
 def say(msg):
     print(msg, flush=True)
 
@@ -143,10 +148,10 @@ def main():
         "SMOKE_HOMESERVER_URL=http://10.0.2.2:8008",
         "SMOKE_USERNAME=smoker",
         f"SMOKE_PASSWORD={password}",
-        f"SMOKE_SPACE_NAME={space_name}",
+        f"SMOKE_SPACE_NAME={regex_escape(space_name)}",
     ]
     for i, n in enumerate(chat_names, 1):
-        lines.append(f"SMOKE_CHAT{i}={n}")
+        lines.append(f"SMOKE_CHAT{i}={regex_escape(n)}")
     if args.with_invitee:
         lines.append("SMOKE_INVITEE_USERNAME=invitee")
     with open(args.out, "w") as fh:

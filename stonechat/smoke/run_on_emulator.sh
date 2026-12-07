@@ -72,11 +72,15 @@ if [ $MAIN -eq 0 ] && [ -n "${SMOKE_INVITEE_USERNAME:-}" ]; then
 fi
 
 echo
-echo "=== app and SDK log (filtered, last 300 lines)"
 kill "$LOGCAT_PID" 2>/dev/null
-grep -E "org.matrix.rust.sdk|AndroidRuntime|FATAL|ca.gureet.stonechat" "$LOG" \
-  | grep -viE "access_token|authorization|password" | tail -n 300
-
+# Never print lines that could hold a token or password.
+SAFE='access_token|authorization|password'
+echo "=== app log: errors, warnings and crashes (last 80)"
+grep -E " [EW]/(org.matrix.rust.sdk|AndroidRuntime)|FATAL" "$LOG" | grep -viE "$SAFE" | tail -n 80
+echo
+echo "=== app log: sign-in, sync and space lines of the SDK (last 120)"
+grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "10\.0\.2\.2|homeserver|login|sliding|sync|space|well-known|unreach|refus|cleartext" \
+  | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" | grep -viE "$SAFE" | tail -n 120
 echo
 echo "=== result: main flow exit $MAIN, only-invited user: $STRETCH"
 exit $MAIN

@@ -21,6 +21,9 @@ appId: ca.gureet.stonechat.debug
     timeout: 20000
 - tapOn:
     id: "change_server-server"
+# The field starts with the default provider ("matrix.org"). Round 1 appended to it and got
+# "matrix.orghttp://...", so clear it first.
+- eraseText: 40
 - inputText: ${SMOKE_HOMESERVER_URL}
 - hideKeyboard
 - tapOn:
