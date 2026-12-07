@@ -8,18 +8,19 @@
 
 package io.element.android.compound.colors
 
+import ca.gureet.stonechat.compound.stonechatColorsDark
+import ca.gureet.stonechat.compound.stonechatColorsLight
 import io.element.android.compound.tokens.generated.SemanticColors
-import io.element.android.compound.tokens.generated.compoundColorsDark
-import io.element.android.compound.tokens.generated.compoundColorsLight
 
 data class SemanticColorsLightDark(
     val light: SemanticColors,
     val dark: SemanticColors,
 ) {
     companion object {
+        // STONECHAT: the Stonechat palettes (M6) instead of Compound's.
         val default = SemanticColorsLightDark(
-            light = compoundColorsLight,
-            dark = compoundColorsDark,
+            light = stonechatColorsLight,
+            dark = stonechatColorsDark,
         )
     }
 }

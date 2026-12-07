@@ -82,11 +82,31 @@ jobs:
       - name: Unit test of the edited Element preferences module
         if: ${{ !cancelled() }}
         run: ./gradlew :features:preferences:impl:testDebugUnitTest --tests '*DefaultPreferencesEntryPointTest*' --stacktrace --no-configuration-cache
+      # M6: the Stonechat palette tests, Element's ThemeTest, and the two preferences tests that touch the Settings view the theme row was hidden in.
+      # Filters keep this to the named tests: Compound's own Paparazzi tests are not run here.
+      - name: Unit tests of the theme (compound) and the Settings root
+        if: ${{ !cancelled() }}
+        run: |
+          ./gradlew :libraries:compound:testDebugUnitTest --tests 'ca.gureet.stonechat.compound.*' --tests '*ThemeTest*' --stacktrace --no-configuration-cache
+          ./gradlew :features:preferences:impl:testDebugUnitTest --tests '*PreferencesRootViewTest*' --tests '*PreferencesRootPresenterTest*' --stacktrace --no-configuration-cache
+      # M6: the window and splash colours are XML and cannot read the Kotlin palette, so check they equal StonechatGraphite.canvas.
+      - name: Check the splash colours equal the canvas
+        if: ${{ !cancelled() }}
+        run: |
+          canvas=$(grep -E 'val canvas = Color\(0x[0-9A-Fa-f]{8}\)' libraries/compound/src/main/kotlin/ca/gureet/stonechat/compound/StonechatColors.kt | sed -E 's/.*0x([0-9A-Fa-f]{8}).*/\1/' | tr a-f A-F)
+          echo "canvas: $canvas"
+          test -n "$canvas"
+          for name in splashscreen_bg_dark splashscreen_bg_light; do
+            value=$(grep -E "name=\"$name\"" app/src/main/res/values/colors.xml | sed -E 's/.*>#([0-9A-Fa-f]{8})<.*/\1/' | tr a-f A-F)
+            echo "$name: $value"
+            test "$value" = "$canvas"
+          done
       - name: Summarise unit test results
         if: always()
         run: |
           python3 -I stonechat/scripts/junit_summary.py features/networks >> "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py libraries/compound >> "$GITHUB_STEP_SUMMARY"
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,6 +116,7 @@ jobs:
             features/networks/*/build/test-results/
             features/networks/*/build/reports/tests/
             features/preferences/impl/build/test-results/
+            libraries/compound/build/test-results/
           if-no-files-found: warn
           retention-days: 30
 

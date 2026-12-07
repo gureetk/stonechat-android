@@ -10,6 +10,7 @@ package io.element.android.x
 
 import android.app.Application
 import android.os.StrictMode
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.material3.ComposeMaterial3Flags.isAnchoredDraggableComponentsStrictOffsetCheckEnabled
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.startup.AppInitializer
@@ -53,6 +54,9 @@ class ElementXApplication private constructor(
         super.onCreate()
 
         enableStrictMode()
+
+        // STONECHAT (M6): dark only. Set before any activity, so a phone in light mode does not recreate the activity at cold start.
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
 
         AppInitializer.getInstance(this).apply {
             initializeComponent(CrashInitializer::class.java)

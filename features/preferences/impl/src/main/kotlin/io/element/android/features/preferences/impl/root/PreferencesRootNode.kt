@@ -96,6 +96,8 @@ class PreferencesRootNode(
             onDeactivateClick = callback::startAccountDeactivationFlow,
             // STONECHAT: Networks entry.
             onOpenNetworks = callback::navigateToNetworks,
+            // STONECHAT: dark only in this version, so no theme choice (see M6).
+            showThemeChoice = false,
         )
     }
 }

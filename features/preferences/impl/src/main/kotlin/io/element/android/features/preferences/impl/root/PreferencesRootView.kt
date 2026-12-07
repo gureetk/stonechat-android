@@ -84,6 +84,8 @@ fun PreferencesRootView(
     modifier: Modifier = Modifier,
     // STONECHAT: opens the Networks screen (features/networks). Defaulted so Element callers and previews compile unchanged.
     onOpenNetworks: () -> Unit = {},
+    // STONECHAT: the theme row is hidden until M13 builds the Appearance screen (the app is dark only). Defaulted to true so tests keep the row.
+    showThemeChoice: Boolean = true,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
 
@@ -143,6 +145,7 @@ fun PreferencesRootView(
                 onOpenLockScreenSettings = onOpenLockScreenSettings,
                 onOpenMediaSettings = onOpenMediaSettings,
                 onOpenLocationSettings = onOpenLocationSettings,
+                showThemeChoice = showThemeChoice,
             )
             // General section
             GeneralSection(
@@ -222,20 +225,24 @@ private fun AppSettingsSection(
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
+    // STONECHAT: see showThemeChoice on PreferencesRootView.
+    showThemeChoice: Boolean,
 ) {
     PreferenceCategory(
         title = stringResource(CommonStrings.common_app_settings),
     ) {
-        PreferenceDropdown(
-            icon = CompoundIcons.DarkMode(),
-            dropDownIcon = CompoundIcons.ChevronUpDown(),
-            title = stringResource(id = CommonStrings.common_appearance),
-            selectedOption = state.theme,
-            options = state.availableThemeOptions,
-            onSelectOption = { themeOption ->
-                state.eventSink(PreferencesRootEvent.SetTheme(themeOption))
-            }
-        )
+        if (showThemeChoice) {
+            PreferenceDropdown(
+                icon = CompoundIcons.DarkMode(),
+                dropDownIcon = CompoundIcons.ChevronUpDown(),
+                title = stringResource(id = CommonStrings.common_appearance),
+                selectedOption = state.theme,
+                options = state.availableThemeOptions,
+                onSelectOption = { themeOption ->
+                    state.eventSink(PreferencesRootEvent.SetTheme(themeOption))
+                }
+            )
+        }
         ListItem(
             content = { Text(stringResource(id = CommonStrings.common_media_upload_quality)) },
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Image())),

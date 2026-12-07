@@ -23,6 +23,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import ca.gureet.stonechat.compound.StonechatCoral
 import io.element.android.compound.theme.LinkColor
 
 fun String.toAnnotatedString(): AnnotatedString = buildAnnotatedString {
@@ -95,8 +96,8 @@ fun withColoredPeriod(
     if (text.endsWith(".")) {
         addStyle(
             style = SpanStyle(
-                // Light.colorGreen700
-                color = Color(0xff0bc491),
+                // STONECHAT (M6): the coral accent instead of Element's green (was Light.colorGreen700, 0xff0bc491).
+                color = StonechatCoral.rest,
             ),
             start = text.length - 1,
             end = text.length,

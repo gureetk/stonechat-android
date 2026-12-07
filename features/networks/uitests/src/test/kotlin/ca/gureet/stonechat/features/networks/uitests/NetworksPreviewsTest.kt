@@ -31,12 +31,16 @@ import sergio.sastre.composable.preview.scanner.core.preview.ComposablePreview
 
 private val testNameField = Paparazzi::class.java.getDeclaredField("testName").apply { isAccessible = true }
 
-private const val PACKAGE_TREE = "ca.gureet.stonechat.features.networks"
+// M6: widened from ...features.networks to every Stonechat feature, as the M5 brief asks, so M5's inbox previews are picked up too.
+// The theme gallery has its own harness (ThemeGalleryPreviewsTest: tall sheets), so it is left out here.
+private const val PACKAGE_TREE = "ca.gureet.stonechat.features"
+private const val GALLERY_PACKAGE = "ca.gureet.stonechat.features.themegallery"
 
 private val previews: List<ComposablePreview<AndroidPreviewInfo>> by lazy {
     AndroidComposablePreviewScanner()
         .scanPackageTrees(PACKAGE_TREE)
         .getPreviews()
+        .filterNot { it.declaringClass.startsWith(GALLERY_PACKAGE) }
 }
 
 object NetworksPreviewProvider : TestParameterValuesProvider() {

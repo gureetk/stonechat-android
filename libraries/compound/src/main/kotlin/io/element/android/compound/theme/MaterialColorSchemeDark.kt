@@ -10,6 +10,7 @@ package io.element.android.compound.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import ca.gureet.stonechat.compound.StonechatGraphite
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.tokens.generated.SemanticColors
 import io.element.android.compound.tokens.generated.internal.DarkColorTokens
@@ -39,8 +40,9 @@ fun SemanticColors.toMaterialColorSchemeDark(): ColorScheme = darkColorScheme(
     onSurface = textPrimary,
     surfaceVariant = bgSubtleSecondary,
     onSurfaceVariant = textSecondary,
-    surfaceTint = DarkColorTokens.colorGray1000,
-    inverseSurface = DarkColorTokens.colorGray1300,
+    // STONECHAT (M6): the three Element greys below are Stonechat graphite steps (same ramp step), not Element's blue-tinted greys.
+    surfaceTint = StonechatGraphite.gray1000,
+    inverseSurface = StonechatGraphite.gray1300,
     inverseOnSurface = textOnSolidPrimary,
     error = textCriticalPrimary,
     onError = textOnSolidPrimary,
@@ -49,5 +51,5 @@ fun SemanticColors.toMaterialColorSchemeDark(): ColorScheme = darkColorScheme(
     outline = borderInteractivePrimary,
     outlineVariant = DarkColorTokens.colorAlphaGray400,
     // Note: for light it will be colorGray1400
-    scrim = DarkColorTokens.colorGray300,
+    scrim = StonechatGraphite.gray300,
 )
