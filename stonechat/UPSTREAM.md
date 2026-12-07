@@ -127,6 +127,12 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `libraries/matrix/impl/src/main/kotlin/io/element/android/libraries/matrix/impl/auth/RustMatrixAuthenticationService.kt` | Password-login device name that other clients list: "Stonechat Android". | M2.5 |
 | `features/login/impl/src/main/kotlin/io/element/android/features/login/impl/screens/qrcode/error/QrCodeErrorView.kt` | Preview app name "Stonechat". The runtime screen already uses the production name. | M2.5 |
 | `appconfig/src/main/kotlin/io/element/android/appconfig/LearnMoreConfig.kt` | Learn-more links point to the Stonechat repository instead of element.io help pages. | M2.5 |
+| `appnav/src/main/kotlin/io/element/android/appnav/LoggedInFlowNode.kt` | Starts the networks work for each session (`NetworksSessionStarter.start()` in `onCreate`): join bridge spaces, accept their chats, remember left chats. One constructor parameter and one call. | M4 |
+| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootView.kt` | "Networks" entry in Settings, after the first divider. New parameter `onOpenNetworks` with a default. | M4 |
+| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootNode.kt` | `Callback.navigateToNetworks()` (with an empty default body) passed to the view. | M4 |
+| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/PreferencesFlowNode.kt` | `NavTarget.Networks`, resolved with the injected `NetworksEntryPoint`. | M4 |
+| `features/preferences/impl/build.gradle.kts` | Depends on `features:networks:api`; tests on `features:networks:test`. | M4 |
+| `features/preferences/impl/src/test/kotlin/io/element/android/features/preferences/impl/DefaultPreferencesEntryPointTest.kt` | Passes `FakeNetworksEntryPoint` to the changed constructor. | M4 |
 
 ## Emulator smoke test
 

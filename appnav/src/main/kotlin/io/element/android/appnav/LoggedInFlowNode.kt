@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import ca.gureet.stonechat.features.networks.api.NetworksSessionStarter
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
 import com.bumble.appyx.core.modality.BuildContext
@@ -158,6 +159,8 @@ class LoggedInFlowNode(
     private val activeLiveLocationShareManager: ActiveLiveLocationShareManager,
     private val locationService: LocationService,
     private val loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
+    // STONECHAT: starts the networks work (bridge spaces and chat invites) for this session. See features/networks.
+    private val networksSessionStarter: NetworksSessionStarter,
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
@@ -204,6 +207,8 @@ class LoggedInFlowNode(
         }
         lifecycle.subscribe(
             onCreate = {
+                // STONECHAT: join the bridges' spaces and accept their chat invites, and remember chats the user leaves.
+                networksSessionStarter.start()
                 analyticsRoomListStateWatcher.start()
                 appNavigationStateService.onNavigateToSession(id, matrixClient.sessionId)
                 loggedInFlowProcessor.observeEvents(sessionCoroutineScope)

@@ -79,6 +79,8 @@ dependencies {
     implementation(projects.features.logout.api)
     implementation(projects.features.deactivation.api)
     implementation(projects.features.invite.api)
+    // STONECHAT: Settings entry to the Networks screen.
+    implementation(projects.features.networks.api)
     implementation(projects.libraries.emoji.api)
     implementation(projects.services.analytics.api)
     implementation(projects.services.analytics.compose)
@@ -113,6 +115,8 @@ dependencies {
     testImplementation(projects.features.location.test)
     testImplementation(projects.features.lockscreen.test)
     testImplementation(projects.features.logout.test)
+    // STONECHAT: fake Networks entry point for DefaultPreferencesEntryPointTest.
+    testImplementation(projects.features.networks.test)
     testImplementation(projects.libraries.indicator.test)
     testImplementation(projects.libraries.pushproviders.test)
     testImplementation(projects.libraries.sessionStorage.test)
