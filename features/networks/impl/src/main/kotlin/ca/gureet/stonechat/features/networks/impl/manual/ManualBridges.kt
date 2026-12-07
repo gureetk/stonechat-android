@@ -76,7 +76,8 @@ internal class ManualBridges(
     /**
      * Checks [address] with one `whoami` and keeps it when the answer is a usable bridgev2 `whoami` for the user's own
      * homeserver. The caller must have shown the user that their Matrix token will be sent to the address.
-     * Only one add runs at a time.
+     * [whoami] must work on an address that is not allowed yet ([ca.gureet.stonechat.features.networks.impl.client.ProvisioningClient.probeWhoami]):
+     * the address enters [discovered] only once it has passed. Only one add runs at a time.
      */
     suspend fun add(address: String, whoami: suspend (String) -> BridgeResult<Whoami>, isPublished: (String) -> Boolean): AddBridgeResult =
         mutex.withLock {
@@ -84,14 +85,7 @@ internal class ManualBridges(
             val url = sanitizeBridgeUrl(address, allowCleartext = false) ?: return@withLock AddBridgeResult.InvalidAddress
             if (url in state.value || isPublished(url)) return@withLock AddBridgeResult.AlreadyListed
             if (state.value.size >= MAX_MANUAL_BRIDGES) return@withLock AddBridgeResult.TooMany
-            // Allowed only for this check. Taken away again unless the bridge passes.
-            discovered.setManual(state.value + url)
-            val result = try {
-                whoami(url)
-            } finally {
-                discovered.setManual(state.value)
-            }
-            when (result) {
+            when (val result = whoami(url)) {
                 is BridgeResult.Failure -> AddBridgeResult.Failed(result.error)
                 is BridgeResult.Success -> {
                     val homeserver = result.value.homeserver

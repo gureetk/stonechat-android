@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,7 +20,9 @@ import ca.gureet.stonechat.features.networks.api.DiscoveryOutcome
 import ca.gureet.stonechat.features.networks.api.NetworksSessionStarter
 import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import ca.gureet.stonechat.features.networks.impl.di.NetworksBackend
 import ca.gureet.stonechat.features.networks.impl.di.NetworksSession
+import ca.gureet.stonechat.features.networks.impl.di.SessionNetworksBackend
 import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import ca.gureet.stonechat.features.networks.impl.manual.AddBridgeResult
 import dev.zacsweers.metro.Inject
@@ -30,32 +33,44 @@ import kotlinx.coroutines.launch
 
 /**
  * The Networks screen: the bridges on the user's server in three groups, refreshed when the screen opens, with
- * disconnecting, and adding or removing a bridge by its address.
+ * disconnecting, and adding or removing a bridge by its address. See [NetworksScreenPresenter].
  */
 @Inject
 class NetworksListPresenter(
-    private val session: NetworksSession,
-    private val starter: NetworksSessionStarter,
+    session: NetworksSession,
+    starter: NetworksSessionStarter,
+) : Presenter<NetworksListState> {
+    private val presenter = NetworksScreenPresenter(SessionNetworksBackend(session, starter))
+
+    @Composable
+    override fun present(): NetworksListState = presenter.present()
+}
+
+/** The Networks screen's logic, over [NetworksBackend]. */
+internal class NetworksScreenPresenter(
+    private val backend: NetworksBackend,
 ) : Presenter<NetworksListState> {
     @Composable
     override fun present(): NetworksListState {
         val scope = rememberCoroutineScope()
-        val networks by session.registry.networks.collectAsState()
-        val manualBridgeUrls by session.manualBridges.bridgeUrls.collectAsState()
-        var isRefreshing by remember { mutableStateOf(false) }
+        val networks by backend.networks.collectAsState()
+        val manualBridgeUrls by backend.manualBridgeUrls.collectAsState()
+        // Refreshes can overlap (the screen's own, then one after a change): the spinner stays until the last one ends.
+        var activeRefreshes by remember { mutableIntStateOf(0) }
+        val isRefreshing = activeRefreshes > 0
         var lastDiscovery by remember { mutableStateOf<DiscoveryOutcome?>(null) }
         var selectedRow by remember { mutableStateOf<NetworkRow?>(null) }
         var dialog by remember { mutableStateOf<NetworksDialog?>(null) }
 
         fun CoroutineScope.refresh() = launch {
-            isRefreshing = true
+            activeRefreshes++
             try {
-                val result = session.registry.refresh()
+                val result = backend.refresh()
                 lastDiscovery = result.discovery
                 // Spaces just joined and chats still to accept: let the session's loop finish the job.
-                if (result.needsAnotherRefresh) starter.requestRefresh()
+                if (result.needsAnotherRefresh) backend.requestRefresh()
             } finally {
-                isRefreshing = false
+                activeRefreshes--
             }
         }
 
@@ -73,18 +88,22 @@ class NetworksListPresenter(
                     dialog = NetworksDialog.ConfirmDisconnect(event.row)
                 }
                 is NetworksListEvent.Disconnect -> {
-                    val loginId = event.row.loginId ?: return
+                    // Only the row the dialog asked about, once: a second tap finds the dialog gone.
+                    val pending = dialog as? NetworksDialog.ConfirmDisconnect ?: return
+                    if (pending.row != event.row) return
+                    val loginId = pending.row.loginId ?: return
                     dialog = NetworksDialog.Working
                     scope.launch {
-                        val result = session.provisioningClient.logout(event.row.bridgeUrl, loginId)
+                        val result = backend.loginApi.logout(pending.row.bridgeUrl, loginId)
                         dialog = if (result is BridgeResult.Success) null else NetworksDialog.Error(NetworksError.DISCONNECT_FAILED)
                         refresh()
                     }
                 }
                 is NetworksListEvent.RemoveBridge -> {
                     selectedRow = null
+                    if (event.row.bridgeUrl !in manualBridgeUrls) return
                     scope.launch {
-                        session.manualBridges.remove(event.row.bridgeUrl)
+                        backend.removeManualBridge(event.row.bridgeUrl)
                         refresh()
                     }
                 }
@@ -96,20 +115,19 @@ class NetworksListPresenter(
                     val url = sanitizeBridgeUrl(typed, allowCleartext = false)
                     dialog = when {
                         url == null -> NetworksDialog.EnterBridgeAddress(event.address, AddressError.NOT_HTTPS_URL)
-                        url in manualBridgeUrls || session.discoveredBridges.contains(url) ->
+                        url in manualBridgeUrls || backend.isListed(url) ->
                             NetworksDialog.EnterBridgeAddress(event.address, AddressError.ALREADY_LISTED)
                         else -> NetworksDialog.ConfirmBridgeAddress(url)
                     }
                 }
                 is NetworksListEvent.ConfirmBridgeAddress -> {
+                    // Only the address the user was shown, once: a second tap finds the dialog gone.
+                    val pending = dialog as? NetworksDialog.ConfirmBridgeAddress ?: return
+                    if (pending.bridgeUrl != event.bridgeUrl) return
                     dialog = NetworksDialog.Working
                     scope.launch {
-                        val result = session.manualBridges.add(
-                            address = event.bridgeUrl,
-                            whoami = { session.provisioningClient.whoami(it) },
-                            isPublished = session.discoveredBridges::contains,
-                        )
-                        dialog = result.toDialog(event.bridgeUrl)
+                        val result = backend.addManualBridge(pending.bridgeUrl)
+                        dialog = result.toDialog(pending.bridgeUrl)
                         if (result is AddBridgeResult.Added) refresh()
                     }
                 }

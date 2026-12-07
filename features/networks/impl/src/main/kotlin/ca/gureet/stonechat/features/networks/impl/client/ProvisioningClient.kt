@@ -90,6 +90,17 @@ internal class ProvisioningClient(
             .validate { it.isUsable() }
     }.map { it.toWhoami() }
 
+    /**
+     * `whoami` on an address the user typed in and confirmed, before it is allowed to receive the token like a listed
+     * bridge. [ca.gureet.stonechat.features.networks.impl.manual.ManualBridges.add] uses it, so that an unchecked
+     * address never enters the session's list of allowed bridges, even for the length of the check. https only,
+     * whatever [allowCleartext] says; the other checks on the URL still apply.
+     */
+    suspend fun probeWhoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
+        execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer(), unlisted = true)
+            .validate { it.isUsable() }
+    }.map { it.toWhoami() }
+
     suspend fun loginFlows(bridgeUrl: String) = versioned(bridgeUrl) { version ->
         execute(bridgeUrl, "login/flows", "GET", listOf(version.path, "login", "flows"), deserializer = LoginFlowsDto.serializer())
             .validate { dto -> dto.flows.all { it.id.isNotBlank() } }
@@ -206,8 +217,10 @@ internal class ProvisioningClient(
         body: String? = null,
         deserializer: DeserializationStrategy<T>?,
         wait: Boolean = false,
+        /** Only for [probeWhoami]: an https bridge the user confirmed but that is not allowed yet. */
+        unlisted: Boolean = false,
     ): BridgeResult<T> {
-        val url = buildUrl(bridgeUrl, segments, query)
+        val url = buildUrl(bridgeUrl, segments, query, unlisted)
         if (url == null) {
             Timber.tag(TAG).w("$operation: refused: unsafe bridge URL or ID, or a bridge the homeserver does not list")
             return BridgeResult.Failure(BridgeError.RefusedRequest)
@@ -279,9 +292,9 @@ internal class ProvisioningClient(
         null
     }
 
-    private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>): HttpUrl? {
-        val sanitized = sanitizeBridgeUrl(bridgeUrl, allowCleartext) ?: return null
-        if (!isDiscovered(sanitized)) return null
+    private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>, unlisted: Boolean): HttpUrl? {
+        val sanitized = sanitizeBridgeUrl(bridgeUrl, allowCleartext = allowCleartext && !unlisted) ?: return null
+        if (!unlisted && !isDiscovered(sanitized)) return null
         if (segments.any { isUnsafePathSegment(it) }) return null
         val base = sanitized.toHttpUrlOrNull() ?: return null
         return base.newBuilder()

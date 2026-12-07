@@ -485,6 +485,27 @@ class ProvisioningClientTest {
     }
 
     @Test
+    fun `the probe for an address typed in by hand needs no listing, but only ever uses https`() = io {
+        val guarded = ProvisioningClient(
+            userId = userId,
+            tokens = { "token-1" },
+            httpClient = deriveBridgeHttpClient(OkHttpClient(), keepInterceptor = { false }, timeoutSeconds = 2),
+            waitHttpClient = OkHttpClient(),
+            // Even a debug build, which allows http for listed bridges, probes only https.
+            allowCleartext = true,
+            isDiscovered = { false },
+        )
+        // http: refused before anything is sent.
+        assertThat(guarded.probeWhoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        assertThat(server.requestCount).isEqualTo(0)
+        // Unsafe forms are still refused.
+        assertThat(guarded.probeWhoami("https://user:pass@bridges.example.org")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        // An https address that is not listed is really asked (nothing listens on port 1 here), unlike whoami().
+        assertThat(guarded.whoami("https://127.0.0.1:1")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        assertThat(guarded.probeWhoami("https://127.0.0.1:1")).isEqualTo(BridgeResult.Failure(BridgeError.Unreachable))
+    }
+
+    @Test
     fun `a bridge URL with spaces around it is used as discovery keeps it`() = io {
         answer(200)
         assertThat(client.logout(" $bridgeUrl/ ", "all")).isEqualTo(BridgeResult.Success(Unit))

@@ -35,7 +35,8 @@ internal fun networkSections(networks: List<Network>, manualBridgeUrls: Set<Stri
             if (bridgeProblem == null) available += row else attention += row
             continue
         }
-        for (login in network.logins) {
+        // One row per login ID: a bridge that lists a login twice must not give two rows with the same list key.
+        for (login in network.logins.distinctBy { it.id }) {
             val status = bridgeProblem ?: login.state.toRowStatus()
             val row = network.row(login, status, isManual)
             if (status in CONNECTED_STATUSES) connected += row else attention += row

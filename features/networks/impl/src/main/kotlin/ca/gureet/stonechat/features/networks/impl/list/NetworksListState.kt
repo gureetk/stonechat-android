@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.networks.impl.list
 
 import kotlinx.collections.immutable.ImmutableList
+import java.security.MessageDigest
 
 data class NetworksListState(
     val connected: ImmutableList<NetworkRow>,
@@ -44,9 +45,18 @@ data class NetworkRow(
     /** True for a bridge the user added by hand. */
     val isManual: Boolean,
 ) {
-    val key: String get() = "$bridgeUrl#${loginId.orEmpty()}"
+    /**
+     * Identifies the row in the list. A hash, because list keys can end up in error messages and saved state, and a
+     * login ID can be a phone number.
+     */
+    val key: String = rowKey(bridgeUrl, loginId)
 
     override fun toString() = "NetworkRow(networkId=$networkId, status=$status, isManual=$isManual, login=<redacted>)"
+}
+
+private fun rowKey(bridgeUrl: String, loginId: String?): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest("$bridgeUrl\u0000${loginId.orEmpty()}".toByteArray())
+    return digest.take(12).joinToString("") { "%02x".format(it) }
 }
 
 enum class RowStatus {

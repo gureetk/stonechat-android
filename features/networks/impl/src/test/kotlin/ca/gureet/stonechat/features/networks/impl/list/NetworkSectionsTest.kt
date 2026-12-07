@@ -79,8 +79,38 @@ class NetworkSectionsTest {
     }
 
     @Test
-    fun `a row's text form leaves out the account name`() {
+    fun `a row's text form leaves out the account name, login ID, phone number and bridge address`() {
         val row = networkSections(listOf(aWhoami().toNetwork(A_BRIDGE_URL)), emptySet()).connected.single()
-        assertThat(row.toString()).doesNotContain("Test login")
+        val text = row.toString()
+        assertThat(text).doesNotContain("Test login")
+        assertThat(text).doesNotContain("login-1")
+        assertThat(text).doesNotContain("+10000000000")
+        assertThat(text).doesNotContain(A_BRIDGE_URL)
+        assertThat(text).doesNotContain("bridges.example.org")
+    }
+
+    @Test
+    fun `a row's list key does not contain the login ID or the address, and differs per login`() {
+        val network = aWhoami(logins = listOf(aLogin(id = "+10000000000"), aLogin(id = "login-2"))).toNetwork(A_BRIDGE_URL)
+        val rows = networkSections(listOf(network), emptySet()).connected
+        assertThat(rows.map { it.key }.distinct()).hasSize(2)
+        rows.forEach { row ->
+            assertThat(row.key).doesNotContain("+10000000000")
+            assertThat(row.key).doesNotContain("bridges.example.org")
+        }
+    }
+
+    @Test
+    fun `a login listed twice by the bridge gives one row`() {
+        val network = aWhoami(logins = listOf(aLogin(id = "login-1"), aLogin(id = "login-1"))).toNetwork(A_BRIDGE_URL)
+        assertThat(networkSections(listOf(network), emptySet()).connected).hasSize(1)
+    }
+
+    @Test
+    fun `a login state this version does not know needs attention`() {
+        val network = aWhoami(logins = listOf(aLogin(state = LoginState.Unknown("SOMETHING_NEW")))).toNetwork(A_BRIDGE_URL)
+        val sections = networkSections(listOf(network), emptySet())
+        assertThat(sections.connected).isEmpty()
+        assertThat(sections.needsAttention.single().status).isEqualTo(RowStatus.LOGIN_ERROR)
     }
 }

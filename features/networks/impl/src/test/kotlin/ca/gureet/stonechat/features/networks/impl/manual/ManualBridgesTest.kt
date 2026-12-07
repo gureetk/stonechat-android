@@ -16,8 +16,12 @@ import ca.gureet.stonechat.features.networks.impl.persist.SmallJsonFile
 import ca.gureet.stonechat.features.networks.impl.registry.aWhoami
 import ca.gureet.stonechat.features.networks.impl.registry.mergeManualBridges
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +30,7 @@ import java.io.File
 
 private const val MANUAL_URL = "https://bridges.example.org/telegram"
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ManualBridgesTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
@@ -43,8 +48,8 @@ class ManualBridgesTest {
 
     private fun answering(result: BridgeResult<Whoami>): suspend (String) -> BridgeResult<Whoami> = { url ->
         whoamiCalls += url
-        // The address must be allowed to receive the token while it is being checked.
-        assertThat(discovered.contains(url)).isTrue()
+        // The address is checked with a probe (ProvisioningClient.probeWhoami); it is not allowed until it has passed.
+        assertThat(discovered.contains(url)).isFalse()
         result
     }
 
@@ -73,6 +78,32 @@ class ManualBridgesTest {
     fun `a whoami without a homeserver is refused`() = runTest {
         val result = aManualBridges().add(MANUAL_URL, answering(BridgeResult.Success(aWhoami().copy(homeserver = null))), isPublished = { false })
         assertThat(result).isEqualTo(AddBridgeResult.OtherHomeserver)
+    }
+
+    @Test
+    fun `a blank homeserver, or a user whose server name is unknown, is refused`() = runTest {
+        assertThat(aManualBridges().add(MANUAL_URL, answering(BridgeResult.Success(aWhoami().copy(homeserver = " "))), isPublished = { false }))
+            .isEqualTo(AddBridgeResult.OtherHomeserver)
+        assertThat(aManualBridges(serverName = null).add(MANUAL_URL, answering(BridgeResult.Success(aWhoami())), isPublished = { false }))
+            .isEqualTo(AddBridgeResult.OtherHomeserver)
+        assertThat(discovered.contains(MANUAL_URL)).isFalse()
+    }
+
+    @Test
+    fun `an add cancelled during its check leaves nothing allowed or saved`() = runTest {
+        val bridges = aManualBridges()
+        val job = launch {
+            bridges.add(MANUAL_URL, { url ->
+                whoamiCalls += url
+                awaitCancellation()
+            }, isPublished = { false })
+        }
+        runCurrent()
+        assertThat(whoamiCalls).containsExactly(MANUAL_URL)
+        job.cancel()
+        runCurrent()
+        assertThat(discovered.contains(MANUAL_URL)).isFalse()
+        assertThat(bridges.urls()).isEmpty()
     }
 
     @Test
