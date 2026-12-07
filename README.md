@@ -14,7 +14,7 @@ Element X Android is made by [Element](https://element.io/) and its contributors
 
 ## License
 
-Stonechat is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE), like Element X Android. Element's commercial license does not cover Stonechat.
+Stonechat is free software, licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only), like Element X Android. Element's commercial license does not cover Stonechat.
 
 Copyright (c) 2026 gureet for Stonechat's changes.
 

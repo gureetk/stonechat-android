@@ -1,0 +1,49 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# Stonechat test rig: a throwaway homeserver (Tuwunel), a test bridge (dummybridge) and a small
+# reverse proxy that serves /.well-known/matrix/mautrix. Started by `rig.sh`, which first writes
+# everything under `.rig/` (configs, tokens, image names). Do not run this file by hand.
+name: stonechat-rig
+
+services:
+  tuwunel:
+    image: ${TUWUNEL_IMAGE}
+    container_name: rig-tuwunel
+    environment:
+      TUWUNEL_CONFIG: /rig/tuwunel.toml
+      # Random per run, written to .rig/env by rig.sh. Never committed.
+      TUWUNEL_REGISTRATION__TOKEN: ${RIG_REG_TOKEN}
+    volumes:
+      - ./.rig/tuwunel.toml:/rig/tuwunel.toml:ro
+      - ./.rig/appservices:/rig/appservices:ro
+      - tuwunel-db:/var/lib/tuwunel
+    networks: [rig]
+
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: rig-proxy
+    depends_on: [tuwunel]
+    ports:
+      - "127.0.0.1:8008:8008"
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [rig]
+
+  bridge:
+    image: ${BRIDGE_IMAGE}
+    container_name: rig-bridge
+    command: ["/usr/bin/dummybridge", "-c", "/data/config.yaml", "-r", "/data/registration.yaml"]
+    volumes:
+      - ./.rig/bridge:/data
+    ports:
+      - "127.0.0.1:29320:29320"
+    networks: [rig]
+
+networks:
+  rig: {}
+
+volumes:
+  tuwunel-db: {}

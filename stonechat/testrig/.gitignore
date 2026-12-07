@@ -1,0 +1,2 @@
+# Everything the rig generates (tokens, databases, logs, results) lives here.
+.rig/

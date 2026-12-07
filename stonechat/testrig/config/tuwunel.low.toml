@@ -1,0 +1,33 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# Same as tuwunel.default.toml, with the caches and the database worker pool turned down.
+# Names checked against tuwunel-example.toml at tag v2.1.0. The values are a first guess
+# to see how far the memory figure moves, not tuned values.
+[global]
+server_name = "example.org"
+database_path = "/var/lib/tuwunel"
+address = ["0.0.0.0"]
+port = 6167
+appservice_dir = "/rig/appservices"
+trusted_servers = []
+
+[global.federation]
+enable = false
+
+[global.registration]
+enable = true
+
+[global.cache]
+capacity_modifier = 0.1
+
+[global.database.pool]
+# `workers` only applies when affinity is off or unavailable (see the example config).
+affinity = false
+workers = 4
+max_workers = 4
+
+[global.rocksdb]
+cache_capacity_mb = 32.0
