@@ -1,0 +1,261 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package ca.gureet.stonechat.features.networks.impl.client
+
+import ca.gureet.stonechat.features.networks.impl.http.awaitResponse
+import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import timber.log.Timber
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
+
+private const val TAG = "StonechatBridges"
+private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+/** Gives the user's current Matrix access token. Read for every call, because the token can rotate. */
+internal fun interface AccessTokenProvider {
+    suspend fun accessToken(): String?
+}
+
+internal enum class ApiVersion(val path: String) { V4("v4"), V3("v3") }
+
+/**
+ * Talks to bridgev2 bridges through their provisioning API, `<bridge URL>/_matrix/provision/`.
+ *
+ * Every call carries the user's Matrix token as a bearer token and the query parameter `user_id`.
+ * Calls that exist in v4 try v4 first and fall back to v3 when the bridge has no v4; the answer is
+ * remembered per bridge for the life of this client. Nothing is logged except the call's name,
+ * the bridge host, the HTTP status and the `errcode`.
+ *
+ * [bridgeUrl] arguments must come from [ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery].
+ */
+internal class ProvisioningClient(
+    private val userId: UserId,
+    private val tokens: AccessTokenProvider,
+    private val httpClient: OkHttpClient,
+    private val waitHttpClient: OkHttpClient,
+) {
+    private val versions = ConcurrentHashMap<String, ApiVersion>()
+
+    /** The API version this client settled on for a bridge, or null before the first answer. */
+    fun knownVersion(bridgeUrl: String): ApiVersion? = versions[bridgeUrl]
+
+    suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
+        execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer())
+    }.map { it.toWhoami() }
+
+    suspend fun loginFlows(bridgeUrl: String) = versioned(bridgeUrl) { version ->
+        execute(bridgeUrl, "login/flows", "GET", listOf(version.path, "login", "flows"), deserializer = LoginFlowsDto.serializer())
+    }.map { dto -> dto.flows.map { it.toLoginFlow() } }
+
+    /** The IDs of the user's logins on the bridge. Only in v3. */
+    suspend fun logins(bridgeUrl: String): BridgeResult<List<String>> =
+        execute(bridgeUrl, "logins", "GET", listOf(ApiVersion.V3.path, "logins"), deserializer = LoginIdsDto.serializer())
+            .map { it.loginIds }
+
+    /**
+     * Starts a login with a flow from [loginFlows]. [existingLoginId] logs in again as an existing login.
+     * Stonechat announces no client capabilities yet.
+     */
+    suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String? = null): BridgeResult<LoginStep> {
+        val body = JsonObject(mapOf("client_capabilities" to JsonArray(STONECHAT_CLIENT_CAPABILITIES.map { JsonPrimitive(it) })))
+        return versioned(bridgeUrl) { version ->
+            execute(
+                bridgeUrl = bridgeUrl,
+                operation = "login/start",
+                method = "POST",
+                segments = listOf(version.path, "login", "start", flowId),
+                query = listOfNotNull(existingLoginId?.let { "login_id" to it }),
+                body = body.toString(),
+                deserializer = LoginStepDto.serializer(),
+            )
+        }.map { it.toLoginStep() }
+    }
+
+    /** Submits a [LoginStep.UserInput] step: a map from field ID to value. */
+    suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>) =
+        submitStep(bridgeUrl, step, "user_input", values.toJsonBody())
+
+    /** Submits a [LoginStep.Cookies] step: a map from field name to value. Nothing in Stonechat runs this step yet. */
+    suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>) =
+        submitStep(bridgeUrl, step, "cookies", values.toJsonBody())
+
+    /**
+     * Waits for the bridge to move past a [LoginStep.DisplayAndWait] step. Blocks until the person has acted,
+     * up to the wait client's read timeout. [BridgeError.TimedOut] means "call again with the same step":
+     * the step's `txn_id` makes that safe. Cancel the coroutine to stop waiting.
+     */
+    suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
+        submitStep(bridgeUrl, step, "display_and_wait", body = null, wait = true)
+
+    /** Goes back one step. */
+    suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<Unit> = versioned(bridgeUrl) { version ->
+        execute(
+            bridgeUrl = bridgeUrl,
+            operation = "login/step/cancel",
+            method = "POST",
+            segments = listOf(version.path, "login", "step", step.loginId, step.stepId, "cancel"),
+            body = "",
+            deserializer = null,
+        )
+    }
+
+    /** Cancels a whole login process. Only in v3. */
+    suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
+        bridgeUrl = bridgeUrl,
+        operation = "login/cancel",
+        method = "POST",
+        segments = listOf(ApiVersion.V3.path, "login", "cancel", loginProcessId),
+        body = "",
+        deserializer = null,
+    )
+
+    /** Logs out of one login, or of all with `all`. Only in v3. */
+    suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit> = execute(
+        bridgeUrl = bridgeUrl,
+        operation = "logout",
+        method = "POST",
+        segments = listOf(ApiVersion.V3.path, "logout", loginId),
+        body = "",
+        deserializer = null,
+    )
+
+    private suspend fun submitStep(
+        bridgeUrl: String,
+        step: LoginStep,
+        type: String,
+        body: String?,
+        wait: Boolean = false,
+    ): BridgeResult<LoginStep> = versioned(bridgeUrl) { version ->
+        execute(
+            bridgeUrl = bridgeUrl,
+            operation = "login/step/$type",
+            method = "POST",
+            segments = listOf(version.path, "login", "step", step.loginId, step.stepId, type),
+            query = listOfNotNull(step.txnId?.let { "txn_id" to it }),
+            body = body ?: "",
+            deserializer = LoginStepDto.serializer(),
+            wait = wait,
+        )
+    }.map { it.toLoginStep() }
+
+    private suspend fun <T> versioned(bridgeUrl: String, block: suspend (ApiVersion) -> BridgeResult<T>): BridgeResult<T> {
+        versions[bridgeUrl]?.let { return block(it) }
+        val v4 = block(ApiVersion.V4)
+        if (v4 is BridgeResult.Success) {
+            versions[bridgeUrl] = ApiVersion.V4
+            return v4
+        }
+        if ((v4 as BridgeResult.Failure).error != BridgeError.NotSupported) {
+            // The bridge's auth runs before its routing, so an error here does not tell which version it has.
+            return v4
+        }
+        val v3 = block(ApiVersion.V3)
+        if (v3 is BridgeResult.Success) versions[bridgeUrl] = ApiVersion.V3
+        return v3
+    }
+
+    /** [deserializer] null means the answer's body is ignored. */
+    private suspend fun <T> execute(
+        bridgeUrl: String,
+        operation: String,
+        method: String,
+        segments: List<String>,
+        query: List<Pair<String, String>> = emptyList(),
+        body: String? = null,
+        deserializer: DeserializationStrategy<T>?,
+        wait: Boolean = false,
+    ): BridgeResult<T> {
+        val url = buildUrl(bridgeUrl, segments, query) ?: return BridgeResult.Failure(BridgeError.Unreachable)
+        var retriedToken = false
+        while (true) {
+            val token = tokens.accessToken() ?: return BridgeResult.Failure(BridgeError.Unauthorised)
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .method(method, body?.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val (status, text) = try {
+                (if (wait) waitHttpClient else httpClient).newCall(request).awaitResponse().use { response ->
+                    response.code to response.body.string()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: InterruptedIOException) {
+                Timber.tag(TAG).d("$operation ${url.host}: timed out")
+                return BridgeResult.Failure(BridgeError.TimedOut)
+            } catch (e: IOException) {
+                Timber.tag(TAG).d("$operation ${url.host}: ${e.javaClass.simpleName}")
+                return BridgeResult.Failure(BridgeError.Unreachable)
+            }
+            if (status in 200..299) {
+                Timber.tag(TAG).d("$operation ${url.host}: HTTP $status")
+                return decode(text, deserializer)
+            }
+            val error = parseError(text)
+            Timber.tag(TAG).d("$operation ${url.host}: HTTP $status ${error?.errcode.orEmpty()}")
+            if (error?.errcode == "M_UNKNOWN_TOKEN" && !retriedToken) {
+                // The token may have rotated since it was read. Read it again and try once more.
+                retriedToken = true
+                continue
+            }
+            return BridgeResult.Failure(mapBridgeError(status, error))
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> decode(text: String, deserializer: DeserializationStrategy<T>?): BridgeResult<T> {
+        if (deserializer == null) return BridgeResult.Success(Unit as T)
+        return try {
+            BridgeResult.Success(BridgeJson.decodeFromString(deserializer, text))
+        } catch (e: SerializationException) {
+            BridgeResult.Failure(BridgeError.MalformedAnswer)
+        } catch (e: IllegalArgumentException) {
+            BridgeResult.Failure(BridgeError.MalformedAnswer)
+        }
+    }
+
+    private fun parseError(text: String): ErrorDto? = try {
+        BridgeJson.decodeFromString(ErrorDto.serializer(), text)
+    } catch (e: SerializationException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>): HttpUrl? {
+        val base = bridgeUrl.toHttpUrlOrNull() ?: return null
+        return base.newBuilder()
+            .apply {
+                // Drop the empty last segment of a base URL that ends at the host or with a slash.
+                if (base.pathSegments.lastOrNull() == "") removePathSegment(base.pathSegments.size - 1)
+                addPathSegment("_matrix")
+                addPathSegment("provision")
+                segments.forEach { addPathSegment(it) }
+                query.forEach { (name, value) -> addQueryParameter(name, value) }
+                addQueryParameter("user_id", userId.value)
+            }
+            .build()
+    }
+}
+
+private fun Map<String, String>.toJsonBody(): String = JsonObject(mapValues { JsonPrimitive(it.value) }).toString()
