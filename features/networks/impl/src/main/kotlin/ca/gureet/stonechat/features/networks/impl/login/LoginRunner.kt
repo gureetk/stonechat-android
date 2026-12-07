@@ -10,10 +10,13 @@ package ca.gureet.stonechat.features.networks.impl.login
 import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeLoginApi
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import ca.gureet.stonechat.features.networks.impl.client.DisplayType
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,14 +73,23 @@ internal fun BridgeError.toLoginFailure(): LoginFailure = when (this) {
 private const val MAX_BRIDGE_MESSAGE = 300
 
 /**
+ * The most characters of QR data shown. A QR code holds at most 2,953 bytes (version 40, the lowest error correction,
+ * which ZXing uses by default), and ZXing writes one byte per character by default. Longer data cannot be drawn, and
+ * would throw inside the composition.
+ */
+internal const val MAX_QR_DATA_CHARS = 2_953
+
+/**
  * Runs one login on one bridge: starts it, shows each display-and-wait step and waits for the bridge to move on, until
  * the login is complete, fails, or reaches a step Stonechat cannot run.
  *
  * - A wait that times out ([BridgeError.TimedOut]) is asked again with the same step (its `txn_id` makes that safe),
  *   up to [maxTimeoutsInARow] times in a row.
  * - A new display-and-wait step replaces the shown one: WhatsApp refreshes its QR code this way.
- * - [abandon] stops the wait and, unless the login completed, ends the login process on the bridge from [cleanupScope],
- *   which outlives the screen.
+ * - Two waits start at least [minWaitIntervalMs] apart, so a bridge or proxy that answers at once is not called in a
+ *   tight loop, and one login makes at most [maxWaitCalls] waits before it ends as expired.
+ * - Whenever a run ends without completing (it failed, reached a step Stonechat cannot run, or was stopped by [abandon]
+ *   or a new [start]), the login process it opened is ended on the bridge from [cleanupScope], which outlives the screen.
  *
  * Nothing is logged except the step's type and the outcome. The QR data and codes are never logged.
  */
@@ -87,20 +99,20 @@ internal class LoginRunner(
     private val scope: CoroutineScope,
     private val cleanupScope: CoroutineScope,
     private val maxTimeoutsInARow: Int = 10,
+    private val maxWaitCalls: Int = 60,
+    private val minWaitIntervalMs: Long = 2_000,
+    /** Milliseconds from any fixed point. Tests pass the test scheduler's virtual time. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val progress = MutableStateFlow<LoginProgress>(LoginProgress.Idle)
     val state: StateFlow<LoginProgress> = progress.asStateFlow()
 
     private var job: Job? = null
 
-    /** The login process the bridge has open for us, until it completes. Ended by [abandon]. */
-    @Volatile
-    private var openProcessId: String? = null
-
     private var lastStart: Pair<String, String?>? = null
 
     fun start(flowId: String, existingLoginId: String?) {
-        endOpenProcess()
+        // Stopping the previous run ends its login process (see run()).
         job?.cancel()
         lastStart = flowId to existingLoginId
         progress.value = LoginProgress.Starting
@@ -113,69 +125,96 @@ internal class LoginRunner(
         start(flowId, existingLoginId)
     }
 
-    /** Stops waiting and ends the login process on the bridge, unless it completed. Safe to call more than once. */
+    /** Stops waiting, which ends the login process on the bridge unless it completed. Safe to call more than once. */
     fun abandon() {
         job?.cancel()
         job = null
-        endOpenProcess()
         if (progress.value !is LoginProgress.Completed) progress.value = LoginProgress.Idle
     }
 
-    private fun endOpenProcess() {
-        val processId = openProcessId ?: return
-        openProcessId = null
+    private fun endProcess(processId: String) {
         cleanupScope.launch {
             withContext(NonCancellable) {
-                val result = api.cancelLogin(bridgeUrl, processId)
-                Timber.tag(TAG).d("login cancelled: ${if (result is BridgeResult.Success) "ok" else "failed"}")
+                val ok = try {
+                    api.cancelLogin(bridgeUrl, processId) is BridgeResult.Success
+                } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                    // Never let a failed clean-up take down the session's scope.
+                    false
+                }
+                Timber.tag(TAG).d("login cancelled: ${if (ok) "ok" else "failed"}")
             }
         }
     }
 
     private suspend fun run(flowId: String, existingLoginId: String?) {
-        var result = api.startLogin(bridgeUrl, flowId, existingLoginId)
-        var timeoutsInARow = 0
-        while (true) {
-            val step = when (val current = result) {
-                is BridgeResult.Success -> current.value
-                is BridgeResult.Failure -> {
-                    Timber.tag(TAG).d("login failed: ${current.error.javaClass.simpleName}")
-                    progress.value = LoginProgress.Failed(current.error.toLoginFailure())
-                    return
-                }
-            }
-            openProcessId = step.loginId
-            when (step) {
-                is LoginStep.DisplayAndWait -> {
-                    if ((progress.value as? LoginProgress.Waiting)?.step != step) {
-                        Timber.tag(TAG).d("login step: display_and_wait ${step.displayType}")
-                        progress.value = LoginProgress.Waiting(step)
+        // The login process the bridge has open for this run. Ended in `finally` unless the login completed.
+        var openProcessId: String? = null
+        try {
+            var result = api.startLogin(bridgeUrl, flowId, existingLoginId)
+            var timeoutsInARow = 0
+            var waitCalls = 0
+            var lastWaitAt: Long? = null
+            while (true) {
+                val step = when (val current = result) {
+                    is BridgeResult.Success -> current.value
+                    is BridgeResult.Failure -> {
+                        // The bridge no longer knows the process: nothing to end.
+                        if (current.error is BridgeError.NotFound) openProcessId = null
+                        return fail(current.error.toLoginFailure(), "login failed: ${current.error.javaClass.simpleName}")
                     }
-                    val next = api.waitForStep(bridgeUrl, step)
-                    if (next is BridgeResult.Failure && next.error == BridgeError.TimedOut) {
-                        timeoutsInARow++
-                        if (timeoutsInARow > maxTimeoutsInARow) {
-                            progress.value = LoginProgress.Failed(LoginFailure.Expired)
-                            return
+                }
+                openProcessId = step.loginId
+                when (step) {
+                    is LoginStep.DisplayAndWait -> {
+                        if (step.displayType == DisplayType.QR && (step.data?.length ?: 0) > MAX_QR_DATA_CHARS) {
+                            return fail(LoginFailure.NotSupported, "login failed: QR data too long to draw")
                         }
-                        // Nobody has acted yet. Ask again with the same step.
-                        result = BridgeResult.Success(step)
-                    } else {
-                        timeoutsInARow = 0
-                        result = next
+                        if ((progress.value as? LoginProgress.Waiting)?.step != step) {
+                            Timber.tag(TAG).d("login step: display_and_wait ${step.displayType}")
+                            progress.value = LoginProgress.Waiting(step)
+                        }
+                        if (waitCalls >= maxWaitCalls) return fail(LoginFailure.Expired, "login expired: too many waits")
+                        lastWaitAt?.let { last ->
+                            val pause = last + minWaitIntervalMs - clock()
+                            if (pause > 0) delay(pause)
+                        }
+                        lastWaitAt = clock()
+                        waitCalls++
+                        val next = api.waitForStep(bridgeUrl, step)
+                        if (next is BridgeResult.Failure && next.error == BridgeError.TimedOut) {
+                            timeoutsInARow++
+                            if (timeoutsInARow > maxTimeoutsInARow) return fail(LoginFailure.Expired, "login expired: no answer")
+                            // Nobody has acted yet. Ask again with the same step.
+                            result = BridgeResult.Success(step)
+                        } else {
+                            timeoutsInARow = 0
+                            result = next
+                        }
                     }
+                    is LoginStep.Complete -> {
+                        openProcessId = null
+                        Timber.tag(TAG).d("login step: complete")
+                        progress.value = LoginProgress.Completed
+                        return
+                    }
+                    is LoginStep.UserInput -> return notSupported("user_input")
+                    is LoginStep.Cookies -> return notSupported("cookies")
+                    is LoginStep.Unsupported -> return notSupported(step.type)
                 }
-                is LoginStep.Complete -> {
-                    openProcessId = null
-                    Timber.tag(TAG).d("login step: complete")
-                    progress.value = LoginProgress.Completed
-                    return
-                }
-                is LoginStep.UserInput -> return notSupported("user_input")
-                is LoginStep.Cookies -> return notSupported("cookies")
-                is LoginStep.Unsupported -> return notSupported(step.type)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // Never let a bug here crash the screen.
+            fail(LoginFailure.Unknown, "login failed: ${e.javaClass.simpleName}")
+        } finally {
+            openProcessId?.let(::endProcess)
         }
+    }
+
+    private fun fail(failure: LoginFailure, logLine: String) {
+        Timber.tag(TAG).d(logLine)
+        progress.value = LoginProgress.Failed(failure)
     }
 
     private fun notSupported(type: String) {
