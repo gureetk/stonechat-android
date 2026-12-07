@@ -1,6 +1,6 @@
 # M04 Networks list and QR login
 
-Status: partial (built and green; the owner's first audit found issues that are not fixed yet; not merged)
+Status: done (the owner's first audit is fixed; not merged: the owner runs a follow-up audit and a fresh one first)
 Date: 2026-12-07
 Branch and pull request: `m/04-networks-list-qr-login`, [#8](https://github.com/gureetk/stonechat-android/pull/8) (draft, not to be merged before the owner's audit)
 Upstream base: Element X v26.11.1 (`stonechat` at `458e97f`, after T1)
@@ -15,6 +15,7 @@ Brief: `knowledge/claude/briefs/M04-networks-list-and-qr-login.md` (in the proje
 - Settings has a new "Networks" entry. The Networks screen lists the bridges in three groups (Connected, Needs attention, Available on your server), with Connect, Sign in again, Disconnect and Try again.
 - "Add a bridge by address" (owner decision): https only, a confirmation that names where the sign-in token goes, then one `whoami` that must name the user's own homeserver.
 - The login screen runs the bridge's login: a QR code (or a code, or a spinner) with the bridge's instructions and "Waiting for your phone", a new QR when the bridge sends one, success, failure with Try again, and "not supported yet" for steps of later milestones (`user_input`, `cookies`).
+- After the owner's audit: the login waits at least 2 seconds between two calls to the bridge and gives up after 60, and ends its process on the bridge whenever it stops without completing. Leaving the login screen no longer clears Element's PIN-lock screenshot protection. A "Sign in again" that Android restored after stopping the app says to start again instead of adding a second account.
 
 ## How it was verified
 
@@ -36,17 +37,20 @@ Run 6, at `fea1f27` (log only): the previews job failed because Maven Central an
 
 Run 7, at `19d13a2`: all four checks green (build and unit tests, rig, previews, smoke).
 
+Run 8, at `8a41dcf` (the audit fixes): the unit tests did not compile (a JVM name clash between the secure-flag fake's `isSecure` setter and `setSecure`; the method is now `applySecure`). Run 9, at `eb6933f`: build, rig and previews green; 7 of 239 networks unit tests failed, all from test timing (cleanup in `backgroundScope` needs `runCurrent()` after `advanceUntilIdle()`; a state that Molecule never emits; a fake that listed every bridge). Fixed in `b33e56f`. Run 10, at `b33e56f`: build, all unit tests (networks `api` and `impl`, 239 tests, the 4 rig tests skipped there as before, and `DefaultPreferencesEntryPointTest`), rig, previews and the image publishing job green. The smoke test failed twice in `02_firstrun` (first run and one re-run), as in runs 4 and 6: the app stalls before the logged-in screens, with Element's `DefaultNotificationChannels.createNotificationChannels` (`runBlocking` on the main thread, from WorkManager's job service) in the ANR trace of the first attempt and "device is not responding" from the emulator's memory killer in the second. In all four such failures (runs 4, 6 and both attempts here) the app never reached `LoggedInFlowNode`, so no Stonechat networks code had started (no `StonechatBridges` line in the app log). The smoke result of the log commit that follows is on the pull request.
+
 Images (Paparazzi, Nexus 5 size):
 
 - `stonechat_NetworksListView_{Day,Night}_0..4.png`: all three groups; available only, refreshing; none published; could not ask; all three groups, refreshing.
-- `stonechat_NetworkLoginView_{Day,Night}_0..9.png`: QR code; choose a flow; starting; code; connected; expired; bridge error; step not supported; no supported flow; QR with one flow.
+- `stonechat_NetworkLoginView_{Day,Night}_0..11.png`: QR code; choose a flow; starting; code; connected; expired; bridge error; step not supported; no supported flow; QR with one flow; sign-in-again lost (new, run 10); connected with no network name (new, run 10).
 
 Not verified:
 
 - A real WhatsApp (or any real bridge's) QR login, a refreshed QR code and a completed login on a device. The rig bridge cannot finish display-and-wait; the step loop is unit-tested only.
 - Adding a bridge by address in the app (the rig is http, and manual bridges must be https). Unit-tested only.
 - Leaving a bridged chat in the app and seeing it stay left. Unit-tested only (memory, registry and startup); not on the emulator.
-- `FLAG_SECURE` on a phone (Maestro reads the accessibility tree, so it neither proves nor disproves it).
+- `FLAG_SECURE` on a phone (Maestro reads the accessibility tree, so it neither proves nor disproves it), and that it survives the login screen with a PIN set on Android 12 or older. The counting is unit-tested only.
+- Process death on the login screen (the restored "Sign in again" and the kept "connected" state). Unit-tested only.
 - Anything on the owner's phone or server.
 
 ## Changes
@@ -57,7 +61,8 @@ New in `features/networks` (Stonechat's modules):
 - `impl`: `di/NetworksSession` (one per session), `di/SessionBridgeRegistry` (binds `BridgeRegistry`), `start/` (startup loop and its binding), `registry/LeftRoomMemory`, `manual/ManualBridges`, `persist/SmallJsonFile`, `login/` (runner, presenter, view, node), `list/` (presenter, view, node, sections), `NetworksFlowNode`, `DefaultNetworksEntryPoint`, `ui/SecureWindow`, `ui/StonechatTestTag`, strings.
 - `test`: `FakeNetworksEntryPoint`, `FakeBridgeRegistry.refreshMemberships`.
 - New module `features/networks/uitests`: renders every networks preview with Paparazzi.
-- CI: `stonechat-build.yml` gains the preferences test, the `previews` job and the new smoke flows.
+- CI: `stonechat-build.yml` gains the preferences test, the `previews` job (read-only token), the `publish-previews` job (the only one that may write; it pushes the images) and the new smoke flows.
+- After the audit: `di/NetworksBackend` (what the two screens need from the session, so their presenters are tested with a fake: `LoginScreenPresenter`, `NetworksScreenPresenter`), `ui/SecureWindow`'s `SecureWindowFlag`, `ProvisioningClient.probeWhoami`, `DefaultBridgeRegistry.forgetBridge`, `JoinOutcome.JoinedNotSeenYet`, `LoginScreenStep.ReconnectLost`. New tests: `NetworkLoginPresenterTest`, `NetworksListPresenterTest`, `SecureWindowFlagTest`, and regression tests in the existing test files.
 - Smoke: flow `05_invitee_auto_join` replaces T1's `05_no_space_filter`; new flow `06_networks`; `run_on_emulator.sh` forwards the bridge port with `adb reverse`.
 
 Element files edited (each marked `STONECHAT:`, all in the ledger in `UPSTREAM.md`):
@@ -76,46 +81,60 @@ Element files edited (each marked `STONECHAT:`, all in the ledger in `UPSTREAM.m
 3. **Membership-only pass** (`refreshMemberships`): reuses the bridges that answered `whoami` in this run, so new chats are accepted without asking every bridge again. Before any refresh it runs a full one.
 4. **Offline with manual bridges**: when the homeserver cannot be asked, only the bridges added by hand are asked. The other bridges keep their known data and are not called, because they are only allowed to receive the token once discovery lists them again.
 5. **Login secrets**: the login screen sets `FLAG_SECURE` while a QR code or code is shown. The QR data is never in saved state, logs or `toString`. A login ID for "Sign in again" goes through navigation as a random key that maps to the ID in memory only.
-6. **Leaving the login screen ends the login** on the bridge (`cancelLogin`), from the session scope so it finishes after the screen is gone. A screen rotation therefore starts a fresh login with a new QR code.
+6. **Leaving the login screen ends the login** on the bridge (`cancelLogin`), from the session scope so it finishes after the screen is gone. (This said before that a rotation starts a fresh login. It does not: `MainActivity` handles orientation and size changes itself, so the screen survives a rotation.)
 7. **An address typed without a scheme is taken as https.**
 8. **Previews in CI**: Element's `tests/uitests` scans only `io.element.android`, so Stonechat has its own small Paparazzi module. Builders cannot download artifacts, so the job pushes the images to the branch `ci-previews/MNN`, and the builder copies them into the pull request.
 9. **Smoke login check uses the smoker** ("Connect another account") instead of a third rig user, which would cost another sign-in and identity reset on the emulator.
-10. **Size**: about 2,800 lines of production code with comments, more than the brief's estimate of 2,000. Kept in one pull request because the rules ask for one per milestone.
+10. **Size**: about 2,800 lines of production code with comments, more than the brief's estimate of 2,000. Kept in one pull request because the rules ask for one per milestone. The audit fixes add about 400.
+11. **Audit fixes, the login loop**: at least 2 s between the starts of two waits, at most 60 waits per login, then "expired". A QR code changes every 20 s or more in practice, so the pause costs nothing; 60 waits cover about 3 minutes of fast answers or hours of long polls, longer than any QR login lasts.
+12. **Audit fixes, ending the process**: one `finally` in `LoginRunner.run` ends the process for every way a run can stop without completing, instead of a shared "open process" field set from several places.
+13. **Audit fixes, FLAG_SECURE**: a per-window count that clears the flag only when the last secure screen goes and the flag was not set before; also set again whenever the shown step changes, in case Element's handler cleared it at activity start. On from "starting" (the network round trip before the first code) so the window manager has it before a code is drawn.
+14. **Audit fixes, refresh coalescing**: a call to `refresh()` or `refreshMemberships()` joins the running pass only if that pass started after the call; otherwise it waits for it and runs one more, shared by every caller that waited. This can cost one extra pass when the Networks screen opens during the startup refresh; it never answers a caller with data read before its change.
+15. **Audit fixes, presenters over an interface**: the presenters' logic moved into internal classes over `NetworksBackend`, so tests need no `NetworksSession` (which needs a real `MatrixClient`, `SessionStore` and OkHttp). The DI-facing presenter classes only build them.
+16. **Audit fixes, the left-room file cap**: `SmallJsonFile` takes a size cap; the left-room file's is what both sets full of 255-byte room IDs need (about 7.4 MiB). Typical files are a few hundred KiB at most.
 
 ## Problems and open questions for the Director
 
-1. **Rotation restarts a login.** The login lives in the screen's presenter, so a rotation ends it and starts a new one with a new QR code. Fine for QR; for a pairing code the user would have to type the new code. Keep the login across rotation later?
+1. **A recreated screen restarts a login.** Rotation does not recreate the screen (see Decision 6), but a change `MainActivity` does not handle (language, font size, display size) or Android stopping the app does. Then a running login ends and a new one starts with a new code; a completed one now stays "connected". Fine for QR; for a pairing code the user would type the new code. Keep the login itself across recreation later?
 2. **Account names on the Networks screen** are the bridge's login names, which are phone numbers for WhatsApp. That is the point of the row, but the screen can be seen over a shoulder. Hide part of the number?
 3. **"Left elsewhere" rule.** A bridge room the app saw joined and later sees only invited is treated as left on another device and never re-joined. If a bridge ever kicks and re-invites a user by itself (for example after recreating a portal), that chat would stay out until the user accepts it by hand. Not seen with the rig bridge.
-4. **Element's notification channels can make the app not respond at start** on a slow device: `DefaultNotificationChannels` reads preferences with `runBlocking` on the main thread (seen twice on the CI emulator, runs 4 and 6). Upstream code; the smoke flows work around it. Worth watching on the owner's phone.
+4. **Element's notification channels can make the app not respond at start** on a slow device: `DefaultNotificationChannels` reads preferences with `runBlocking` on the main thread (seen on the CI emulator in runs 4, 6 and twice in run 10). Upstream code. The smoke flows tap "Wait", but when the app stays stuck the flow still fails, so the smoke test is flaky: it passed in runs 5 and 7 and failed this way four times. A later milestone could give the emulator more memory or retry `02_firstrun` once after restarting the app. Worth watching on the owner's phone.
 5. **The device logs name hosts** (`well-known example.org: HTTP 404`, `whoami localhost: HTTP 200`), as M3 decided. On a real install these are the user's server and bridge hosts in bug reports. Keep?
 6. **Size**: about 2,800 lines of production code, over the brief's 2,000.
 7. Previews show "+1 555 0100" as a sample account name (a fictional number).
+8. **`FLAG_SECURE` and Element's PIN lock at app start** (Android 12 and older). If Android restores the app straight onto a login screen and the login screen comes up before Element's handler has read the PIN setting, the count records "not set before" and clears the PIN flag when the login screen goes. Element shows its lock screen first when a PIN is set, so the login screen should only come after it; not checked on a phone. A shared counter with Element's handler would close it, but that means editing Element's `LockScreenService`.
+9. **A "connected" screen recreated after process death** shows "connected" (the flag is saved) but not the network's name until the registry has loaded; the generic title covers it.
 
-## Owner's audit (Gemini Neon, 2026-12-07): to fix
+## Owner's audit (Gemini Neon, 2026-12-07): fixes
 
-The audit read the code at `19d13a2` (its local Gradle run failed on a Maven Central 429, so nothing was executed). The full report is the owner's message in the project chat. Each finding must be checked against the code before it is fixed; reject any that are wrong and say why in Decisions. Line numbers are as of `19d13a2`.
+The audit read the code at `19d13a2` and ran nothing (Maven Central answered 429). Each finding was checked against the code before it was fixed. Fixed in `f2d8803` to `8a41dcf`. Line numbers in the audit are as of `19d13a2`.
 
-Blockers:
-1. `LoginRunner.run`: the `display_and_wait` loop has no total cap, and `TimedOut` (also mapped from proxy 408/504 and `InterruptedIOException`) retries with no delay. Add a step cap (end as expired and cancel the process) and a minimum pause.
-8. `SecureWindow`: `onDispose` always clears `FLAG_SECURE`, but Element's `LockScreenService.handleSecureFlag` (from `MainActivity`) sets it on API 24 to 32 when a PIN is set. The comment "nothing else sets this flag" is wrong. Ref-count per window and only clear a flag this code set.
-
-Should fix:
-2. `LoginRunner`: the open process is not cancelled on `StepNotSupported`, timeout exhaustion or other wait errors; `NotFound` leaves `openProcessId` set; `start()` ends the process before cancelling the job; `cancelLogin` in the session scope has no try/catch.
-3. `NetworksFlowNode`: after process death, "Sign in again" loses the in-memory reconnect login id and starts a new login instead. Pop back or show a "start again" state.
-4. `NetworkLoginPresenter`: starting (or restoring) a login before discovery has run gives `RefusedRequest` and flashes `NoSupportedFlow`. Wait for a refresh first.
-5. `NetworkLoginPresenter`: rotating on "connected" starts a second login (keep a saveable `completed` flag); a refresh that empties `flows` mid-login shows `NoSupportedFlow` without abandoning the runner.
-9. `FLAG_SECURE` is set in the same frame that first draws the code. Turn it on from `Starting` onwards.
-11. `ManualBridges.add` puts the unverified URL into `DiscoveredBridges` during `whoami`; probe without touching the allow-list. `NetworksListPresenter` handles `ConfirmBridgeAddress` without checking the dialog it confirms.
-12. `NetworkLoginNode.Inputs.toString()` shows `existingLoginId` (a phone number for WhatsApp). Redact it.
-14. Rooms the app joins itself are not recorded as joined in `LeftRoomMemory`, so leaving one on another client before the next pass can be undone. Record confirmed joins.
-15. `joinWithRetry` does not re-check "remembered left" after a rate-limit wait.
-17. `refresh()` joins an in-flight refresh even when the caller's change (login done, disconnect, remove, add) came after that pass read the bridges. Run one more pass when asked during a pass.
-18. Removing a manual bridge while offline leaves it on screen. Forget it directly.
-23. No `NetworkLoginPresenterTest` or `NetworksListPresenterTest` (the brief asks for the presenters' main states).
-24. Test gaps: separate `cleanupScope` in `LoginRunnerTest`; `Cookies`/unsupported steps; redaction of login id, phone and URL in `NetworkRow.toString()`; `DisplayType.NOTHING` with data; `ManualBridges` cancellation and blank homeserver; `BANNED`, the joined cap, decline during a rate-limit wait; `requestRefresh()` during a refresh.
-
-Nits: 6 double-tap Connect pushes two logins; 7 empty network name in "connected" and the QR description, and key auto-start on the flow id; 10 QR data too large for ZXing crashes (cap before `ShowQrCode`); 13 raw login id in `LazyColumn` keys; 16 left-room file size at the cap with long room ids, and a log line printing the wrong count; 19 two provisioning clients per session (share one); 20 `isRefreshing` shared by overlapping refreshes, and `reachableThisRun` read twice; 21 previews job: tighter branch regex, token out of argv, write permission only on the push step; 22 log run 7 (done above).
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 1 | blocker | `LoginRunner` wait loop unbounded, no pause on fast answers | Fixed: 2 s minimum between waits, at most 60 waits, then expired and the process ended (Decision 11). Tests: tight loop, timeouts with pause. |
+| 8 | blocker | `SecureWindow` clears Element's PIN-lock `FLAG_SECURE`; unsafe with two screens | Confirmed (`LockScreenService.handleSecureFlag`, API 24 to 32). Fixed: per-window count, clears only a flag it set (Decision 13). `SecureWindowFlagTest`. Open question 8. |
+| 2 | should-fix | Process left open on unsupported step, timeouts, wait errors; NotFound cancelled again; `start()` order; no try/catch on cancel | Fixed: one `finally` ends the process (Decision 12); NotFound clears it; cancel call wrapped. Tests for each path, a separate cleanup scope, the screen scope cancelled first. |
+| 3 | should-fix | Process death on "Sign in again" starts a second account | Fixed: new step `ReconnectLost` ("Start again from Networks"), nothing starts. Test. |
+| 4 | should-fix | Login before discovery fails with RefusedRequest, flashes NoSupportedFlow | Fixed: refreshes first and shows "starting"; still not listed shows "can't reach" with Try again (which checks again). Tests. |
+| 5 | should-fix | Rotation on "connected" starts a second login; empty flows mid-login hide the QR | Partly rejected: rotation does not recreate the screen (`MainActivity` `configChanges` includes orientation and screenSize). Fixed anyway for other recreations: "connected" kept with `rememberSaveable`. `NoSupportedFlow` only while idle. Tests. |
+| 9 | should-fix | `FLAG_SECURE` set in the frame that first draws the code | Fixed: on from "starting" (Decision 13). Test for the step set. |
+| 11 | should-fix | Unchecked typed URL in `DiscoveredBridges` during `whoami`; confirm not checked against the dialog | Fixed: `ProvisioningClient.probeWhoami` (https only, not listed), URL allowed only after it passes; presenter confirms only the shown URL, once. Tests. |
+| 12 | should-fix | `NetworkLoginNode.Inputs.toString()` shows the login ID | Fixed: redacted. Test. |
+| 14 | should-fix | Rooms the app joins are not remembered as joined | Fixed: joins the SDK has shown joined are remembered (`JoinOutcome.Joined`); a join it has not shown yet (`JoinedNotSeenYet`) waits for a later refresh, so it is never mistaken for a leave. Tests. |
+| 15 | should-fix | `joinWithRetry` does not re-check "left" after a rate-limit wait | Fixed: checked before every attempt. Test (decline during a 30 s wait). |
+| 17 | should-fix | A refresh asked during a running one gets that one's older answer | Fixed: joins only a pass that started after the call (Decision 14). Tests in the registry and startup. |
+| 18 | should-fix | Removed manual bridge stays listed offline | Fixed: `forgetBridge`, also against a refresh already running. Tests. |
+| 23 | should-fix | No presenter tests | Fixed: `NetworkLoginPresenterTest` (12 tests), `NetworksListPresenterTest` (12 tests), over `NetworksBackend` (Decision 15). |
+| 24 | should-fix | Test gaps | Fixed: each gap listed has a test (separate cleanup scope; cookies and unknown steps; other wait errors; abandon while starting; row redaction of login ID, phone and URL; unknown login state; `nothing` with data and empty data; blank homeserver, no server name and cancellation in `ManualBridges`; `BANNED`; the joined cap; decline during a rate-limit wait; request during a refresh; cancelled result). |
+| 6 | nit | Double tap pushes two login screens | Fixed: ignored while a login screen is on top. |
+| 7 | nit | Empty network name in "connected" and the QR description; auto-start keyed on flow count | Fixed: generic strings; keyed on the single flow's id. |
+| 10 | nit | Oversized QR data crashes ZXing | Fixed in `LoginRunner`: QR data over 2,953 characters fails as "not supported" and ends the process. Test. |
+| 13 | nit | Raw login ID in list keys | Fixed: keys are a SHA-256 prefix; a login listed twice gives one row. Tests. |
+| 16 | nit | Left-room file over the 4 MiB read cap with long IDs; wrong count in a log line | Fixed: per-file cap (Decision 16), the log prints the added count. Test with 30,000 255-byte IDs. |
+| 19 | nit | Two provisioning clients per session | Fixed: one bridge client and one provisioning client, shared. |
+| 20 | nit | `isRefreshing` shared by overlapping refreshes; `reachableThisRun` read twice | Fixed: a counter; read once under the lock when a pass starts. Test. |
+| 21 | nit | Previews job: regex, token in argv, write permission | Fixed: `previews` read-only; new `publish-previews` job alone may write, runs no project code, token through `GIT_CONFIG_*` environment variables; regex `^m/([0-9]+(\.[0-9]+)?)-`. |
+| 22 | nit | Run 7 not logged | Done in `5afd400`. |
 
 The audit found no problem with scope, headers, the ledger, dependencies, or the previews job's fork safety.
 
@@ -136,9 +155,9 @@ On a phone with the M4 APK, signed in to a server that publishes a WhatsApp brid
 2. `NetworksSession` (impl, `@SingleIn(SessionScope)`) owns the one `DiscoveredBridges`, the provisioning client, the registry, the manual bridges and the left-room memory. Anything new that calls a bridge must go through it.
 3. Left rooms: `stonechat-left-rooms.json` in `sessionPaths.fileDirectory`. Manual bridges: `stonechat-manual-bridges.json`, same place. The registry's index stays in the cache directory.
 4. The login screen runs `display_and_wait` only. `user_input` (M12) and `cookies` (M15) show "not supported yet"; `LoginRunner` is where they go.
-5. Previews: add new Stonechat screens to a Paparazzi module like `features/networks/uitests`. The `previews` job pushes images to `ci-previews/MNN`; copy them with `git fetch origin ci-previews/MNN && git checkout FETCH_HEAD -- stonechat/build-log/img/MNN`. The job renders only `features/networks` today; extend its Gradle command for new modules.
+5. Previews: add new Stonechat screens to a Paparazzi module like `features/networks/uitests`. The `previews` job renders them without write access and `publish-previews` pushes the images to `ci-previews/MNN`; copy them with `git fetch origin ci-previews/MNN && git checkout FETCH_HEAD -- stonechat/build-log/img/MNN`. The job renders only `features/networks` today; extend its Gradle command for new modules.
 6. Smoke: `run_on_emulator.sh` forwards port 29320 with `adb reverse`. The invitee flow is now fatal.
 7. The Settings entry is `PreferencesRootView`'s `onOpenNetworks`; navigation is `PreferencesFlowNode.NavTarget.Networks`.
-8. PR #8 is open and must not be merged. The next chat fixes the audit findings listed in "Owner's audit" above, adds the presenter tests and regression tests, gets CI green, logs it, and then sets this log back to done.
-9. When the fixes are green, write `antigravity/M04-fixes-audit-prompt.md` in the project files: a short follow-up prompt for the same auditor (Neon) that checks each finding above against the new code and looks for anything the fixes broke, modelled on `antigravity/M03-fixes-audit-prompt.md`. The owner then plans a fresh audit by another model with the existing `antigravity/M04-audit-prompt.md`.
-10. This chat stopped here because its conversation was summarised (RULES section 8).
+8. PR #8 is open and must not be merged by a builder. The owner runs a follow-up audit (`antigravity/M04-fixes-audit-prompt.md` in the project files) and a fresh audit by another model (`antigravity/M04-audit-prompt.md`), then merges.
+9. The login screens' logic is in `LoginScreenPresenter` and `NetworksScreenPresenter` over `NetworksBackend`; the DI presenters only build them. New login steps go in `LoginRunner` (M12 `user_input`, M15 `cookies`), keeping its one `finally` that ends the process.
+10. Anything that sets `FLAG_SECURE` (M13's app-wide secure mode) should go through `SecureWindowFlag`, not the window directly.
