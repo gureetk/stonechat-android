@@ -26,17 +26,22 @@ permissions:
 
 jobs:
   rig:
-    name: Rig, homeserver config ${{ matrix.hs_config }}
+    name: Rig, homeserver config ${{ matrix.hs_config }}, bridge ${{ matrix.bridge_source }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         hs_config: [ default, low ]
+        bridge_source: [ build ]
+        include:
+          # The published dummybridge image is from 2024. Run it once too, to see how an old bridge answers.
+          - hs_config: default
+            bridge_source: published
     # The "low" legs try Tuwunel with turned-down caches. A leg that cannot start is a finding, not a broken rig.
-    continue-on-error: ${{ matrix.hs_config == 'low' }}
+    continue-on-error: ${{ matrix.hs_config == 'low' || matrix.bridge_source == 'published' }}
     concurrency:
-      group: stonechat-testrig-${{ github.ref }}-${{ matrix.hs_config }}
+      group: stonechat-testrig-${{ github.ref }}-${{ matrix.hs_config }}-${{ matrix.bridge_source }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,12 +51,13 @@ jobs:
       - name: Run the rig (prepare, start, checks, memory at three points, stop)
         env:
           RIG_HS_CONFIG: ${{ matrix.hs_config }}
+          RIG_BRIDGE_SOURCE: ${{ matrix.bridge_source }}
         run: stonechat/testrig/rig.sh all
       - name: Upload results (never the .rig/env file, which holds this run's tokens)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stonechat-testrig-${{ matrix.hs_config }}
+          name: stonechat-testrig-${{ matrix.hs_config }}-${{ matrix.bridge_source }}
           path: stonechat/testrig/.rig/results/
           if-no-files-found: warn
           retention-days: 30

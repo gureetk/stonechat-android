@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 
 SPACE_TYPE = "m.space"
+API = "v4"  # provisioning API version in use; falls back to v3 for old bridges
 
 findings = {"steps": [], "answers": {}}
 
@@ -266,22 +267,29 @@ def run(args, hs):
     record("user registered", True, user_id)
 
     head("GET /v4/whoami before login")
-    status, who = prov(bridge, "/v4/whoami", user_id, token)
-    record("whoami (before login)", status == 200 and isinstance(who, dict), f"HTTP {status}")
+    global API
+    for API in ("v4", "v3"):
+        status, who = prov(bridge, f"/{API}/whoami", user_id, token)
+        record(f"whoami {API} (before login)", status == 200 and isinstance(who, dict), f"HTTP {status}")
+        if status == 200:
+            break
+    findings["api_version"] = API if status == 200 else None
     if status != 200:
         raise RigFailure(f"whoami failed: {show(who)}")
+    if API != "v4":
+        say("NOTE: this bridge has no /v4 endpoints, so the older /v3 ones are used from here on.")
     say(show(who))
     findings["whoami_before"] = whoami_flags(who)
     say("flags: " + json.dumps(findings["whoami_before"], sort_keys=True))
 
     head("Login flows and one complete login")
-    status, flows = prov(bridge, "/v4/login/flows", user_id, token)
+    status, flows = prov(bridge, f"/{API}/login/flows", user_id, token)
     flow_ids = [f.get("id") for f in flows.get("flows", [])] if isinstance(flows, dict) else []
     record("login flows listed", status == 200 and bool(flow_ids), f"HTTP {status}: {flow_ids}")
     findings["login_flows"] = flow_ids
     if "password" not in flow_ids:
         raise RigFailure("test bridge has no 'password' login flow")
-    status, step = prov(bridge, "/v4/login/start/password", user_id, token, "POST", {})
+    status, step = prov(bridge, f"/{API}/login/start/password", user_id, token, "POST", {})
     if status != 200 or not isinstance(step, dict):
         raise RigFailure(f"login start failed: HTTP {status}: {show(step)}")
     steps_seen = [f"{step.get('type')}:{step.get('step_id')}"]
@@ -293,7 +301,7 @@ def run(args, hs):
         if step.get("type") != "user_input":
             raise RigFailure(f"unexpected login step: {show(step)}")
         inputs = {"username": "rig-login", "password": "rig-not-a-real-password"}
-        path = f"/v4/login/step/{login_id}/{step['step_id']}/user_input?txn_id={step.get('txn_id', '')}"
+        path = f"/{API}/login/step/{login_id}/{step['step_id']}/user_input?txn_id={step.get('txn_id', '')}"
         status, step = prov(bridge, path, user_id, token, "POST", inputs)
         if status != 200 or not isinstance(step, dict):
             raise RigFailure(f"login step failed: HTTP {status}: {show(step)}")
@@ -304,7 +312,7 @@ def run(args, hs):
         raise RigFailure("login did not reach 'complete'")
 
     head("GET /v4/whoami after login")
-    status, who = prov(bridge, "/v4/whoami", user_id, token)
+    status, who = prov(bridge, f"/{API}/whoami", user_id, token)
     say(show(who))
     findings["whoami_after_login"] = whoami_flags(who)
     say("flags: " + json.dumps(findings["whoami_after_login"], sort_keys=True))
@@ -326,7 +334,7 @@ def run(args, hs):
     model, space_id, who = None, None, {}
     deadline = time.time() + 120
     while time.time() < deadline:
-        status, who = prov(bridge, "/v4/whoami", user_id, token)
+        status, who = prov(bridge, f"/{API}/whoami", user_id, token)
         logins = who.get("logins", []) if isinstance(who, dict) else []
         space_id = logins[0].get("space_room") if logins else None
         model = full_sync(hs, token)

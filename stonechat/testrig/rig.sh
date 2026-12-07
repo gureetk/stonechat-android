@@ -20,6 +20,7 @@
 #   RIG_HS_CONFIG   "default" (Tuwunel's own memory settings) or "low" (caches and pool turned down)
 #   BRIDGE_IMAGE    use this bridge image instead of trying the published ones
 #   TUWUNEL_IMAGE   use this homeserver image instead of the default candidates
+#   RIG_BRIDGE_SOURCE  "build" (default: build dummybridge from source) or "published" (ghcr image, from 2024)
 #   RIG_KEEP        set to 1 to leave the rig running after `all`
 set -euo pipefail
 
@@ -71,7 +72,10 @@ build_bridge_from_source() {
   rm -rf "$RIG/src/dummybridge"
   git clone --depth 1 https://github.com/beeper/dummybridge "$RIG/src/dummybridge" >&2
   git -C "$RIG/src/dummybridge" log -1 --format='%H %cs' >&2
-  docker build -q -f "$RIG/src/dummybridge/cmd/dummybridge/Dockerfile" -t rig-dummybridge:local "$RIG/src/dummybridge" >&2
+  if ! docker build --progress=plain -f "$RIG/src/dummybridge/cmd/dummybridge/Dockerfile" -t rig-dummybridge:local "$RIG/src/dummybridge" > "$RIG/build-bridge.log" 2>&1; then
+    tail -n 60 "$RIG/build-bridge.log" >&2
+    return 1
+  fi
   echo rig-dummybridge:local
 }
 
@@ -91,11 +95,21 @@ cmd_prepare() {
       ghcr.io/matrix-construct/tuwunel:latest \
       docker.io/jevolk/tuwunel:latest)
   fi
+  local br_source="${RIG_BRIDGE_SOURCE:-build}" br_note=""
   if [[ -n "${BRIDGE_IMAGE:-}" ]]; then
-    br_img=$BRIDGE_IMAGE; docker pull -q "$br_img" >/dev/null 2>&1 || true
+    br_img=$BRIDGE_IMAGE; br_source="given"; docker pull -q "$br_img" >/dev/null 2>&1 || true
+  elif [[ $br_source == build ]]; then
+    # The published image is old (see the log of M02), so build the current source by default.
+    if br_img=$(build_bridge_from_source); then
+      br_note=$(git -C "$RIG/src/dummybridge" log -1 --format='commit %h, %cs')
+    else
+      echo "Building dummybridge failed, falling back to the published image" >&2
+      br_source="published (build failed)"
+      br_img=$(pick_image bridge ghcr.io/beeper/dummybridge:latest ghcr.io/beeper/dummybridge/go:latest)
+    fi
   else
-    br_img=$(pick_image bridge ghcr.io/beeper/dummybridge:latest ghcr.io/beeper/dummybridge/go:latest) \
-      || br_img=$(build_bridge_from_source)
+    br_source=published
+    br_img=$(pick_image bridge ghcr.io/beeper/dummybridge:latest ghcr.io/beeper/dummybridge/go:latest)
   fi
   docker pull -q nginx:1.27-alpine >/dev/null
   echo "homeserver image: $tw_img"
@@ -154,6 +168,7 @@ YAML
 
   ctx "Homeserver image" "$tw_img ($(docker image inspect -f '{{index .RepoDigests 0}}' "$tw_img" 2>/dev/null || echo 'no digest'))"
   ctx "Bridge image" "$br_img ($(docker image inspect -f '{{index .RepoDigests 0}}' "$br_img" 2>/dev/null || echo 'built locally, no digest'))"
+  ctx "Bridge source" "$br_source${br_note:+, $br_note}"
   ctx "Bridge version" "$(docker run --rm --entrypoint /usr/bin/dummybridge "$br_img" --version 2>&1 | head -1)"
   ctx "Proxy image" "nginx:1.27-alpine"
   ctx "Homeserver config" "$HS_CONFIG"
