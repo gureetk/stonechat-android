@@ -11,6 +11,7 @@ package io.element.android.features.preferences.impl
 import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -68,6 +69,8 @@ class PreferencesFlowNode(
     private val logoutEntryPoint: LogoutEntryPoint,
     private val openSourceLicensesEntryPoint: OpenSourceLicensesEntryPoint,
     private val accountDeactivationEntryPoint: AccountDeactivationEntryPoint,
+    // STONECHAT: the Networks screen, opened from the Settings entry.
+    private val networksEntryPoint: NetworksEntryPoint,
 ) : BaseFlowNode<PreferencesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<PreferencesEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -134,6 +137,10 @@ class PreferencesFlowNode(
 
         @Parcelize
         data object OssLicenses : NavTarget
+
+        // STONECHAT: the Networks screen.
+        @Parcelize
+        data object Networks : NavTarget
     }
 
     private val callback: PreferencesEntryPoint.Callback = callback()
@@ -176,6 +183,11 @@ class PreferencesFlowNode(
 
                     override fun navigateToLabs() {
                         backstack.push(NavTarget.Labs)
+                    }
+
+                    // STONECHAT: Networks entry.
+                    override fun navigateToNetworks() {
+                        backstack.push(NavTarget.Networks)
                     }
 
                     override fun navigateToBugReport() {
@@ -389,6 +401,10 @@ class PreferencesFlowNode(
             }
             NavTarget.AccountDeactivation -> {
                 accountDeactivationEntryPoint.createNode(this, buildContext)
+            }
+            // STONECHAT: the Networks screen.
+            NavTarget.Networks -> {
+                networksEntryPoint.createNode(this, buildContext)
             }
         }
     }

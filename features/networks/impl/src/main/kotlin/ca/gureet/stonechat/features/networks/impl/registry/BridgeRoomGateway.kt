@@ -43,7 +43,11 @@ internal data class SpaceRooms(
 internal enum class RoomMembership { INVITED, JOINED, LEFT, KNOCKED, BANNED }
 
 internal sealed interface JoinOutcome {
+    /** Joined, and the client already lists the room as joined. */
     data object Joined : JoinOutcome
+
+    /** The server accepted the join, but the client did not list the room as joined within its wait. */
+    data object JoinedNotSeenYet : JoinOutcome
 
     /** `M_LIMIT_EXCEEDED`. Wait [retryAfterMs] (or a default) and try again. */
     data class RateLimited(val retryAfterMs: Long?) : JoinOutcome

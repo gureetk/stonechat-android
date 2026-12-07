@@ -10,6 +10,14 @@ appId: ca.gureet.stonechat.debug
 - clearState
 - launchApp:
     clearKeychain: true
+# M4 run 2: right after boot the emulator showed "System UI isn't responding" over the app, which hid the
+# first screen. Dismiss it with "Wait" when it appears, then wait for the app.
+- extendedWaitUntil:
+    visible: "Sign in manually|.*isn't responding.*"
+    timeout: 60000
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "Sign in manually"
     timeout: 60000

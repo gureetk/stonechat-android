@@ -151,9 +151,18 @@ class DefaultBridgeRegistryTest {
         val result = registry.refresh()
         assertThat(gateway.joinCalls).containsExactly(room(1))
         assertThat(result.invitesAccepted).isEqualTo(1)
-        // Not counted as remaining, or the caller would refresh for ever.
+        // Invites from someone else are not counted as remaining, or the caller would refresh for ever.
         assertThat(result.invitesRemaining).isEqualTo(0)
-        assertThat(result.needsAnotherRefresh).isFalse()
+        // An unknown inviter may only not have synced yet: the caller asks again, a bounded number of times.
+        assertThat(result.chatsWaitingForInvite).isEqualTo(1)
+        assertThat(result.needsAnotherRefresh).isTrue()
+
+        // Once the invite's sender is known to be someone else, nothing is left to wait for.
+        gateway.inviters[room(4)] = UserId("@stranger:example.org")
+        val again = registry.refreshMemberships()
+        assertThat(again.chatsWaitingForInvite).isEqualTo(0)
+        assertThat(again.needsAnotherRefresh).isFalse()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
     }
 
     @Test
@@ -303,22 +312,25 @@ class DefaultBridgeRegistryTest {
     }
 
     @Test
-    fun `only one refresh runs at a time`() = runTest {
+    fun `only one refresh runs at a time, and callers that come during one share the next`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         gateway.memberships[A_SPACE_ID] = RoomMembership.INVITED
         val gate = CompletableDeferred<Unit>()
         directory.discoverGate = gate
         val registry = createRegistry()
         val first = async { registry.refresh() }
-        val second = async { registry.refresh() }
         runCurrent()
-        gate.complete(Unit)
-        assertThat(first.await()).isEqualTo(second.await())
+        // These come while the first is running: it may have read the bridges before their change.
+        val second = async { registry.refresh() }
+        val third = async { registry.refresh() }
+        runCurrent()
         assertThat(directory.discoverCalls).isEqualTo(1)
-        assertThat(gateway.joinCalls).containsExactly(A_SPACE_ID)
-        // A later call runs again.
-        registry.refresh()
+        gate.complete(Unit)
+        first.await()
+        assertThat(second.await()).isEqualTo(third.await())
+        // One more pass for both, never two at once.
         assertThat(directory.discoverCalls).isEqualTo(2)
+        assertThat(gateway.joinCalls).containsExactly(A_SPACE_ID)
     }
 
     @Test

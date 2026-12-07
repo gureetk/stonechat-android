@@ -50,6 +50,14 @@ class FakeBridgeRegistry(
         return refreshResult()
     }
 
+    var membershipRefreshCount = 0
+        private set
+
+    override suspend fun refreshMemberships(): RefreshResult {
+        membershipRefreshCount++
+        return refreshResult()
+    }
+
     override fun cancelRefresh() {
         cancelCount++
     }

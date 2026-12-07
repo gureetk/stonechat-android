@@ -39,7 +39,8 @@ internal class SdkBridgeRoomGateway(
 
     override suspend fun join(roomId: RoomId): JoinOutcome {
         return matrixClient.joinRoom(roomId).fold(
-            onSuccess = { JoinOutcome.Joined },
+            // `joinRoom` gives the room info once the SDK lists the room as joined, and null when that wait timed out.
+            onSuccess = { info -> if (info?.currentUserMembership == CurrentUserMembership.JOINED) JoinOutcome.Joined else JoinOutcome.JoinedNotSeenYet },
             onFailure = { error -> error.toJoinOutcome() },
         )
     }

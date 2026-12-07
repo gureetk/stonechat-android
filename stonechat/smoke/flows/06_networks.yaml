@@ -1,0 +1,54 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M4: Settings, Networks. The rig bridge ("Dummy") is listed under Connected for the smoker, who logged
+# in to it in setup_smoke.py. Then a new login through the bridge's "display and wait" flow: the code
+# and "Waiting for your phone" appear. The rig bridge cannot finish that login (its wait needs an outside
+# service), so going back must end it. Screenshots of the login screen are black: it sets FLAG_SECURE.
+# Texts are Stonechat's own strings (features/networks/impl/src/main/res/values/stonechat_networks_strings.xml).
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    id: "dialog-positive"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible: "Networks"
+    timeout: 20000
+- tapOn: "Networks"
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 90000
+- extendedWaitUntil:
+    visible: "Dummy"
+    timeout: 30000
+- takeScreenshot: build/maestro/060-Networks
+- tapOn: "Dummy"
+- extendedWaitUntil:
+    visible: "Connect another account"
+    timeout: 20000
+- takeScreenshot: build/maestro/061-NetworkSheet
+- tapOn: "Connect another account"
+- extendedWaitUntil:
+    visible: "Choose how to sign in."
+    timeout: 30000
+- tapOn: "(?i).*display.*wait.*"
+- extendedWaitUntil:
+    visible: "Waiting for your phone"
+    timeout: 60000
+- assertVisible:
+    id: "stonechat-login-code"
+- back
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 20000

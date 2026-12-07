@@ -154,6 +154,9 @@ def main():
         lines.append(f"SMOKE_CHAT{i}={regex_escape(n)}")
     if args.with_invitee:
         lines.append("SMOKE_INVITEE_USERNAME=invitee")
+        # An invited user cannot read the space's state, but the test bridge names every login's space from the
+        # same password field value (T1 log), so the invitee's space has the smoker's space name.
+        lines.append(f"SMOKE_INVITEE_SPACE_NAME={regex_escape(space_name)}")
     with open(args.out, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     os.chmod(args.out, 0o600)

@@ -44,6 +44,9 @@ class PreferencesRootNode(
         fun navigateToMediaSettings()
         fun navigateToLocationSettings()
         fun navigateToLabs()
+
+        // STONECHAT: opens the Networks screen. Has a body so Element's other Callback implementations compile unchanged.
+        fun navigateToNetworks() {}
     }
 
     private val callback: Callback = callback()
@@ -90,7 +93,9 @@ class PreferencesRootNode(
             onOpenNotificationSettings = callback::navigateToNotificationSettings,
             onEditProfileClick = callback::navigateToUserProfile,
             onSignOutClick = callback::startSignOutFlow,
-            onDeactivateClick = callback::startAccountDeactivationFlow
+            onDeactivateClick = callback::startAccountDeactivationFlow,
+            // STONECHAT: Networks entry.
+            onOpenNetworks = callback::navigateToNetworks,
         )
     }
 }

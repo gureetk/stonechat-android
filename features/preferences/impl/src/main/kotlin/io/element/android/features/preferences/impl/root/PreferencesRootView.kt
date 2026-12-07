@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.networks.api.R as NetworksApiR
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.preferences.impl.R
@@ -81,6 +82,8 @@ fun PreferencesRootView(
     onSignOutClick: () -> Unit,
     onDeactivateClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // STONECHAT: opens the Networks screen (features/networks). Defaulted so Element callers and previews compile unchanged.
+    onOpenNetworks: () -> Unit = {},
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
 
@@ -115,6 +118,12 @@ fun PreferencesRootView(
             HorizontalDivider(
                 thickness = 8.dp,
                 color = ElementTheme.colors.bgSubtleSecondary,
+            )
+            // STONECHAT: entry to the Networks screen, where the user connects chat networks through their bridges.
+            ListItem(
+                content = { Text(stringResource(id = NetworksApiR.string.stonechat_networks_settings_entry)) },
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Extensions())),
+                onClick = onOpenNetworks,
             )
             // Account settings section
             PreferencesAccountView(

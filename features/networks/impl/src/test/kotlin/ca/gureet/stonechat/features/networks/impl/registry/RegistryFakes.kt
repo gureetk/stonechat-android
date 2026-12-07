@@ -37,8 +37,17 @@ internal class FakeBridgeDirectory(
         return discoverResult
     }
 
+    /** Bridges the user added by hand. */
+    var manualUrls: List<String> = emptyList()
+
+    override suspend fun manualBridgeUrls(): List<String> = manualUrls
+
+    /** When set, whoami() waits for it. */
+    var whoamiGate: CompletableDeferred<Unit>? = null
+
     override suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> {
         whoamiCalls += bridgeUrl
+        whoamiGate?.await()
         return whoamiResults[bridgeUrl] ?: error("no whoami for $bridgeUrl")
     }
 }
@@ -60,8 +69,14 @@ internal class FakeBridgeRoomGateway : BridgeRoomGateway {
 
     override suspend fun membership(roomId: RoomId): RoomMembership? = memberships[roomId]
 
-    override suspend fun joinedRoomIds(): Set<RoomId>? =
-        if (joinedRoomIdsAvailable) memberships.filterValues { it == RoomMembership.JOINED }.keys else null
+    /** Calls to joinedRoomIds(): one per membership pass that has a joined space. */
+    var joinedRoomIdsCalls = 0
+        private set
+
+    override suspend fun joinedRoomIds(): Set<RoomId>? {
+        joinedRoomIdsCalls++
+        return if (joinedRoomIdsAvailable) memberships.filterValues { it == RoomMembership.JOINED }.keys else null
+    }
 
     override suspend fun join(roomId: RoomId): JoinOutcome {
         joinCalls += roomId

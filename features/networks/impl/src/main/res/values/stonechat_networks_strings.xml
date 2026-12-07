@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 gureet
+
+  SPDX-License-Identifier: AGPL-3.0-only
+  Please see LICENSE files in the repository root for full details.
+-->
+<resources>
+    <string name="screen_stonechat_action_close">Close</string>
+    <string name="screen_stonechat_action_continue">Continue</string>
+    <string name="screen_stonechat_action_done">Done</string>
+    <string name="screen_stonechat_action_try_again">Try again</string>
+
+    <string name="screen_stonechat_error_cannot_reach">Can\'t reach the bridge right now.</string>
+    <string name="screen_stonechat_error_sign_in_refused">The bridge did not accept your sign-in.</string>
+    <string name="screen_stonechat_error_not_allowed">This bridge does not let your account use it. Ask your server\'s admin.</string>
+    <string name="screen_stonechat_error_unknown">Something went wrong. Try again in a moment.</string>
+
+    <string name="screen_stonechat_networks_title">Networks</string>
+    <string name="screen_stonechat_networks_intro">These are the networks your server can bridge. Connect the ones you use.</string>
+    <string name="screen_stonechat_networks_section_connected">Connected</string>
+    <string name="screen_stonechat_networks_section_attention">Needs attention</string>
+    <string name="screen_stonechat_networks_section_available">Available on your server</string>
+    <string name="screen_stonechat_networks_connect">Connect</string>
+    <string name="screen_stonechat_networks_connect_another">Connect another account</string>
+    <string name="screen_stonechat_networks_sign_in_again">Sign in again</string>
+    <string name="screen_stonechat_networks_disconnect">Disconnect</string>
+    <string name="screen_stonechat_networks_disconnect_title">Disconnect %1$s?</string>
+    <string name="screen_stonechat_networks_disconnect_body">New messages from %1$s will stop arriving. What happens to the chats already here depends on your bridge\'s settings.</string>
+    <string name="screen_stonechat_networks_disconnect_failed">The bridge could not disconnect this account. Try again in a moment.</string>
+    <string name="screen_stonechat_networks_remove_bridge">Remove this bridge</string>
+    <string name="screen_stonechat_networks_added_by_you">Added by you</string>
+    <string name="screen_stonechat_networks_status_connected">Connected</string>
+    <string name="screen_stonechat_networks_status_connecting">Connecting…</string>
+    <string name="screen_stonechat_networks_status_reconnecting">Reconnecting…</string>
+    <string name="screen_stonechat_networks_status_signed_out">Signed out. Tap to reconnect.</string>
+    <string name="screen_stonechat_networks_status_login_error">The bridge reports a problem. Tap to sign in again.</string>
+    <string name="screen_stonechat_networks_status_bridge_error">The bridge answered with an error.</string>
+    <string name="screen_stonechat_networks_none_title">Your server doesn\'t list any bridges</string>
+    <string name="screen_stonechat_networks_none_body">Ask your server\'s admin to add one, or add a bridge by its address below.</string>
+    <string name="screen_stonechat_networks_could_not_ask_title">Couldn\'t ask your server about its bridges</string>
+    <string name="screen_stonechat_networks_could_not_ask_body">Check your connection and try again.</string>
+    <string name="screen_stonechat_networks_missing">Missing a network? It has to be added to your server first.</string>
+    <string name="screen_stonechat_networks_add_bridge">Add a bridge by address</string>
+    <string name="screen_stonechat_networks_add_bridge_title">Add a bridge by address</string>
+    <string name="screen_stonechat_networks_add_bridge_body">For servers that don\'t list their bridges. Enter the bridge\'s https address.</string>
+    <string name="screen_stonechat_networks_add_bridge_confirm_title">Send your sign-in to this bridge?</string>
+    <string name="screen_stonechat_networks_add_bridge_confirm_body">Stonechat will send your Matrix sign-in token to %1$s. Anyone running that address could read your messages. Only add a bridge that runs on your own server and that you trust.</string>
+    <string name="screen_stonechat_networks_add_bridge_confirm_action">Add bridge</string>
+    <string name="screen_stonechat_networks_add_bridge_error_https">Enter a full https address, such as https://bridge.example.org.</string>
+    <string name="screen_stonechat_networks_add_bridge_error_listed">This bridge is already on the list.</string>
+    <string name="screen_stonechat_networks_add_bridge_error_too_many">You have added as many bridges as Stonechat allows. Remove one first.</string>
+    <string name="screen_stonechat_networks_add_bridge_error_not_bridge">This address did not answer like a bridge. Check it and try again.</string>
+    <string name="screen_stonechat_networks_add_bridge_error_other_server">This bridge belongs to another server. Only bridges on your own server can be added.</string>
+
+    <string name="screen_stonechat_login_title">Connect %1$s</string>
+    <string name="screen_stonechat_login_title_generic">Connect a network</string>
+    <string name="screen_stonechat_login_choose_flow">Choose how to sign in.</string>
+    <string name="screen_stonechat_login_choose_another_way">Use another way to sign in</string>
+    <string name="screen_stonechat_login_waiting">Waiting for your phone</string>
+    <string name="screen_stonechat_login_qr_a11y">QR code to scan with %1$s</string>
+    <string name="screen_stonechat_login_qr_a11y_generic">QR code to scan with your phone</string>
+    <string name="screen_stonechat_login_qr_refreshes">The code refreshes by itself. Your chats start appearing once the phone confirms.</string>
+    <string name="screen_stonechat_login_where_data_goes">Sent only to the %1$s bridge on your own server.</string>
+    <string name="screen_stonechat_login_where_data_goes_generic">Sent only to the bridge on your own server.</string>
+    <string name="screen_stonechat_login_connected_title">%1$s is connected</string>
+    <string name="screen_stonechat_login_connected_title_generic">Connected</string>
+    <string name="screen_stonechat_login_connected_body">Your chats will start appearing in a moment.</string>
+    <string name="screen_stonechat_login_failed_title">Couldn\'t connect</string>
+    <string name="screen_stonechat_login_error_expired">The sign-in expired. Try again.</string>
+    <string name="screen_stonechat_login_error_bridge">The bridge said: %1$s</string>
+    <string name="screen_stonechat_login_step_not_supported_title">This sign-in step isn\'t supported yet</string>
+    <string name="screen_stonechat_login_step_not_supported_body">Stonechat can\'t show this step yet. Try another way to sign in.</string>
+    <string name="screen_stonechat_login_reconnect_lost_title">Start again from Networks</string>
+    <string name="screen_stonechat_login_reconnect_lost_body">Stonechat was closed while you were signing in again. Go back to Networks and tap Sign in again on the account.</string>
+    <string name="screen_stonechat_login_no_flow_title">No way to sign in yet</string>
+    <string name="screen_stonechat_login_no_flow_body">This network offers no way to sign in that Stonechat supports yet.</string>
+</resources>

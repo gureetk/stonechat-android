@@ -9,7 +9,8 @@
 # text. A failed run can only be diagnosed from the job log, so this prints a lot on purpose.
 #
 # Inputs (environment): SMOKE_APK_DIR (folder with the APK), SMOKE_USERNAME, SMOKE_PASSWORD,
-# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME.
+# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME and
+# SMOKE_INVITEE_SPACE_NAME.
 set -u
 
 APP=ca.gureet.stonechat.debug
@@ -19,11 +20,23 @@ MAESTRO="$HOME/.maestro/bin/maestro"
 mkdir -p "$OUT"
 cd "$OUT" || exit 1
 
+# M4 runs 2 and 3: right after boot, "System UI isn't responding" and then "Pixel Launcher isn't responding"
+# covered the app and broke the sign-in flow. Give the system a minute to settle after boot before the app
+# starts. (Run 4 tried hide_error_dialogs instead: the system then kills an app that is not responding rather
+# than asking, and Element's notification-channel setup on the main thread made the app itself time out once,
+# so the app vanished. The flows tap "Wait" on that dialog, as in T1, so the dialogs stay on.)
+adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
+sleep 60
+adb shell input keyevent KEYCODE_HOME
+
 APK=$(ls "$SMOKE_APK_DIR"/*.apk | head -1)
 echo "=== installing $APK"
 adb install -r "$APK" || exit 1
 # A granted permission keeps the system dialog away from the first-run flow.
 adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS || echo "(could not grant POST_NOTIFICATIONS)"
+# M4: the rig's well-known file lists the bridge as http://localhost:29320, the runner's address. Forward the
+# emulator's localhost:29320 to it, so the app reaches the bridge at the address its server publishes.
+adb reverse tcp:29320 tcp:29320 || exit 1
 
 adb logcat -c
 # Kept outside the uploaded folder: the unfiltered log can hold tokens of the (throwaway) rig user.
@@ -55,6 +68,19 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
     "$MAESTRO" test "${RUN_ENV[@]}" --debug-output "/tmp/maestro-$label-$f" "$HERE/flows/$f.yaml"
     rc=$?
     dump_screen "$label-$f"
+    if [ $rc -ne 0 ] && [ "$f" = 02_firstrun ]; then
+      # M4 runs 4, 6 and 10: the app can stay stuck at start in Element's DefaultNotificationChannels (runBlocking on
+      # the main thread), and tapping "Wait" does not free it. The session is saved by then, so restart the app once
+      # and try the first-run screens again. A second failure is real.
+      echo "=== [$label] flow $f FAILED (exit $rc); restarting the app and trying it once more"
+      adb shell am force-stop "$APP"
+      sleep 5
+      adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+      sleep 20
+      "$MAESTRO" test "${RUN_ENV[@]}" --debug-output "/tmp/maestro-$label-$f-retry" "$HERE/flows/$f.yaml"
+      rc=$?
+      dump_screen "$label-$f-retry"
+    fi
     if [ $rc -ne 0 ]; then
       echo "=== [$label] flow $f FAILED (exit $rc)"
       return $rc
@@ -64,14 +90,14 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
 }
 
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
-run_flows smoker 01_signin 02_firstrun 03_home 04_spaces
+run_flows smoker 01_signin 02_firstrun 03_home 04_spaces 06_networks
 MAIN=$?
 
-STRETCH=skipped
+INVITEE=skipped
 if [ $MAIN -eq 0 ] && [ -n "${SMOKE_INVITEE_USERNAME:-}" ]; then
-  # The only-invited user: no space filter should appear. Not fatal until the main flow has been green once.
+  # M4: the only-invited user. The app itself must join the bridge space and accept its chats. Fatal.
   RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_INVITEE_USERNAME")
-  if run_flows invitee 01_signin 02_firstrun 05_no_space_filter; then STRETCH=passed; else STRETCH=failed; fi
+  if run_flows invitee 01_signin 02_firstrun 05_invitee_auto_join; then INVITEE=passed; else INVITEE=failed; MAIN=1; fi
 fi
 
 echo
@@ -92,5 +118,8 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
-echo "=== result: main flow exit $MAIN, only-invited user: $STRETCH"
+echo "=== app log: Stonechat networks lines (counts only, last 40)"
+grep -E "StonechatBridges" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo
+echo "=== result: exit $MAIN, only-invited user: $INVITEE"
 exit $MAIN

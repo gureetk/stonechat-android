@@ -64,8 +64,10 @@ internal fun deriveWaitHttpClient(bridgeClient: OkHttpClient, waitSeconds: Long 
         .build()
 }
 
-/** An HTTP status and the answer's body, read in full. */
-internal data class HttpAnswer(val code: Int, val body: String)
+/** An HTTP status and the answer's body, read in full. The body can hold login secrets, so its text form leaves it out. */
+internal data class HttpAnswer(val code: Int, val body: String) {
+    override fun toString() = "HttpAnswer(code=$code, body=<${body.length} chars>)"
+}
 
 /**
  * Runs the call and reads the whole body on OkHttp's own thread, never on the caller's: the caller may be

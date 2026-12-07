@@ -14,9 +14,21 @@ appId: ca.gureet.stonechat.debug
 - tapOn:
     id: "dialog-positive"
     optional: true
-- extendedWaitUntil:
-    visible: "Chats"
-    timeout: 120000
+# The app itself can show "isn't responding" at any point here: Element sets up its notification channels
+# with runBlocking on the main thread, which a slow emulator turns into an ANR (M4 run 6). Tap "Wait" each
+# time it shows, up to five times, then require the expected screen.
+- repeat:
+    times: 5
+    while:
+      notVisible: "Chats"
+    commands:
+      - tapOn:
+          text: "Wait"
+          optional: true
+      - extendedWaitUntil:
+          visible: "Chats|.*isn't responding.*"
+          timeout: 120000
+- assertVisible: "Chats"
 - takeScreenshot: build/maestro/030-Home
 - runFlow:
     when:

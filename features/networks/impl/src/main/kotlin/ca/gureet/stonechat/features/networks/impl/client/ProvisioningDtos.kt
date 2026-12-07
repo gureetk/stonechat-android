@@ -148,7 +148,10 @@ internal data class WhoamiLoginDto(
     val profile: RemoteProfileDto = RemoteProfileDto(),
     val state: BridgeStateDto = BridgeStateDto(),
     @SerialName("space_room") val spaceRoom: String? = null,
-)
+) {
+    // Login IDs and names can be phone numbers: never in a text form that might be logged.
+    override fun toString() = "WhoamiLoginDto(id=<redacted>, name=<redacted>, state=${state.stateEvent})"
+}
 
 @Serializable
 internal data class RemoteProfileDto(
@@ -157,7 +160,9 @@ internal data class RemoteProfileDto(
     val username: String? = null,
     val name: String? = null,
     val avatar: String? = null,
-)
+) {
+    override fun toString() = "RemoteProfileDto(<redacted>)"
+}
 
 @Serializable
 internal data class BridgeStateDto(
@@ -206,7 +211,10 @@ internal data class DisplayAndWaitDto(
     val data: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("can_cancel") val canCancel: Boolean = false,
-)
+) {
+    // The QR data or code is a login secret.
+    override fun toString() = "DisplayAndWaitDto(type=$type, canCancel=$canCancel, data=<redacted>, imageUrl=<redacted>)"
+}
 
 @Serializable
 internal data class UserInputDto(
@@ -252,4 +260,6 @@ internal data class CookieFieldDto(
 @Serializable
 internal data class CompleteDto(
     @SerialName("user_login_id") val userLoginId: String? = null,
-)
+) {
+    override fun toString() = "CompleteDto(userLoginId=<redacted>)"
+}

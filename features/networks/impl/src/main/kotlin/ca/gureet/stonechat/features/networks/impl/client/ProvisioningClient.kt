@@ -33,6 +33,21 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "StonechatBridges"
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
+/** The calls the login screens and the Networks screen make. [ProvisioningClient] in the app, a fake in tests. */
+internal interface BridgeLoginApi {
+    /** Starts a login. [existingLoginId] logs in again as an existing login. */
+    suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String? = null): BridgeResult<LoginStep>
+
+    /** Waits for the bridge to move past a display-and-wait step. [BridgeError.TimedOut] means "call again". */
+    suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep>
+
+    /** Ends a login process. */
+    suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit>
+
+    /** Logs out of one login. */
+    suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit>
+}
+
 /** Gives the user's current Matrix access token. Read for every call, because the token can rotate. */
 internal fun interface AccessTokenProvider {
     suspend fun accessToken(): String?
@@ -60,7 +75,7 @@ internal class ProvisioningClient(
     private val waitHttpClient: OkHttpClient,
     private val allowCleartext: Boolean,
     private val isDiscovered: (String) -> Boolean,
-) {
+) : BridgeLoginApi {
     private val versions = ConcurrentHashMap<String, ApiVersion>()
 
     /** The API version this client settled on for a bridge, or null before the first answer. */
@@ -72,6 +87,17 @@ internal class ProvisioningClient(
     suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
         // Validated inside, so that a malformed answer does not settle the API version.
         execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer())
+            .validate { it.isUsable() }
+    }.map { it.toWhoami() }
+
+    /**
+     * `whoami` on an address the user typed in and confirmed, before it is allowed to receive the token like a listed
+     * bridge. [ca.gureet.stonechat.features.networks.impl.manual.ManualBridges.add] uses it, so that an unchecked
+     * address never enters the session's list of allowed bridges, even for the length of the check. https only,
+     * whatever [allowCleartext] says; the other checks on the URL still apply.
+     */
+    suspend fun probeWhoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
+        execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer(), unlisted = true)
             .validate { it.isUsable() }
     }.map { it.toWhoami() }
 
@@ -90,7 +116,7 @@ internal class ProvisioningClient(
      * Starts a login with a flow from [loginFlows]. [existingLoginId] logs in again as an existing login.
      * Stonechat announces no client capabilities yet.
      */
-    suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String? = null): BridgeResult<LoginStep> {
+    override suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String?): BridgeResult<LoginStep> {
         val body = JsonObject(mapOf("client_capabilities" to JsonArray(STONECHAT_CLIENT_CAPABILITIES.map { JsonPrimitive(it) })))
         return versioned(bridgeUrl) { version ->
             execute(
@@ -118,7 +144,7 @@ internal class ProvisioningClient(
      * up to the wait client's read timeout. [BridgeError.TimedOut] means "call again with the same step":
      * the step's `txn_id` makes that safe. Cancel the coroutine to stop waiting.
      */
-    suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
+    override suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
         submitStep(bridgeUrl, step, "display_and_wait", body = null, wait = true)
 
     /** Goes back one step, without cancelling the login. Answers with the step to show now. */
@@ -126,7 +152,7 @@ internal class ProvisioningClient(
         submitStep(bridgeUrl, step, "cancel", body = null)
 
     /** Cancels a whole login process. Only in v3. */
-    suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
+    override suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
         bridgeUrl = bridgeUrl,
         operation = "login/cancel",
         method = "POST",
@@ -136,7 +162,7 @@ internal class ProvisioningClient(
     )
 
     /** Logs out of one login, or of all with `all`. Only in v3. */
-    suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit> = execute(
+    override suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit> = execute(
         bridgeUrl = bridgeUrl,
         operation = "logout",
         method = "POST",
@@ -191,8 +217,10 @@ internal class ProvisioningClient(
         body: String? = null,
         deserializer: DeserializationStrategy<T>?,
         wait: Boolean = false,
+        /** Only for [probeWhoami]: an https bridge the user confirmed but that is not allowed yet. */
+        unlisted: Boolean = false,
     ): BridgeResult<T> {
-        val url = buildUrl(bridgeUrl, segments, query)
+        val url = buildUrl(bridgeUrl, segments, query, unlisted)
         if (url == null) {
             Timber.tag(TAG).w("$operation: refused: unsafe bridge URL or ID, or a bridge the homeserver does not list")
             return BridgeResult.Failure(BridgeError.RefusedRequest)
@@ -264,9 +292,9 @@ internal class ProvisioningClient(
         null
     }
 
-    private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>): HttpUrl? {
-        val sanitized = sanitizeBridgeUrl(bridgeUrl, allowCleartext) ?: return null
-        if (!isDiscovered(sanitized)) return null
+    private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>, unlisted: Boolean): HttpUrl? {
+        val sanitized = sanitizeBridgeUrl(bridgeUrl, allowCleartext = allowCleartext && !unlisted) ?: return null
+        if (!unlisted && !isDiscovered(sanitized)) return null
         if (segments.any { isUnsafePathSegment(it) }) return null
         val base = sanitized.toHttpUrlOrNull() ?: return null
         return base.newBuilder()
