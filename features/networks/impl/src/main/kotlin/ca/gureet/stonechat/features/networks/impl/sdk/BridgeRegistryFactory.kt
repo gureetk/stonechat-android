@@ -7,7 +7,6 @@
 
 package ca.gureet.stonechat.features.networks.impl.sdk
 
-import ca.gureet.stonechat.features.networks.api.BridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.client.AccessTokenProvider
 import ca.gureet.stonechat.features.networks.impl.client.ProvisioningClient
 import ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery
@@ -17,6 +16,7 @@ import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
 import ca.gureet.stonechat.features.networks.impl.registry.BridgeRegistryStore
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.HttpBridgeDirectory
+import ca.gureet.stonechat.features.networks.impl.registry.LeftRoomMemory
 import ca.gureet.stonechat.features.networks.impl.registry.REGISTRY_FILE_NAME
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.meta.BuildMeta
@@ -45,8 +45,8 @@ internal fun createBridgeHttpClient(appOkHttpClient: OkHttpClient): OkHttpClient
     deriveBridgeHttpClient(appOkHttpClient, ::keepForBridgeCalls)
 
 /**
- * Builds the registry for one session. Nothing calls this yet: M4 decides when the registry is created and
- * when [BridgeRegistry.refresh] runs, and binds it from inside this module. [coroutineScope] should be the session's
+ * Builds the registry for one session. [ca.gureet.stonechat.features.networks.impl.di.NetworksSession] calls it once
+ * per session. [coroutineScope] should be the session's
  * scope; the registry's own work runs on [CoroutineDispatchers.io].
  * Cleartext `http://` bridge URLs are accepted only when [BuildMeta.isDebuggable].
  * [discoveredBridges] must be the session's one instance, also given to [createProvisioningClient].
@@ -61,7 +61,9 @@ internal fun createBridgeRegistry(
     dispatchers: CoroutineDispatchers,
     coroutineScope: CoroutineScope,
     discoveredBridges: DiscoveredBridges,
-): BridgeRegistry {
+    leftRooms: LeftRoomMemory? = null,
+    manualBridgeUrls: suspend () -> List<String> = { emptyList() },
+): DefaultBridgeRegistry {
     val bridgeClient = createBridgeHttpClient(appOkHttpClient)
     val allowCleartext = buildMeta.isDebuggable
     return DefaultBridgeRegistry(
@@ -70,11 +72,13 @@ internal fun createBridgeRegistry(
             homeserverUrl = matrixClient.homeserverUrl,
             discovery = BridgeDiscovery(bridgeClient, allowCleartext = allowCleartext, discovered = discoveredBridges),
             client = createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext, discoveredBridges),
+            manualBridges = manualBridgeUrls,
         ),
         gateway = SdkBridgeRoomGateway(matrixClient),
         store = BridgeRegistryStore(File(matrixClient.sessionPaths.cacheDirectory, REGISTRY_FILE_NAME), dispatchers.io, allowCleartext),
         scope = coroutineScope,
         workContext = dispatchers.io,
+        leftRooms = leftRooms,
     )
 }
 

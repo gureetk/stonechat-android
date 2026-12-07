@@ -33,6 +33,21 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "StonechatBridges"
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
+/** The calls the login screens and the Networks screen make. [ProvisioningClient] in the app, a fake in tests. */
+internal interface BridgeLoginApi {
+    /** Starts a login. [existingLoginId] logs in again as an existing login. */
+    suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String? = null): BridgeResult<LoginStep>
+
+    /** Waits for the bridge to move past a display-and-wait step. [BridgeError.TimedOut] means "call again". */
+    suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep>
+
+    /** Ends a login process. */
+    suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit>
+
+    /** Logs out of one login. */
+    suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit>
+}
+
 /** Gives the user's current Matrix access token. Read for every call, because the token can rotate. */
 internal fun interface AccessTokenProvider {
     suspend fun accessToken(): String?
@@ -60,7 +75,7 @@ internal class ProvisioningClient(
     private val waitHttpClient: OkHttpClient,
     private val allowCleartext: Boolean,
     private val isDiscovered: (String) -> Boolean,
-) {
+) : BridgeLoginApi {
     private val versions = ConcurrentHashMap<String, ApiVersion>()
 
     /** The API version this client settled on for a bridge, or null before the first answer. */
@@ -90,7 +105,7 @@ internal class ProvisioningClient(
      * Starts a login with a flow from [loginFlows]. [existingLoginId] logs in again as an existing login.
      * Stonechat announces no client capabilities yet.
      */
-    suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String? = null): BridgeResult<LoginStep> {
+    override suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String?): BridgeResult<LoginStep> {
         val body = JsonObject(mapOf("client_capabilities" to JsonArray(STONECHAT_CLIENT_CAPABILITIES.map { JsonPrimitive(it) })))
         return versioned(bridgeUrl) { version ->
             execute(
@@ -118,7 +133,7 @@ internal class ProvisioningClient(
      * up to the wait client's read timeout. [BridgeError.TimedOut] means "call again with the same step":
      * the step's `txn_id` makes that safe. Cancel the coroutine to stop waiting.
      */
-    suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
+    override suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
         submitStep(bridgeUrl, step, "display_and_wait", body = null, wait = true)
 
     /** Goes back one step, without cancelling the login. Answers with the step to show now. */
@@ -126,7 +141,7 @@ internal class ProvisioningClient(
         submitStep(bridgeUrl, step, "cancel", body = null)
 
     /** Cancels a whole login process. Only in v3. */
-    suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
+    override suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(
         bridgeUrl = bridgeUrl,
         operation = "login/cancel",
         method = "POST",
@@ -136,7 +151,7 @@ internal class ProvisioningClient(
     )
 
     /** Logs out of one login, or of all with `all`. Only in v3. */
-    suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit> = execute(
+    override suspend fun logout(bridgeUrl: String, loginId: String): BridgeResult<Unit> = execute(
         bridgeUrl = bridgeUrl,
         operation = "logout",
         method = "POST",

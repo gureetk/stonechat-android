@@ -43,6 +43,13 @@ interface BridgeRegistry {
      */
     suspend fun refresh(): RefreshResult
 
+    /**
+     * Join the bridges' spaces and accept invites to their chats again, without asking the homeserver and the bridges.
+     * Uses the bridges that answered in the last [refresh] of this run, and runs a full [refresh] when there was none.
+     * Same rules as [refresh]: one at a time, never throws except on cancellation.
+     */
+    suspend fun refreshMemberships(): RefreshResult
+
     /** Stop a running refresh, for example a long backlog of invites. Known data is kept. */
     fun cancelRefresh()
 }

@@ -36,7 +36,16 @@ internal class DiscoveredBridges {
     @Volatile
     private var urls: Set<String> = emptySet()
 
-    fun contains(bridgeUrl: String): Boolean = bridgeUrl in urls
+    /** Bridges the user added by hand and confirmed (owner decision, 2026-12-07). Always https. */
+    @Volatile
+    private var manualUrls: Set<String> = emptySet()
+
+    fun contains(bridgeUrl: String): Boolean = bridgeUrl in urls || bridgeUrl in manualUrls
+
+    /** Replaces the bridges the user added by hand. Only https URLs that pass [sanitizeBridgeUrl] are kept. */
+    fun setManual(bridgeUrls: Collection<String>) {
+        manualUrls = bridgeUrls.mapNotNull { sanitizeBridgeUrl(it, allowCleartext = false) }.toSet()
+    }
 
     fun update(result: DiscoveryResult) {
         when (result) {
