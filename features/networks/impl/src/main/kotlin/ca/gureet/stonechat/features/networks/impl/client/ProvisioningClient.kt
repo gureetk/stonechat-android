@@ -48,8 +48,9 @@ internal enum class ApiVersion(val path: String) { V4("v4"), V3("v3") }
  * the bridge host, the HTTP status and the `errcode`.
  *
  * [bridgeUrl] arguments must come from [ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery].
- * The client checks them again before it attaches the token: an `http://` URL (unless [allowCleartext]), user info,
- * a query or a fragment, and IDs that are empty, `.` or `..`, are refused with [BridgeError.RefusedRequest] and nothing is sent.
+ * The client checks them again before it reads the token: a URL that [isDiscovered] does not accept (in production,
+ * one the homeserver has not listed in this run), an `http://` URL (unless [allowCleartext]), user info, a query or
+ * a fragment, and IDs that are empty, `.` or `..`, are refused with [BridgeError.RefusedRequest] and nothing is sent.
  */
 internal class ProvisioningClient(
     private val userId: UserId,
@@ -57,6 +58,7 @@ internal class ProvisioningClient(
     private val httpClient: OkHttpClient,
     private val waitHttpClient: OkHttpClient,
     private val allowCleartext: Boolean,
+    private val isDiscovered: (String) -> Boolean,
 ) {
     private val versions = ConcurrentHashMap<String, ApiVersion>()
 
@@ -64,8 +66,10 @@ internal class ProvisioningClient(
     fun knownVersion(bridgeUrl: String): ApiVersion? = versions[bridgeUrl]
 
     suspend fun whoami(bridgeUrl: String): BridgeResult<Whoami> = versioned(bridgeUrl) { version ->
+        // Validated inside, so that a malformed answer does not settle the API version.
         execute(bridgeUrl, "whoami", "GET", listOf(version.path, "whoami"), deserializer = WhoamiDto.serializer())
-    }.validate { it.isUsable() }.map { it.toWhoami() }
+            .validate { it.isUsable() }
+    }.map { it.toWhoami() }
 
     suspend fun loginFlows(bridgeUrl: String) = versioned(bridgeUrl) { version ->
         execute(bridgeUrl, "login/flows", "GET", listOf(version.path, "login", "flows"), deserializer = LoginFlowsDto.serializer())
@@ -91,8 +95,8 @@ internal class ProvisioningClient(
                 query = listOfNotNull(existingLoginId?.let { "login_id" to it }),
                 body = body.toString(),
                 deserializer = LoginStepDto.serializer(),
-            )
-        }.validate { it.isUsable() }.map { it.toLoginStep() }
+            ).validate { it.isUsable() }
+        }.map { it.toLoginStep() }
     }
 
     /** Submits a [LoginStep.UserInput] step: a map from field ID to value. */
@@ -151,8 +155,8 @@ internal class ProvisioningClient(
             body = body ?: "",
             deserializer = LoginStepDto.serializer(),
             wait = wait,
-        )
-    }.validate { it.isUsable() }.map { it.toLoginStep() }
+        ).validate { it.isUsable() }
+    }.map { it.toLoginStep() }
 
     private suspend fun <T> versioned(bridgeUrl: String, block: suspend (ApiVersion) -> BridgeResult<T>): BridgeResult<T> {
         versions[bridgeUrl]?.let { return block(it) }
@@ -183,7 +187,7 @@ internal class ProvisioningClient(
     ): BridgeResult<T> {
         val url = buildUrl(bridgeUrl, segments, query)
         if (url == null) {
-            Timber.tag(TAG).w("$operation: refused an unsafe bridge URL or ID")
+            Timber.tag(TAG).w("$operation: refused: unsafe bridge URL or ID, or a bridge the homeserver does not list")
             return BridgeResult.Failure(BridgeError.RefusedRequest)
         }
         var retriedToken = false
@@ -251,9 +255,10 @@ internal class ProvisioningClient(
     }
 
     private fun buildUrl(bridgeUrl: String, segments: List<String>, query: List<Pair<String, String>>): HttpUrl? {
-        if (sanitizeBridgeUrl(bridgeUrl, allowCleartext) == null) return null
+        val sanitized = sanitizeBridgeUrl(bridgeUrl, allowCleartext) ?: return null
+        if (!isDiscovered(sanitized)) return null
         if (segments.any { isUnsafePathSegment(it) }) return null
-        val base = bridgeUrl.toHttpUrlOrNull() ?: return null
+        val base = sanitized.toHttpUrlOrNull() ?: return null
         return base.newBuilder()
             .apply {
                 // Drop the empty last segment of a base URL that ends at the host or with a slash.

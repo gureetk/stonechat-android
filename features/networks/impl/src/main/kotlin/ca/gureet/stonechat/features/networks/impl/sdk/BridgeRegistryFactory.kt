@@ -11,6 +11,7 @@ import ca.gureet.stonechat.features.networks.api.BridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.client.AccessTokenProvider
 import ca.gureet.stonechat.features.networks.impl.client.ProvisioningClient
 import ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
 import ca.gureet.stonechat.features.networks.impl.registry.BridgeRegistryStore
@@ -48,6 +49,7 @@ internal fun createBridgeHttpClient(appOkHttpClient: OkHttpClient): OkHttpClient
  * when [BridgeRegistry.refresh] runs, and binds it from inside this module. [coroutineScope] should be the session's
  * scope; the registry's own work runs on [CoroutineDispatchers.io].
  * Cleartext `http://` bridge URLs are accepted only when [BuildMeta.isDebuggable].
+ * [discoveredBridges] must be the session's one instance, also given to [createProvisioningClient].
  */
 internal fun createBridgeRegistry(
     matrixClient: MatrixClient,
@@ -56,6 +58,7 @@ internal fun createBridgeRegistry(
     buildMeta: BuildMeta,
     dispatchers: CoroutineDispatchers,
     coroutineScope: CoroutineScope,
+    discoveredBridges: DiscoveredBridges,
 ): BridgeRegistry {
     val bridgeClient = createBridgeHttpClient(appOkHttpClient)
     val allowCleartext = buildMeta.isDebuggable
@@ -63,8 +66,8 @@ internal fun createBridgeRegistry(
         directory = HttpBridgeDirectory(
             serverName = matrixClient.userIdServerName(),
             homeserverUrl = matrixClient.homeserverUrl,
-            discovery = BridgeDiscovery(bridgeClient, allowCleartext = allowCleartext),
-            client = createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext),
+            discovery = BridgeDiscovery(bridgeClient, allowCleartext = allowCleartext, discovered = discoveredBridges),
+            client = createProvisioningClient(matrixClient, sessionStore, bridgeClient, allowCleartext, discoveredBridges),
         ),
         gateway = SdkBridgeRoomGateway(matrixClient),
         store = BridgeRegistryStore(File(matrixClient.sessionPaths.cacheDirectory, REGISTRY_FILE_NAME), dispatchers.io, allowCleartext),
@@ -73,16 +76,21 @@ internal fun createBridgeRegistry(
     )
 }
 
-/** The bridge client for one session. M4's login screens use this. [bridgeHttpClient] comes from [createBridgeHttpClient]. */
+/**
+ * The bridge client for one session. M4's login screens use this. [bridgeHttpClient] comes from [createBridgeHttpClient].
+ * It only calls bridges that the session's discovery has listed in this run (see [DiscoveredBridges]).
+ */
 internal fun createProvisioningClient(
     matrixClient: MatrixClient,
     sessionStore: SessionStore,
     bridgeHttpClient: OkHttpClient,
     allowCleartext: Boolean,
+    discoveredBridges: DiscoveredBridges,
 ) = ProvisioningClient(
     userId = matrixClient.sessionId,
     tokens = SessionStoreAccessTokenProvider(sessionStore, matrixClient.sessionId),
     httpClient = bridgeHttpClient,
     waitHttpClient = deriveWaitHttpClient(bridgeHttpClient),
     allowCleartext = allowCleartext,
+    isDiscovered = discoveredBridges::contains,
 )

@@ -27,6 +27,27 @@ private const val BRIDGES_KEY = "fi.mau.bridges"
 internal const val MAX_BRIDGES = 20
 private const val MAX_WELL_KNOWN_BYTES = 64L * 1024L
 
+/**
+ * The bridge URLs the homeserver listed in this run of the app, as discovery keeps them. Only these may receive
+ * the token: a URL from the saved file, or one a caller made up, is refused until discovery lists it again.
+ * One per session, shared by [BridgeDiscovery] and the provisioning client.
+ */
+internal class DiscoveredBridges {
+    @Volatile
+    private var urls: Set<String> = emptySet()
+
+    fun contains(bridgeUrl: String): Boolean = bridgeUrl in urls
+
+    fun update(result: DiscoveryResult) {
+        when (result) {
+            is DiscoveryResult.Found -> urls = result.bridgeUrls.toSet()
+            DiscoveryResult.NonePublished -> urls = emptySet()
+            // Keep what this run already learnt.
+            DiscoveryResult.CouldNotAsk -> Unit
+        }
+    }
+}
+
 /** What the homeserver publishes about its bridges. */
 internal sealed interface DiscoveryResult {
     /** At least one usable bridge URL. */
@@ -53,6 +74,7 @@ internal class BridgeDiscovery(
     httpClient: OkHttpClient,
     private val allowCleartext: Boolean,
     timeoutSeconds: Long = 10,
+    private val discovered: DiscoveredBridges? = null,
 ) {
     // No auth header is ever sent here. The call timeout bounds connect, TLS and read together.
     // A redirect is not followed: it counts as "could not ask".
@@ -66,7 +88,10 @@ internal class BridgeDiscovery(
         discoverAt(wellKnownLocations(serverName, homeserverUrl, allowCleartext))
 
     /** Asks each well-known URL in order. The first one with a usable list wins. */
-    suspend fun discoverAt(locations: List<HttpUrl>): DiscoveryResult {
+    suspend fun discoverAt(locations: List<HttpUrl>): DiscoveryResult =
+        findAt(locations).also { discovered?.update(it) }
+
+    private suspend fun findAt(locations: List<HttpUrl>): DiscoveryResult {
         var anyFailure = locations.isEmpty()
         for (location in locations) {
             when (val answer = fetch(location)) {
@@ -98,9 +123,9 @@ internal class BridgeDiscovery(
                     WellKnown.NoList -> FetchAnswer.Answered
                     is WellKnown.Entries -> FetchAnswer.List(parsed.urls)
                 }
-                // Transient, or not an answer from this place: try again later, forget nothing.
-                in 300..399, 408, 429 -> FetchAnswer.Failed
-                in 400..499 -> FetchAnswer.Answered
+                // Only "there is no such file" is an answer. Anything else (a redirect, 401, 403, 407 from a proxy
+                // or a firewall, 408, 429, 5xx) may be transient: try again later, forget nothing.
+                404, 410 -> FetchAnswer.Answered
                 else -> FetchAnswer.Failed
             }
         } catch (e: CancellationException) {

@@ -1,6 +1,6 @@
 # M03 Networks core
 
-Status: done
+Status: in progress (second audit round, not pushed yet)
 Date: 2026-12-07
 Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6). Not merged by the builder: the owner merges after the audit fixes below are green.
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
@@ -53,6 +53,19 @@ The owner had PR 6 audited by another model before merging. Each finding was che
 
 The auditor's local run hit a Maven Central 429 on Robolectric's native runtime. CI did not hit it.
 
+### Second audit round (re-audit of `21ddaa37`)
+The re-audit found the three blockers fixed and listed the following. Each was checked against the code; all held up.
+
+| Finding | What changed |
+|---|---|
+| a1, remaining (should-fix) | Bridge provenance: the client now calls only bridges that discovery has listed in this run. `DiscoveredBridges` (one per session) is updated by discovery (found: replaced; none published: cleared; could not ask: kept) and checked by the client before it reads the token. A URL from the saved file is refused until discovery lists it again |
+| New 1 (should-fix) | A malformed `whoami` or step answer no longer settles the API version: the check runs inside the v4/v3 fallback |
+| New 2 | Invite candidates come from one map of the rooms the SDK listed in this run, so a reader never pairs new spaces with old rooms. A joined bridge space the SDK has not listed yet is reported in `RefreshResult.spacesWaitingForRooms` and counts in `needsAnotherRefresh` |
+| New 3 | Discovery: only 404 and 410 count as "no file". 400, 401, 403 and 407 (proxies, firewalls) now mean "could not ask" |
+| New 4 | The client builds the URL from the cleaned-up bridge URL, so surrounding spaces or a trailing slash no longer cause a refusal |
+| New 5 | Stronger tests: the log test asserts it saw lines, captures throwables, uses a phone number as the login ID, and logs `NetworkLogin`, `RemoteProfile` and a QR step through their redacting `toString`; the derived-client test checks every explicit setting |
+| f1, remaining | This log's interface, error list, test table and rig table brought up to date |
+
 ## Changes
 New modules (no Element file edited):
 
@@ -97,20 +110,21 @@ LoginState = Connecting | Connected | TransientDisconnect | BadCredentials | Unk
 BridgeReachability = REACHABLE | NOT_CHECKED | UNREACHABLE | UNAUTHORISED | NOT_ALLOWED | ERROR
 NetworkBadge(networkId, name, iconMxcUrl)
 RefreshResult(discovery: FOUND | NONE_PUBLISHED | COULD_NOT_ASK, bridgeCount, reachableBridgeCount,
-              spacesJoined, spacesPending, invitesAccepted, invitesRemaining, cancelled) + needsAnotherRefresh
+              spacesJoined, spacesPending, invitesAccepted, invitesRemaining, cancelled,
+              joinedRoomsUnavailable, spacesWaitingForRooms) + needsAnotherRefresh
 ```
 
-The bridge client (internal to `impl`): `ProvisioningClient.whoami`, `loginFlows`, `logins`, `startLogin(flowId, existingLoginId?)`, `submitUserInput`, `submitCookies`, `waitForStep` (display_and_wait), `cancelStep`, `cancelLogin`, `logout`, `knownVersion`. Results are `BridgeResult.Success | Failure(BridgeError)` with `BridgeError` = `Unreachable`, `TimedOut`, `Unauthorised`, `NotAllowed`, `NotFound`, `BadStep`, `MissingCapability`, `NotSupported`, `ServerError`, `MalformedAnswer`. Steps: `LoginStep.DisplayAndWait | UserInput | Cookies | Complete | Unsupported(type)`.
+The bridge client (internal to `impl`): `ProvisioningClient.whoami`, `loginFlows`, `logins`, `startLogin(flowId, existingLoginId?)`, `submitUserInput`, `submitCookies`, `waitForStep` (display_and_wait), `cancelStep`, `cancelLogin`, `logout`, `knownVersion`. Results are `BridgeResult.Success | Failure(BridgeError)` with `BridgeError` = `Unreachable`, `TimedOut`, `Unauthorised`, `NotAllowed`, `NotFound`, `BadStep`, `MissingCapability`, `NotSupported`, `ServerError`, `MalformedAnswer`, `RefusedRequest` (not sent: an unsafe URL or ID, or a bridge that discovery has not listed in this run). The client is given `isDiscovered`, which production wires to the session's `DiscoveredBridges`. Steps: `LoginStep.DisplayAndWait | UserInput | Cookies | Complete | Unsupported(type)`.
 
 ### Which tests cover what
 
 | Area | Tests |
 |---|---|
-| Discovery | `BridgeDiscoveryTest` (19): valid list, empty list, missing file, bad JSON, wrong types, cleartext, user info, fragment and query dropped, trailing slashes and duplicates, at most 20, both places in order, offline vs none published, 5xx, timeout, no auth header |
-| Client | `ProvisioningClientTest` (26): exact path, bearer, `user_id`, `txn_id`, `login_id` and body of each call; v4 and v3 whoami, flows and steps; every step type, unknown step, field and display types; M_UNRECOGNIZED and a plain 404 falling back to v3 and being remembered; M_NOT_FOUND not falling back; every error kind; token read again after M_UNKNOWN_TOKEN; no token; unreachable; timeouts; cancelling a wait; ID escaping; the derived client's interceptors |
-| Registry and membership | `DefaultBridgeRegistryTest` (20): invited space joined, joined space untouched, left and banned spaces untouched, missing room info then present, `space_room` absent then present, invites accepted only inside the user's bridge space (outsider and another space left alone), joined rooms unreadable, rate limiting with the given wait, giving up after repeated rate limits, a 250-invite backlog in batches over three refreshes, cancelling, one refresh at a time, an unreachable bridge keeping its data without hiding others, unauthorised vs not allowed, whoami timeout, none published vs could not ask, empty and partial filter emissions, one space at two levels, cold start from the saved file with an empty first emission, burst saving |
-| Persistence | `BridgeRegistryStoreTest` (5): round trip, no file, corrupted file, unknown version, bad IDs dropped |
-| SDK adapters (CI only) | `SdkBridgeRoomGatewayTest` (4) with `FakeMatrixClient` and `FakeSpaceService`; `BridgeRegistryFactoryTest` (2): the bridge client built from Element's real `NetworkBindingContainer` client has no `DynamicHttpLoggingInterceptor`, and the token is read from `SessionStore` each call |
+| Discovery | `BridgeDiscoveryTest` (27): valid list, empty list, missing file (404, 410), wrong types, cleartext, user info, fragment, query and dot segments dropped, trailing slashes and duplicates, at most 20, both places in order; could not ask for offline (one place or all), non-JSON 200, 5xx, 3xx (not followed), 400, 401, 403, 407, 408, 429, over 64 KiB, timeout, no places; `external_bridge_servers` ignored; an `http` homeserver not asked without cleartext; user info stripped; `DiscoveredBridges` updated; no auth header |
+| Client | `ProvisioningClientTest` (37): exact path, bearer, `user_id`, `txn_id`, `login_id` and body of each call, and `user_id` and the token on all 10 endpoints; v4 and v3 whoami, flows and steps; every step type, unknown step, field and display types; M_UNRECOGNIZED and a plain 404 falling back to v3 and being remembered; M_NOT_FOUND not falling back; malformed and incomplete answers (not settling the version); every error kind; token read again after M_UNKNOWN_TOKEN; no, blank, invalid or unreadable token; unsafe URLs and IDs, cleartext, and undiscovered bridges refused with nothing sent; a redirect not followed; logs free of the token, user ID, phone numbers, login names and QR data; the capability allow-list; unreachable; timeouts; cancelling a wait; ID escaping; the derived client's interceptors and settings |
+| Registry and membership | `DefaultBridgeRegistryTest` (24): (new in the audit rounds: invites only from spaces the SDK listed in this run, with `spacesWaitingForRooms` until then; no auto-accept for unreachable, unauthorised, not-allowed or malformed bridges; a malformed `whoami` keeping the saved network; the work context; no wait after the last join attempt) invited space joined, joined space untouched, left and banned spaces untouched, missing room info then present, `space_room` absent then present, invites accepted only inside the user's bridge space (outsider and another space left alone), joined rooms unreadable, rate limiting with the given wait, giving up after repeated rate limits, a 250-invite backlog in batches over three refreshes, cancelling, one refresh at a time, an unreachable bridge keeping its data without hiding others, unauthorised vs not allowed, whoami timeout, none published vs could not ask, empty and partial filter emissions, one space at two levels, cold start from the saved file with an empty first emission, burst saving |
+| Persistence | `BridgeRegistryStoreTest` (8): round trip, no file, corrupted file, unknown version, bad IDs dropped, unsafe saved bridge URLs dropped, concurrent saves, a failed save keeping the old file |
+| SDK adapters (CI only) | `MatrixIdReleaseTest` (2): bad IDs dropped with Element's real `RoomId` and `UserId` in release behaviour; `SdkBridgeRoomGatewayTest` (4) with `FakeMatrixClient` and `FakeSpaceService`; `BridgeRegistryFactoryTest` (2): the bridge client built from Element's real `NetworkBindingContainer` client has no `DynamicHttpLoggingInterceptor`, and the token is read from `SessionStore` each call |
 | API | `BridgeRegistryApiTest` (4): bot-room function, login states, `needsAnotherRefresh` |
 | Rig | `BridgeRigTest` (4), see below |
 
@@ -119,7 +133,7 @@ From `BridgeRigTest` in run 47749251682 (Tuwunel, dummybridge built from source,
 
 | Call | Version | Result |
 |---|---|---|
-| well-known discovery (`http://localhost:8008`, cleartext allowed in tests) | | `http://localhost:29320`; with cleartext off, "none published" |
+| well-known discovery (`http://localhost:8008`, cleartext allowed in tests) | | `http://localhost:29320`; with cleartext off the `http` homeserver is not asked: `CouldNotAsk` (since the audit fixes; "none published" in the first run) |
 | `v3/logins` without `user_id` (a raw call) | v3 | refused, HTTP 401 |
 | `whoami` before login | v4 | network, bot, flows `password, cookies, localstorage, displayandwait, webauthn`, no logins |
 | `login/flows` | v4 | lists `password` |
@@ -139,7 +153,7 @@ Answers:
 - **No dependency injection yet.** The brief allows contributing the registry to the session graph. It is not contributed: `createBridgeRegistry(...)` in `impl/.../sdk/BridgeRegistryFactory.kt` builds it from `MatrixClient`, `SessionStore`, the app's `OkHttpClient`, `BuildMeta`, `CoroutineDispatchers` and the session scope. Reason: Metro was not applied to the new modules, so a binding mistake could not break the app's graph in a milestone where nothing asks for the registry. M4 adds the `@ContributesBinding(SessionScope::class)` wrapper when it first needs it.
 - **Plain OkHttp, not Retrofit, for the provisioning client.** The v4/v3 fallback, Matrix error bodies, per-call timeouts and the "log only host, call name, status, errcode" rule are simpler to control directly. kotlinx-serialization does the JSON with its own `Json` (ignore unknown keys), not Element's `JsonProvider`.
 - **The bridge client keeps only the user-agent interceptor** (an allow-list), rather than removing the logging interceptor by name. Any interceptor Element adds later is dropped too. Redirects are off so the token cannot follow a redirect to another host.
-- **Discovery: only a clean answer can make the registry forget bridges.** A 2xx with a JSON object, or a 4xx other than 408 and 429, counts as "answered". A 5xx, 408, 429, a redirect (not followed), a 200 that is not JSON (a captive portal), an answer over 64 KiB, or a network error counts as "could not ask", and if any place could not be asked the result is `CouldNotAsk`, which keeps known data (audit c2). A well-known list with only unusable URLs falls through to the next place. Cleartext is allowed by `BuildMeta.isDebuggable` (`libraries/core/.../meta/BuildMeta.kt`).
+- **Discovery: only a clean answer can make the registry forget bridges.** A 2xx with a JSON object, or a 404 or 410, counts as "answered". A 5xx, 408, 429, a redirect (not followed), a 200 that is not JSON (a captive portal), an answer over 64 KiB, or a network error counts as "could not ask", and if any place could not be asked the result is `CouldNotAsk`, which keeps known data (audit c2). A well-known list with only unusable URLs falls through to the next place. Cleartext is allowed by `BuildMeta.isDebuggable` (`libraries/core/.../meta/BuildMeta.kt`).
 - **v3 fallback only on `M_UNRECOGNIZED`, or a 404/405 without a Matrix error.** `M_NOT_FOUND` (unknown login) must not fall back. A version is remembered only after a successful answer, because the bridge checks auth before routing.
 - **Token retry only on `M_UNKNOWN_TOKEN`**, as the brief says; `M_MISSING_TOKEN` maps straight to `Unauthorised`.
 - **Logs name the call, not the path.** Paths can hold login IDs, and a WhatsApp login ID is a phone number. Timber logs e.g. `whoami localhost: HTTP 200`, never the path, token, body or `user_id`.
@@ -165,10 +179,10 @@ Answers:
 Nothing to try: nothing in this milestone is visible or called by the app.
 
 ## Handoff
-1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. The function is `internal`, so the Metro `@ContributesBinding(SessionScope::class)` binding goes in the `impl` module. The registry runs its own work on `dispatchers.io`, because the session scope is on the main thread.
-2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
+1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. The function is `internal`, so the Metro `@ContributesBinding(SessionScope::class)` binding goes in the `impl` module. Create one `DiscoveredBridges` per session and pass the same instance to `createBridgeRegistry` and `createProvisioningClient`: the client only calls bridges that discovery has listed in this run, so run a `refresh()` before a login screen calls the client. The registry runs its own work on `dispatchers.io`, because the session scope is on the main thread.
+2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true, with a cap on the number of tries (some causes, such as a space the SDK never lists, do not clear on their own) (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
 3. Timeouts: discovery 10 s per place; `whoami` 20 s per bridge in the registry; ordinary client calls 15 s per read, 30 s per call. `waitForStep` (display_and_wait) waits up to 180 s; `BridgeError.TimedOut` from it means "call again with the same step", which the step's `txn_id` makes safe. Cancel the coroutine to stop.
-4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient), allowCleartext = buildMeta.isDebuggable)` and the internal `LoginStep` types. `cancelStep` goes back one step and returns the step to show; `cancelLogin` ends the login. The client refuses unsafe URLs and IDs with `BridgeError.RefusedRequest` before it reads the token. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
+4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient), allowCleartext = buildMeta.isDebuggable, discoveredBridges)` and the internal `LoginStep` types. `cancelStep` goes back one step and returns the step to show; `cancelLogin` ends the login. The client refuses unsafe URLs and IDs with `BridgeError.RefusedRequest` before it reads the token. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
 5. Treat rooms with no badge as normal rooms (the Tuwunel admin room is one). Hide `hiddenRoomIds`, and rooms for which `isBridgeBotRoom(...)` is true (M7 wires that).
 6. `BridgeReachability.NOT_CHECKED` means "from the saved file, not asked since start". `UNAUTHORISED` is a token problem, not a network one.
 7. The SDK has not run this code. Item 3 under open questions lists what the emulator run must check.

@@ -14,6 +14,7 @@ import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
 import ca.gureet.stonechat.features.networks.impl.client.ProvisioningClient
 import ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
@@ -60,18 +61,22 @@ class BridgeRigTest {
         assumeTrue("rig environment not set", names.all { !env[it].isNullOrBlank() })
     }
 
+    // Shared like in production: the client only calls bridges this test's discovery has listed.
+    private val discovered = DiscoveredBridges()
+
     private fun client(user: UserId, token: String) = ProvisioningClient(
         userId = user,
         tokens = { token },
         httpClient = httpClient,
         waitHttpClient = deriveWaitHttpClient(httpClient, waitSeconds = 60),
         allowCleartext = true,
+        isDiscovered = discovered::contains,
     )
 
     private fun io(block: suspend () -> Unit) = runBlocking { withContext(Dispatchers.IO) { block() } }
 
     private suspend fun bridgeUrl(): String {
-        val found = BridgeDiscovery(httpClient, allowCleartext = true).discover(serverName = null, homeserverUrl = homeserver)
+        val found = BridgeDiscovery(httpClient, allowCleartext = true, discovered = discovered).discover(serverName = null, homeserverUrl = homeserver)
         assertThat(found).isInstanceOf(DiscoveryResult.Found::class.java)
         return (found as DiscoveryResult.Found).bridgeUrls.single()
     }
@@ -155,7 +160,7 @@ class BridgeRigTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val registry = DefaultBridgeRegistry(
-                directory = HttpBridgeDirectory(null, homeserver, BridgeDiscovery(httpClient, allowCleartext = true), client),
+                directory = HttpBridgeDirectory(null, homeserver, BridgeDiscovery(httpClient, allowCleartext = true, discovered = discovered), client),
                 gateway = gateway,
                 store = null,
                 scope = scope,

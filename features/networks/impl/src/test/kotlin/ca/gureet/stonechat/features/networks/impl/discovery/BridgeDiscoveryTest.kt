@@ -108,6 +108,31 @@ class BridgeDiscoveryTest {
     }
 
     @Test
+    fun `401, 403 and 407 from a proxy or firewall mean could not ask, 410 means none published`() = runTest {
+        for (code in listOf(401, 403, 407, 400)) {
+            first.answer(code)
+            assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.CouldNotAsk)
+        }
+        first.answer(410)
+        assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.NonePublished)
+    }
+
+    @Test
+    fun `discovery records the bridges it found for the client`() = runTest {
+        val discovered = DiscoveredBridges()
+        val recording = BridgeDiscovery(OkHttpClient(), allowCleartext = false, timeoutSeconds = 2, discovered = discovered)
+        first.answer(200, """{"fi.mau.bridges": ["https://bridges.example.org/a/"]}""")
+        recording.discoverAt(listOf(first.wellKnown()))
+        assertThat(discovered.contains("https://bridges.example.org/a")).isTrue()
+        first.answer(503)
+        recording.discoverAt(listOf(first.wellKnown()))
+        assertThat(discovered.contains("https://bridges.example.org/a")).isTrue()
+        first.answer(404)
+        recording.discoverAt(listOf(first.wellKnown()))
+        assertThat(discovered.contains("https://bridges.example.org/a")).isFalse()
+    }
+
+    @Test
     fun `external bridge servers are ignored`() = runTest {
         first.answer(200, """{"fi.mau.external_bridge_servers": ["https://elsewhere.example.org"]}""")
         assertThat(discovery.discoverAt(listOf(first.wellKnown()))).isEqualTo(DiscoveryResult.NonePublished)

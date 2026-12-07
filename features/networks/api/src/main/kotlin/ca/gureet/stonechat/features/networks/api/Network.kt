@@ -144,10 +144,15 @@ data class RefreshResult(
     val cancelled: Boolean = false,
     /** True when the user's joined rooms could not be read, so invites in joined bridge spaces were not checked. */
     val joinedRoomsUnavailable: Boolean = false,
+    /** Joined bridge spaces whose rooms the SDK has not listed yet since the app started, so their invites were not checked. */
+    val spacesWaitingForRooms: Int = 0,
 ) {
-    /** True when calling [BridgeRegistry.refresh] again soon would make progress. */
+    /**
+     * True when calling [BridgeRegistry.refresh] again soon may make progress. Some causes (a space sync never
+     * delivers) may not clear on their own, so callers must limit how often and how many times they retry.
+     */
     val needsAnotherRefresh: Boolean
-        get() = spacesJoined > 0 || spacesPending > 0 || invitesRemaining > 0 || joinedRoomsUnavailable
+        get() = spacesJoined > 0 || spacesPending > 0 || invitesRemaining > 0 || joinedRoomsUnavailable || spacesWaitingForRooms > 0
 }
 
 enum class DiscoveryOutcome {

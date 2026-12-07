@@ -78,7 +78,10 @@ class DefaultBridgeRegistryTest {
     fun `an already joined space is not joined again`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
-        val result = createRegistry().refresh()
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, emptyList())))
+        runCurrent()
+        val result = registry.refresh()
         assertThat(gateway.joinCalls).isEmpty()
         assertThat(result.spacesJoined).isEqualTo(0)
         assertThat(result.needsAnotherRefresh).isFalse()
@@ -421,14 +424,18 @@ class DefaultBridgeRegistryTest {
         val cold = DefaultBridgeRegistry(directory, coldGateway, store, backgroundScope, RegistryConfig(saveDelayMs = 100))
         settle()
         assertThat(cold.networkFor(room(1))).isEqualTo(badge)
-        cold.refresh()
+        val waiting = cold.refresh()
         assertThat(coldGateway.joinCalls).isEmpty()
+        // The caller is told to come back once the SDK has listed the space.
+        assertThat(waiting.spacesWaitingForRooms).isEqualTo(1)
+        assertThat(waiting.needsAnotherRefresh).isTrue()
 
         // Once the SDK lists the space with the room in it, the invite is accepted.
         coldGateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
         settle()
-        cold.refresh()
+        val done = cold.refresh()
         assertThat(coldGateway.joinCalls).containsExactly(room(1))
+        assertThat(done.spacesWaitingForRooms).isEqualTo(0)
     }
 
     @Test

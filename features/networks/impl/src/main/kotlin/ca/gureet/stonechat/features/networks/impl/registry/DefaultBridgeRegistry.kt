@@ -92,11 +92,12 @@ internal class DefaultBridgeRegistry(
     private var spaceRooms: Map<RoomId, List<RoomId>> = emptyMap()
 
     /**
-     * Spaces whose rooms came from the SDK in this run, not only from the saved file. Invites are accepted only
-     * in these, so that a room that has since left a bridge space is never joined from stale data.
+     * The rooms of each space as the SDK listed them in this run, without anything from the saved file. Invites are
+     * accepted only from this map, so that a room that has since left a bridge space is never joined from stale data.
+     * One map, so that a reader never pairs new spaces with old rooms.
      */
     @Volatile
-    private var liveSpaces: Set<RoomId> = emptySet()
+    private var liveSpaceRooms: Map<RoomId, List<RoomId>> = emptyMap()
 
     private val stateMutex = Mutex()
     private val refreshLock = Any()
@@ -218,6 +219,7 @@ internal class DefaultBridgeRegistry(
             invitesAccepted = membership.invitesAccepted,
             invitesRemaining = membership.invitesRemaining,
             joinedRoomsUnavailable = membership.joinedRoomsUnavailable,
+            spacesWaitingForRooms = membership.spacesWaitingForRooms,
         )
     }
 
@@ -227,6 +229,7 @@ internal class DefaultBridgeRegistry(
         val invitesAccepted: Int = 0,
         val invitesRemaining: Int = 0,
         val joinedRoomsUnavailable: Boolean = false,
+        val spacesWaitingForRooms: Int = 0,
     )
 
     /**
@@ -253,9 +256,10 @@ internal class DefaultBridgeRegistry(
         if (joinedSpaces.isEmpty()) return MembershipCounts(spacesJoined, spacesPending)
         val joinedRooms = gateway.joinedRoomIds()
             ?: return MembershipCounts(spacesJoined, spacesPending, joinedRoomsUnavailable = true)
-        val knownRooms = spaceRooms
-        val live = liveSpaces
-        val candidates = joinedSpaces.filter { it in live }.flatMap { knownRooms[it].orEmpty() }
+        val live = liveSpaceRooms
+        // A joined space the SDK has not listed yet in this run (just after a cold start): its invites wait.
+        val spacesWaitingForRooms = joinedSpaces.count { it !in live }
+        val candidates = joinedSpaces.flatMap { live[it].orEmpty() }
             .distinct()
             .filter { it !in joinedRooms && it !in spaces }
         val invited = candidates.filter { gateway.membership(it) == RoomMembership.INVITED }
@@ -265,7 +269,13 @@ internal class DefaultBridgeRegistry(
             accepted += coroutineScope { batch.map { async { joinWithRetry(it) } }.awaitAll() }.count { it }
         }
         if (invited.isNotEmpty()) Timber.tag(TAG).d("accepted $accepted of ${invited.size} bridge invites")
-        return MembershipCounts(spacesJoined, spacesPending, accepted, invited.size - accepted)
+        return MembershipCounts(
+            spacesJoined = spacesJoined,
+            spacesPending = spacesPending,
+            invitesAccepted = accepted,
+            invitesRemaining = invited.size - accepted,
+            spacesWaitingForRooms = spacesWaitingForRooms,
+        )
     }
 
     private suspend fun joinWithRetry(roomId: RoomId): Boolean {
@@ -289,7 +299,7 @@ internal class DefaultBridgeRegistry(
         val merged = filters.groupBy { it.spaceId }.mapValues { (_, entries) -> entries.flatMap { it.descendants }.distinct() }
         stateMutex.withLock {
             spaceRooms = spaceRooms + merged
-            liveSpaces = liveSpaces + merged.keys
+            liveSpaceRooms = liveSpaceRooms + merged
             rebuildIndex()
         }
         scheduleSave()

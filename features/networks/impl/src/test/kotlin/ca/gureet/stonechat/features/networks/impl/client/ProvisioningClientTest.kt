@@ -20,8 +20,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
+import okhttp3.Authenticator
+import okhttp3.CookieJar
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -57,6 +63,8 @@ class ProvisioningClientTest {
             waitHttpClient = deriveWaitHttpClient(http, waitSeconds = 1),
             // MockWebServer speaks http. The refusal of http in release builds is tested below.
             allowCleartext = true,
+            // Discovery provenance is tested below.
+            isDiscovered = { true },
         )
     }
 
@@ -368,6 +376,8 @@ class ProvisioningClientTest {
         for (body in bad) {
             answer(200, body)
             assertThat(client.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+            // A malformed answer must not settle the API version.
+            assertThat(client.knownVersion(bridgeUrl)).isNull()
         }
     }
 
@@ -382,7 +392,42 @@ class ProvisioningClientTest {
         for (body in bad) {
             answer(200, body)
             assertThat(client.startLogin(bridgeUrl, "x")).isEqualTo(BridgeResult.Failure(BridgeError.MalformedAnswer))
+            assertThat(client.knownVersion(bridgeUrl)).isNull()
         }
+    }
+
+    @Test
+    fun `only bridges that discovery listed in this run get the token`() = io {
+        val discovered = DiscoveredBridges()
+        val guarded = ProvisioningClient(
+            userId = userId,
+            tokens = { "token-1" },
+            httpClient = OkHttpClient(),
+            waitHttpClient = OkHttpClient(),
+            allowCleartext = true,
+            isDiscovered = discovered::contains,
+        )
+        // Nothing discovered yet, for example a bridge URL from the saved file on a cold start.
+        assertThat(guarded.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        discovered.update(DiscoveryResult.Found(listOf(bridgeUrl)))
+        answer(200)
+        assertThat(guarded.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Success(Unit))
+        // Another URL, even an https one, is refused.
+        assertThat(guarded.logout("https://elsewhere.example.org", "all")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        // A failed discovery keeps what this run learnt; a clean "none published" removes it.
+        discovered.update(DiscoveryResult.CouldNotAsk)
+        answer(200)
+        assertThat(guarded.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Success(Unit))
+        discovered.update(DiscoveryResult.NonePublished)
+        assertThat(guarded.logout(bridgeUrl, "all")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a bridge URL with spaces around it is used as discovery keeps it`() = io {
+        answer(200)
+        assertThat(client.logout(" $bridgeUrl/ ", "all")).isEqualTo(BridgeResult.Success(Unit))
+        assertThat(server.takeRequest().pathOnly()).isEqualTo("/bridge/_matrix/provision/v3/logout/all")
     }
 
     @Test
@@ -446,6 +491,7 @@ class ProvisioningClientTest {
             httpClient = OkHttpClient(),
             waitHttpClient = OkHttpClient(),
             allowCleartext = false,
+            isDiscovered = { true },
         )
         assertThat(strict.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
         assertThat(server.requestCount).isEqualTo(0)
@@ -478,6 +524,7 @@ class ProvisioningClientTest {
             httpClient = OkHttpClient(),
             waitHttpClient = OkHttpClient(),
             allowCleartext = true,
+            isDiscovered = { true },
         )
         assertThat(throwing.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.Unauthorised))
         assertThat(server.requestCount).isEqualTo(0)
@@ -489,6 +536,7 @@ class ProvisioningClientTest {
         val tree = object : Timber.Tree() {
             override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
                 lines += message
+                t?.let { lines += it.toString() }
             }
         }
         Timber.plant(tree)
@@ -497,18 +545,25 @@ class ProvisioningClientTest {
             tokens.addAll(listOf("secret-token-1", "secret-token-2"))
             answer(401, BridgeFixtures.error("M_UNKNOWN_TOKEN", "secret-token-1 is unknown"))
             answer(200, BridgeFixtures.WHOAMI_V4)
-            client.whoami(bridgeUrl)
+            val whoami = (client.whoami(bridgeUrl) as BridgeResult.Success).value
+            // The redacting toString of the models, as a log line would use it.
+            whoami.logins.forEach { Timber.tag("test").d("login $it, profile ${it.profile}") }
             answer(500, BridgeFixtures.error("M_UNKNOWN", "+10000000000"))
-            client.logout(bridgeUrl, "login-1")
-            answer(200, BridgeFixtures.STEP_DISPLAY_QR)
-            val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value
-            assertThat(step.toString()).doesNotContain("qr-data")
+            // A WhatsApp login ID is a phone number, and it is in the path.
+            client.logout(bridgeUrl, "+10000000000")
             answer(200, "not json +10000000000")
             client.whoami(bridgeUrl)
+            answer(200, BridgeFixtures.STEP_DISPLAY_QR)
+            val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value
+            Timber.tag("test").d("step $step")
             client.whoami("http://user:secret@example.org/bridge")
+            server.shutdown()
+            client.logout(bridgeUrl, "+10000000000")
         } finally {
             Timber.uprootAll()
         }
+        // The test must have seen something, or it proves nothing.
+        assertThat(lines).isNotEmpty()
         val forbidden = listOf("secret", "token-", "@user:example.org", "+10000000000", "qr-data", "Test Login", "Test User")
         for (line in lines) {
             for (word in forbidden) assertThat(line).doesNotContain(word)
@@ -599,6 +654,12 @@ class ProvisioningClientTest {
         assertThat(derived.interceptors).containsExactly(userAgent)
         assertThat(derived.networkInterceptors).isEmpty()
         assertThat(derived.followRedirects).isFalse()
+        assertThat(derived.followSslRedirects).isFalse()
+        assertThat(derived.cache).isNull()
+        assertThat(derived.cookieJar).isSameInstanceAs(CookieJar.NO_COOKIES)
+        assertThat(derived.authenticator).isSameInstanceAs(Authenticator.NONE)
+        val call = derived.newCall(Request.Builder().url("https://example.org").build())
+        assertThat(derived.eventListenerFactory.create(call)).isSameInstanceAs(EventListener.NONE)
         // The app's client is not changed.
         assertThat(app.interceptors).containsExactly(userAgent, logging).inOrder()
     }
