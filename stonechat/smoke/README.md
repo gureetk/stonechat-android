@@ -1,0 +1,39 @@
+# Emulator smoke test
+
+Built in T1 (`stonechat/build-log/T01-emulator-smoke-test.md`). CI boots an Android emulator, installs the debug APK, signs in to the test rig through the app's own screens and checks the home screen and the space filters. It is the stand-in for a phone until hand test H1.
+
+## What runs
+
+Job `smoke` in `.github/workflows/stonechat-build.yml`, after the `build` job:
+
+1. Downloads the universal APK that `build` uploaded (no second Gradle build).
+2. `rig.sh prepare` and `rig.sh up` (Tuwunel, nginx, the test bridge).
+3. `setup_smoke.py --with-invitee` registers two users and logs both in to the test bridge. `smoker` is then joined to the bridge's space and its chats (a stand-in for double puppeting). `invitee` is left only invited. It writes `SMOKE_*` settings, which the workflow appends to `GITHUB_ENV`. The password is masked.
+4. Installs Maestro (pinned by `MAESTRO_VERSION` in the job), boots an API 33 x86_64 emulator, and runs `run_on_emulator.sh`.
+5. `run_on_emulator.sh` installs the APK, grants the notification permission, then runs the flows in `flows/` one by one. After every flow it prints the screen as text.
+
+| Flow | What it does |
+|---|---|
+| `01_signin.yaml` | Clears state, signs in at `http://10.0.2.2:8008` (the runner's rig, seen from the emulator) with the password screen |
+| `02_firstrun.yaml` | First-run screens: for a new account, "Can't confirm?" then the identity reset, then analytics |
+| `03_home.yaml` | The home screen ("Chats") and the first bridged chat by name |
+| `04_spaces.yaml` | The space filter button ("Your spaces"), the bridge space in its list, and the room list narrowing when it is picked |
+| `05_no_space_filter.yaml` | Signed in as `invitee`: no space filter button. Not fatal for the job (the result line says passed or failed) |
+
+## Reading a failed run
+
+Builders cannot download artifacts. Everything needed is in the log of the step **Boot the emulator and run the flows**:
+
+- `=== [smoker] flow NAME FAILED` marks the flow that stopped.
+- The block `--- screen after smoker-NAME` right after it lists every element on screen: `text=`, `desc=` (content description), `id=` (test tag) and `clickable`. Fix the flow's texts from that.
+- At the end, the app and SDK log (tags `org.matrix.rust.sdk`, `AndroidRuntime`, lines with `ca.gureet.stonechat`) with token and password lines removed, and a `=== result:` line.
+- The step **Rig logs** (on failure) holds the homeserver and bridge logs.
+
+The artifact `stonechat-smoke` holds screenshots (`build/maestro/`) and the screen dumps as XML, for the owner. The unfiltered app log is not uploaded: it can hold the rig user's access token. The rig is torn down at the end of the job and is not reachable from outside, so those tokens are worthless afterwards, but they stay out of public files anyway.
+
+## Add a flow or a rig step
+
+- A flow is a Maestro YAML file in `flows/`. Start it with the licence header and `appId: ca.gureet.stonechat.debug`. Add its name to the `run_flows` line in `run_on_emulator.sh`. Settings come in as `${SMOKE_...}` variables.
+- To add a rig user or room, extend `setup_smoke.py` (it imports helpers from `stonechat/testrig/scripts/`) and write another `SMOKE_` line to its output.
+- Texts and tags: read the screen's code in the source, and `libraries/testtags/.../TestTags.kt` for tags. Compose test tags show as `id=` in the dump.
+- The emulator reaches the runner's `127.0.0.1` as `10.0.2.2`. The app allows cleartext HTTP to that address in `app/src/main/res/xml/network_security_config.xml`.

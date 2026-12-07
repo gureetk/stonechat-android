@@ -1,0 +1,44 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# T1 step 1: a fresh install signs in to the rig homeserver with a password. Texts and tags were read
+# from the Element X source (v26.11.1 base); run_on_emulator.sh prints the real screen if one is wrong.
+appId: ca.gureet.stonechat.debug
+---
+- clearState
+- launchApp:
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Sign in manually"
+    timeout: 60000
+- tapOn: "Sign in manually"
+# Account provider screen: a text field, which defaults the scheme to https unless one is typed.
+- extendedWaitUntil:
+    visible:
+      id: "change_server-server"
+    timeout: 20000
+- tapOn:
+    id: "change_server-server"
+# The field starts with the default provider ("matrix.org"). Round 1 appended to it and got
+# "matrix.orghttp://...", so clear it first.
+- eraseText: 40
+- inputText: ${SMOKE_HOMESERVER_URL}
+- hideKeyboard
+- tapOn:
+    id: "login-continue"
+# Password screen. A server without OIDC leads here.
+- extendedWaitUntil:
+    visible:
+      id: "login-email_username"
+    timeout: 60000
+- tapOn:
+    id: "login-email_username"
+- inputText: ${SMOKE_USERNAME}
+- tapOn:
+    id: "login-password"
+- inputText: ${SMOKE_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-continue"
