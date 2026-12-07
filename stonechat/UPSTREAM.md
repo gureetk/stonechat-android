@@ -127,3 +127,7 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `libraries/matrix/impl/src/main/kotlin/io/element/android/libraries/matrix/impl/auth/RustMatrixAuthenticationService.kt` | Password-login device name that other clients list: "Stonechat Android". | M2.5 |
 | `features/login/impl/src/main/kotlin/io/element/android/features/login/impl/screens/qrcode/error/QrCodeErrorView.kt` | Preview app name "Stonechat". The runtime screen already uses the production name. | M2.5 |
 | `appconfig/src/main/kotlin/io/element/android/appconfig/LearnMoreConfig.kt` | Learn-more links point to the Stonechat repository instead of element.io help pages. | M2.5 |
+
+## Emulator smoke test
+
+`stonechat/smoke/` and the job `smoke` in `stonechat-build.yml` (T1) install the debug APK on an emulator and sign in to the test rig. It edits no Element file. See `stonechat/smoke/README.md`.
