@@ -51,19 +51,21 @@ def main():
             ("`whoami` returns `management_room`", a.get("whoami_management_room")),
             ("`whoami` returns `network`", a.get("whoami_network")),
             ("`whoami` returns `login_flows`", a.get("whoami_login_flows")),
+            ("The user is joined to the personal space without double puppeting", a.get("user_auto_joined_to_space")),
             ("The bridge's space has an `m.space.child` for every bridged room", a.get("space_contains_rooms")),
-            ("Bridged rooms with an `m.space.parent` back to the space", a.get("portals_have_space_parent")),
-            ("SDK model: number of space filters while the user is only invited", a.get("filters_when_only_invited")),
-            ("SDK model: space filter appears once the user has joined the space", a.get("filters_show_space_after_joining_space")),
-            ("SDK model: filter for the space lists all bridged rooms", a.get("space_filters_cover_all_rooms")),
+            ("Bridged rooms with an `m.space.parent` back to the space (count)", a.get("portals_have_space_parent")),
+            ("SDK model, user only invited: number of space filters", a.get("filters_when_only_invited")),
+            ("SDK model, user joined the space: the space appears as a filter", a.get("filters_show_space_after_joining_space")),
+            ("SDK model, over /sync: the filter lists all bridged rooms", a.get("space_filters_cover_all_rooms")),
+            ("SDK model, over sliding sync: the filter lists all bridged rooms", a.get("sliding_sync_filters_cover_all_rooms")),
         ]
         for q, v in rows:
             out.append(f"| {q} | {yn(v) if isinstance(v, bool) or v is None else v} |")
         st = f.get("stages", {})
-        if st:
-            out += ["", "Membership the user has without double puppeting: space "
-                    f"**{st['invited_only']['space_membership']}**, bridged rooms "
-                    f"{st['invited_only']['portal_memberships']}.", ""]
+        if st.get("1_invited_only"):
+            out += ["", "Without double puppeting the user's membership is: space "
+                    f"**{st['1_invited_only']['space_membership']}**, other rooms "
+                    f"{st['1_invited_only']['other_rooms_memberships']}.", ""]
         out += ["", "<details><summary>findings.json</summary>", "", "```json",
                 json.dumps(f, indent=2, sort_keys=True)[:12000], "```", "</details>", ""]
     else:

@@ -34,12 +34,8 @@ jobs:
       matrix:
         hs_config: [ default, low ]
         bridge_source: [ build ]
-        include:
-          # The published dummybridge image is from 2024. Run it once too, to see how an old bridge answers.
-          - hs_config: default
-            bridge_source: published
     # The "low" legs try Tuwunel with turned-down caches. A leg that cannot start is a finding, not a broken rig.
-    continue-on-error: ${{ matrix.hs_config == 'low' || matrix.bridge_source == 'published' }}
+    continue-on-error: ${{ matrix.hs_config == 'low' }}
     concurrency:
       group: stonechat-testrig-${{ github.ref }}-${{ matrix.hs_config }}-${{ matrix.bridge_source }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

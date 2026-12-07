@@ -333,121 +333,169 @@ def run(args, hs):
     expected_portals = 3
     model, space_id, who = None, None, {}
     deadline = time.time() + 120
+    last_count, stable = -1, 0
     while time.time() < deadline:
         status, who = prov(bridge, f"/{API}/whoami", user_id, token)
         logins = who.get("logins", []) if isinstance(who, dict) else []
         space_id = logins[0].get("space_room") if logins else None
         model = full_sync(hs, token)
         seen = set(model["invited"]) | set(model["joined"])
-        mgmt_now = who.get("management_room") if isinstance(who, dict) else None
-        others = seen - {r for r in (space_id, mgmt_now) if r}
-        if space_id and space_id in seen and len(others) >= expected_portals:
+        count = len(seen - ({space_id} if space_id else set()))
+        # Done when the space is there, at least the expected rooms exist, and the number stopped changing.
+        stable = stable + 1 if count == last_count else 0
+        last_count = count
+        if space_id and space_id in seen and count >= expected_portals and stable >= 2:
             break
         time.sleep(3)
-    findings["whoami_final"] = whoami_flags(who)
-    say(show(who))
-    mgmt = who.get("management_room") if isinstance(who, dict) else None
     seen = set(model["invited"]) | set(model["joined"])
-    portals = sorted(seen - {r for r in (space_id, mgmt) if r})
+    others = sorted(seen - {space_id})
     record("bridge created a personal space", bool(space_id) and space_id in seen,
            f"space_room from whoami: {space_id}; user's view: "
            f"{'joined' if space_id in model['joined'] else 'invited' if space_id in model['invited'] else 'absent'}")
-    record("bridged chats exist", len(portals) >= expected_portals, f"{len(portals)} portal rooms (expected {expected_portals})")
-    findings["portal_count"] = len(portals)
-    findings["management_room"] = mgmt or None
-    if mgmt:
-        findings["management_room_membership"] = "joined" if mgmt in model["joined"] else "invited" if mgmt in model["invited"] else "absent"
     if not space_id or space_id not in seen:
-        # Still useful: say what the user does see.
         say("Rooms the user sees: " + json.dumps({"joined": sorted(model["joined"]), "invited": sorted(model["invited"])}))
-        findings["answers"]["whoami_space_room"] = bool(space_id)
-        findings["answers"]["space_contains_rooms"] = False
-        findings["answers"]["space_filters_show_space"] = False
+        findings["whoami_final"] = whoami_flags(who)
+        findings["answers"].update({"whoami_space_room": bool(space_id), "space_contains_rooms": False,
+                                    "space_filters_show_space": False})
         raise RigFailure("no personal space for the user; cannot check space contents")
 
-    # Stage 1: the user has only been invited (no double puppeting on the rig).
+    def join(rid):
+        status, resp = http("POST", f"{hs}/_matrix/client/v3/join/{urllib.parse.quote(rid)}", {}, token)
+        return status == 200, (f"HTTP {status}: {show(resp, 200)}" if status != 200 else "")
+
+    def memberships(m, rooms):
+        return {"joined": sum(r in m["joined"] for r in rooms), "invited": sum(r in m["invited"] for r in rooms)}
+
     stages = {}
+    # Stage 1: the user has only been invited (no double puppeting on the rig).
     inv_state = model["invited"].get(space_id) or model["joined"].get(space_id, {})
-    stages["invited_only"] = {
+    stages["1_invited_only"] = {
         "space_membership": "joined" if space_id in model["joined"] else "invited",
-        "portal_memberships": {"joined": sum(r in model["joined"] for r in portals),
-                               "invited": sum(r in model["invited"] for r in portals)},
+        "other_rooms_memberships": memberships(model, others),
         "invite_state_event_types": sorted({t for (t, _k) in inv_state}),
         "space_type_visible_in_invite": room_type(inv_state) if inv_state else None,
-        "filters": sdk_space_filters(model),
+        "sdk_model_filters": sdk_space_filters(model),
     }
 
     # Stage 2: the user accepts the invite to the space only.
-    def join(rid):
-        status, resp = http("POST", f"{hs}/_matrix/client/v3/join/{urllib.parse.quote(rid)}", {}, token)
-        return status == 200, f"HTTP {status}" if status != 200 else ""
-
     if space_id in model["invited"]:
         ok, detail = join(space_id)
         record("user joins the personal space", ok, detail)
         time.sleep(3)
     model2 = full_sync(hs, token)
     space_state = model2["joined"].get(space_id, {})
-    child_events = {k: c for (t, k), c in space_state.items() if t == "m.space.child"}
-    stages["space_joined"] = {
+    child_ids = sorted(k for (t, k), c in space_state.items() if t == "m.space.child" and isinstance(c.get("via"), list))
+    stages["2_space_joined"] = {
         "space_type": room_type(space_state),
-        "m.space.child_events": {rid: (c.get("via") is not None) for rid, c in child_events.items()},
-        "filters": sdk_space_filters(model2),
+        "space_has_bridge_info": any(t in ("m.bridge", "uk.half-shot.bridge") for (t, _k) in space_state),
+        "m.space.child_count": len(child_ids),
+        "sdk_model_filters": sdk_space_filters(model2),
     }
 
-    # Stage 3: the user accepts every invite (all bridged chats).
-    for rid in portals:
+    # Stage 3: the user accepts every other invite.
+    for rid in others:
         if rid in model2["invited"]:
             ok, detail = join(rid)
             if not ok:
-                record(f"user joins portal {rid}", False, detail)
+                record(f"user joins {rid}", False, detail)
     time.sleep(3)
     model3 = full_sync(hs, token)
-    stages["all_joined"] = {
-        "portal_memberships": {"joined": sum(r in model3["joined"] for r in portals),
-                               "invited": sum(r in model3["invited"] for r in portals)},
-        "filters": sdk_space_filters(model3),
-        "portal_state_event_types": sorted({t for r in portals for (t, _k) in model3["joined"].get(r, {})}),
+
+    def bridge_info(state):
+        for (t, _k), content in state.items():
+            if t in ("m.bridge", "uk.half-shot.bridge"):
+                return t, content
+        return None, None
+
+    portals, other_rooms = [], []
+    for rid in others:
+        st = model3["joined"].get(rid, {})
+        t, content = bridge_info(st)
+        (portals if t else other_rooms).append(rid)
+        if t and "bridge_info_sample" not in findings:
+            findings["bridge_info_sample"] = {"type": t, "content": content}
+    status, who = prov(bridge, f"/{API}/whoami", user_id, token)
+    findings["whoami_final"] = whoami_flags(who)
+    mgmt = who.get("management_room") if isinstance(who, dict) else None
+    findings["management_room"] = mgmt or None
+    findings["rooms_without_bridge_info"] = [
+        {"in_whoami_management_room": rid == mgmt,
+         "name_set": ("m.room.name", "") in model3["joined"].get(rid, {}),
+         "event_types": sorted({t for (t, _k) in model3["joined"].get(rid, {})})}
+        for rid in other_rooms]
+    record("bridged chats exist", len(portals) >= expected_portals,
+           f"{len(portals)} bridged rooms (expected {expected_portals}), {len(other_rooms)} other room(s) the user was invited to")
+    findings["portal_count"] = len(portals)
+    stages["3_all_joined"] = {
+        "bridged_rooms_joined": memberships(model3, portals),
         "portals_with_space_parent": sum(
             any(t == "m.space.parent" and k == space_id for (t, k) in model3["joined"].get(r, {})) for r in portals),
-        "portals_with_bridge_info": sum(
-            any(t in ("m.bridge", "uk.half-shot.bridge") for (t, _k) in model3["joined"].get(r, {})) for r in portals),
+        "portal_state_event_types": sorted({t for r in portals for (t, _k) in model3["joined"].get(r, {})}),
+        "sdk_model_filters": sdk_space_filters(model3),
     }
-    findings["stages"] = stages
 
-    # Sample of what a client can read about the network of a bridged room.
-    for rid in portals:
-        for (t, k), content in model3["joined"].get(rid, {}).items():
-            if t in ("m.bridge", "uk.half-shot.bridge"):
-                findings["bridge_info_sample"] = {"type": t, "content": content}
-                break
-        if "bridge_info_sample" in findings:
-            break
+    # Stage 4: the same, through sliding sync, which is what the Rust SDK really uses. The request asks
+    # for the state the SDK asks for (room_list_service DEFAULT_REQUIRED_STATE, the space-related part).
+    ss = sliding_sync_model(hs, token)
+    if ss is None:
+        stages["4_sliding_sync"] = {"supported": False}
+        record("sliding sync (MSC4186) request", False, "endpoint not available on this homeserver")
+    else:
+        stages["4_sliding_sync"] = {"supported": True, "endpoint": ss["endpoint"], "rooms": len(ss["joined"]),
+                                    "sdk_model_filters": sdk_space_filters(ss)}
+        record("sliding sync (MSC4186) request", True, f"{ss['endpoint']}, {len(ss['joined'])} rooms")
+    findings["stages"] = stages
 
     head("Answers")
     wf = findings["whoami_final"]
-    own = lambda f: f.get("descendants", [])  # noqa: E731
-    shown = [f for f in stages["all_joined"]["filters"] if f["space"] == space_id and f["level"] == 0]
-    covers = bool(shown) and set(portals) <= set(own(shown[0]))
-    child_ids = set(stages["space_joined"]["m.space.child_events"])
+
+    def covers(filters):
+        hit = [f for f in filters if f["space"] == space_id and f["level"] == 0]
+        return bool(hit) and set(portals) <= set(hit[0]["descendants"])
+
     answers = {
         "whoami_space_room": bool(wf.get("logins[].space_room")),
         "whoami_bridge_bot": bool(wf.get("bridge_bot")),
         "whoami_management_room": bool(wf.get("management_room")),
         "whoami_network": bool(wf.get("network")),
         "whoami_login_flows": bool(wf.get("login_flows")),
-        "space_contains_rooms": set(portals) <= child_ids,
+        "space_contains_rooms": bool(portals) and set(portals) <= set(child_ids),
         "space_child_count": len(child_ids),
-        "portals_have_space_parent": stages["all_joined"]["portals_with_space_parent"],
-        "filters_when_only_invited": len(stages["invited_only"]["filters"]),
-        "filters_show_space_after_joining_space": any(f["space"] == space_id for f in stages["space_joined"]["filters"]),
-        "space_filters_show_space": bool(shown),
-        "space_filters_cover_all_rooms": covers,
+        "portals_have_space_parent": stages["3_all_joined"]["portals_with_space_parent"],
+        "user_auto_joined_to_space": stages["1_invited_only"]["space_membership"] == "joined",
+        "filters_when_only_invited": len(stages["1_invited_only"]["sdk_model_filters"]),
+        "filters_show_space_after_joining_space": any(f["space"] == space_id for f in stages["2_space_joined"]["sdk_model_filters"]),
+        "space_filters_cover_all_rooms": covers(stages["3_all_joined"]["sdk_model_filters"]),
+        "sliding_sync_filters_cover_all_rooms": covers(stages["4_sliding_sync"].get("sdk_model_filters", [])),
     }
     findings["answers"].update(answers)
     say(show(answers))
     say()
-    say("stages: " + show(stages, 6000))
+    say("stages: " + show(stages, 8000))
+
+
+def sliding_sync_model(hs, token):
+    """One MSC4186 sliding sync request shaped like the SDK's room list, reduced to the same model."""
+    body = {
+        "conn_id": "rig-check",
+        "lists": {"all": {
+            "ranges": [[0, 49]],
+            "timeline_limit": 1,
+            "required_state": [["m.room.create", ""], ["m.room.name", ""], ["m.space.parent", "*"], ["m.space.child", "*"]],
+        }},
+    }
+    for path in ("/_matrix/client/unstable/org.matrix.simplified_msc3575/sync", "/_matrix/client/v5/sync"):
+        status, resp = http("POST", f"{hs}{path}?timeout=0", body, token, timeout=60)
+        if status == 200 and isinstance(resp, dict):
+            joined = {}
+            for rid, room in resp.get("rooms", {}).items():
+                state = {}
+                for ev in room.get("required_state", []) + [e for e in room.get("timeline", []) if "state_key" in e]:
+                    state[(ev["type"], ev["state_key"])] = ev.get("content", {})
+                joined[rid] = state
+            return {"joined": joined, "invited": {}, "endpoint": path}
+        say(f"sliding sync at {path}: HTTP {status}: {show(resp, 300)}")
+    return None
 
 
 if __name__ == "__main__":
