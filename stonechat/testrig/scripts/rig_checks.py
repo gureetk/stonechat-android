@@ -418,11 +418,18 @@ def run(args, hs):
     findings["whoami_final"] = whoami_flags(who)
     mgmt = who.get("management_room") if isinstance(who, dict) else None
     findings["management_room"] = mgmt or None
-    findings["rooms_without_bridge_info"] = [
-        {"in_whoami_management_room": rid == mgmt,
-         "name_set": ("m.room.name", "") in model3["joined"].get(rid, {}),
-         "event_types": sorted({t for (t, _k) in model3["joined"].get(rid, {})})}
-        for rid in other_rooms]
+    def describe(rid):
+        st = model3["joined"].get(rid, {})
+        return {
+            "in_whoami_management_room": rid == mgmt,
+            "name": st.get(("m.room.name", ""), {}).get("name"),
+            "topic": st.get(("m.room.topic", ""), {}).get("topic"),
+            "creator": st.get(("m.room.create", ""), {}).get("creator"),
+            "members": {k: c.get("membership") for (t, k), c in st.items() if t == "m.room.member"},
+            "event_types": sorted({t for (t, _k) in st}),
+        }
+    findings["rooms_without_bridge_info"] = [describe(rid) for rid in other_rooms]
+    say("rooms without bridge info: " + show(findings["rooms_without_bridge_info"], 3000))
     record("bridged chats exist", len(portals) >= expected_portals,
            f"{len(portals)} bridged rooms (expected {expected_portals}), {len(other_rooms)} other room(s) the user was invited to")
     findings["portal_count"] = len(portals)

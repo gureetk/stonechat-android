@@ -40,6 +40,25 @@ Tried in the M0 workspace on 2026-11-29 (2 CPUs, 7 GB RAM, Java 21 installed, An
 
 If a later workspace can reach JitPack, a local build would need the Android SDK (platform 37) installed and `ANDROID_HOME` set, then the same Gradle command. Expect it to be slow on 2 CPUs: Gradle is configured for 8 GB of heap.
 
+## Clone and push
+
+Commands a builder uses (the rules point here). No submodules (the enterprise one is private) and no Git LFS downloads:
+
+```
+GIT_LFS_SKIP_SMUDGE=1 git clone --branch stonechat --no-single-branch https://github.com/gureetk/stonechat-android
+cd stonechat-android
+git config user.name gureet && git config user.email noreply@git.gureet.ca
+git checkout -b m/NN-slug
+# ... commit with messages that start "MNN:" ...
+GIT_LFS_SKIP_PUSH=1 git -c push.negotiate=true push -u origin m/NN-slug
+```
+
+In a Claude workspace the repository is attached with the `add_repo` tool first, and the clone is shallow (`--depth 1`). `push.negotiate=true` keeps a push from a shallow clone small. Open the pull request with `gh api repos/gureetk/stonechat-android/pulls -X POST --input body.json` (`gh pr create` is blocked).
+
+## Test rig
+
+`stonechat/testrig/` holds a throwaway homeserver and test bridge for later milestones, run by the workflow `.github/workflows/stonechat-testrig.yml` ("Stonechat test rig"). It does not touch the app build. See `stonechat/testrig/README.md`.
+
 ## Element's workflows
 
 Element's 23 workflow files are not edited. They are disabled in the fork's Actions settings, by the owner, because a builder chat cannot change GitHub settings.
@@ -104,4 +123,4 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `appconfig/src/main/kotlin/io/element/android/appconfig/ApplicationConfig.kt` | `PRODUCTION_APPLICATION_NAME` = "Stonechat". | M1 |
 | `app/src/main/res/drawable/ic_notification.xml` (new file in an Element module) | Overrides `libraries/designsystem`'s notification icon by resource merging. | M1 |
 | `app/src/main/res/values/stonechat_strings.xml` (new file in an Element module) | Overrides one English string that says "Element". | M1 |
-| `README.md` | Rewritten for Stonechat: what it is, credit to Element X, license, how it is built. | Post-M1 |
+| `README.md` | Rewritten for Stonechat: what it is, credit to Element X, license, how it is built. License line says AGPL-3.0-only. | Post-M1, M2 |

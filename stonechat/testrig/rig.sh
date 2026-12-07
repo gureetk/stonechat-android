@@ -187,7 +187,8 @@ cmd_up() {
     "${COMPOSE[@]}" logs --no-color tuwunel | tail -n 80
     return 1
   fi
-  echo "homeserver answers"
+  echo "homeserver answers. Settings it reports for its pool and caches:"
+  "${COMPOSE[@]}" logs --no-color tuwunel 2>&1 | grep -iE 'pool|worker|cache|rocksdb|warn' | head -n 20 || true
   ctx "Homeserver version" "$(curl -fsS --max-time 5 "$HS_URL/_tuwunel/server_version" 2>/dev/null | tr -d '\n' || echo 'not reported')"
   "${COMPOSE[@]}" up -d bridge
   if ! wait_http "$BRIDGE_URL/_matrix/mau/live" 120; then
