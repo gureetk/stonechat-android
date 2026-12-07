@@ -28,6 +28,8 @@ All four checks green on the first CI run, at `b053577` (2026-12-07):
   - `05_invitee_auto_join` (only invited): the app logged `refresh: ... spacesJoined=1`, then `accepted 3 of 3 bridge invites`, then a membership pass with nothing left. The "Accept" rows went away and "Your spaces" listed `Dummy (rig-not-a-real-password)`.
   - Discovery on the emulator: `https://example.org` answered 404, then `http://10.0.2.2:8008` gave the list; the bridge was reached at `http://localhost:29320` through `adb reverse`.
 
+Run 2, at `29a1ec3` (images and log only): build, unit tests, rig and previews green; the smoke test failed in its first step, `01_signin`, because the emulator showed "System UI isn't responding" over the app right after boot (screen dump in the job log). `01_signin` now taps "Wait" when that dialog is up (`d466e1c`), as `02_firstrun` already did for the app's own ANR dialog.
+
 Images (Paparazzi, Nexus 5 size):
 
 - `stonechat_NetworksListView_{Day,Night}_0..4.png`: all three groups; available only, refreshing; none published; could not ask; all three groups, refreshing.
