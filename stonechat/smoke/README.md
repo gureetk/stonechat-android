@@ -18,7 +18,10 @@ Job `smoke` in `.github/workflows/stonechat-build.yml`, after the `build` job:
 | `02_firstrun.yaml` | First-run screens: for a new account, "Can't confirm?" then the identity reset, then analytics |
 | `03_home.yaml` | The home screen ("Chats") and the first bridged chat by name |
 | `04_spaces.yaml` | The space filter button ("Your spaces"), the bridge space in its list, and the room list narrowing when it is picked |
-| `05_no_space_filter.yaml` | Signed in as `invitee`: no space filter button. Not fatal for the job (the result line says passed or failed) |
+| `06_networks.yaml` | M4, as `smoker`: Settings, Networks lists "Dummy" under Connected; "Connect another account" with the display-and-wait flow shows the code and "Waiting for your phone"; back ends the login |
+| `05_invitee_auto_join.yaml` | M4, as `invitee` (only invited): the app itself joins the bridge space and accepts the chats, so "Accept" goes away and "Your spaces" appears. Fatal. Replaces T1's `05_no_space_filter.yaml` |
+
+M4: the rig's well-known file lists the bridge as `http://localhost:29320`. `run_on_emulator.sh` runs `adb reverse tcp:29320 tcp:29320` so the app reaches it at that address. The log ends with the app's `StonechatBridges` lines (counts only).
 
 ## Reading a failed run
 

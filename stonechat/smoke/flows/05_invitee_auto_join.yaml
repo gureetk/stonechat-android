@@ -1,0 +1,40 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M4 (replaces T1's negative check): signed in as the user who is only invited to the bridge space and
+# its chats, the app itself joins the space and accepts the bridge bot's invites (features/networks,
+# started by LoggedInFlowNode). So the invite rows with Accept and Decline go away, and the space filter
+# ("Your spaces") appears. The app finds the bridge through the rig's /.well-known/matrix/mautrix, which
+# lists http://localhost:29320; run_on_emulator.sh forwards that port to the runner with `adb reverse`.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+# The push error dialog (no UnifiedPush distributor) hides the home screen until dismissed.
+- tapOn:
+    id: "dialog-positive"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 120000
+- takeScreenshot: build/maestro/050-InviteeHome
+# The space is joined first; its chats are accepted once the SDK lists the space's rooms.
+- extendedWaitUntil:
+    visible: "Your spaces"
+    timeout: 180000
+- extendedWaitUntil:
+    notVisible: "Accept"
+    timeout: 180000
+- takeScreenshot: build/maestro/051-InviteeJoined
+- tapOn: "Your spaces"
+- runFlow:
+    when:
+      true: ${SMOKE_INVITEE_SPACE_NAME != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_INVITEE_SPACE_NAME}
+          timeout: 20000
+- takeScreenshot: build/maestro/052-InviteeSpaces

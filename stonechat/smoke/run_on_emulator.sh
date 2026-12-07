@@ -9,7 +9,8 @@
 # text. A failed run can only be diagnosed from the job log, so this prints a lot on purpose.
 #
 # Inputs (environment): SMOKE_APK_DIR (folder with the APK), SMOKE_USERNAME, SMOKE_PASSWORD,
-# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME.
+# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME and
+# SMOKE_INVITEE_SPACE_NAME.
 set -u
 
 APP=ca.gureet.stonechat.debug
@@ -24,6 +25,9 @@ echo "=== installing $APK"
 adb install -r "$APK" || exit 1
 # A granted permission keeps the system dialog away from the first-run flow.
 adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS || echo "(could not grant POST_NOTIFICATIONS)"
+# M4: the rig's well-known file lists the bridge as http://localhost:29320, the runner's address. Forward the
+# emulator's localhost:29320 to it, so the app reaches the bridge at the address its server publishes.
+adb reverse tcp:29320 tcp:29320 || exit 1
 
 adb logcat -c
 # Kept outside the uploaded folder: the unfiltered log can hold tokens of the (throwaway) rig user.
@@ -64,14 +68,14 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
 }
 
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
-run_flows smoker 01_signin 02_firstrun 03_home 04_spaces
+run_flows smoker 01_signin 02_firstrun 03_home 04_spaces 06_networks
 MAIN=$?
 
-STRETCH=skipped
+INVITEE=skipped
 if [ $MAIN -eq 0 ] && [ -n "${SMOKE_INVITEE_USERNAME:-}" ]; then
-  # The only-invited user: no space filter should appear. Not fatal until the main flow has been green once.
+  # M4: the only-invited user. The app itself must join the bridge space and accept its chats. Fatal.
   RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_INVITEE_USERNAME")
-  if run_flows invitee 01_signin 02_firstrun 05_no_space_filter; then STRETCH=passed; else STRETCH=failed; fi
+  if run_flows invitee 01_signin 02_firstrun 05_invitee_auto_join; then INVITEE=passed; else INVITEE=failed; MAIN=1; fi
 fi
 
 echo
@@ -92,5 +96,8 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
-echo "=== result: main flow exit $MAIN, only-invited user: $STRETCH"
+echo "=== app log: Stonechat networks lines (counts only, last 40)"
+grep -E "StonechatBridges" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo
+echo "=== result: exit $MAIN, only-invited user: $INVITEE"
 exit $MAIN

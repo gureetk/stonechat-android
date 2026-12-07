@@ -78,9 +78,15 @@ jobs:
       # The rig test in the same module skips itself here (no rig); it runs in stonechat-networks-rig.yml.
       - name: Unit tests of the networks modules
         run: ./gradlew :features:networks:api:testDebugUnitTest :features:networks:impl:testDebugUnitTest --stacktrace --no-configuration-cache
+      # M4: the one Element test whose constructor call changed (PreferencesFlowNode gained the Networks entry point).
+      - name: Unit test of the edited Element preferences module
+        if: ${{ !cancelled() }}
+        run: ./gradlew :features:preferences:impl:testDebugUnitTest --tests '*DefaultPreferencesEntryPointTest*' --stacktrace --no-configuration-cache
       - name: Summarise unit test results
         if: always()
-        run: python3 -I stonechat/scripts/junit_summary.py features/networks >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 -I stonechat/scripts/junit_summary.py features/networks >> "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -89,6 +95,78 @@ jobs:
           path: |
             features/networks/*/build/test-results/
             features/networks/*/build/reports/tests/
+            features/preferences/impl/build/test-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # M4: renders every Compose preview of Stonechat's networks screens with Paparazzi (features/networks/uitests).
+  # Builders cannot download artifacts, so on a milestone branch (m/NN-slug) the images are also pushed, as one
+  # commit with only stonechat/build-log/img/MNN/, to the branch ci-previews/MNN. The builder copies them from there
+  # into the pull request and lists them in the build log. Pushes made with GITHUB_TOKEN start no workflow.
+  previews:
+    name: Render the networks previews
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    concurrency:
+      group: stonechat-previews-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+      - name: Use JDK 21
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Record the previews
+        run: ./gradlew :features:networks:uitests:recordPaparazziDebug --stacktrace --no-configuration-cache
+      - name: List the images
+        run: |
+          ls -1 features/networks/uitests/src/test/snapshots/images/ | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$(ls -1 features/networks/uitests/src/test/snapshots/images/*.png | wc -l) images" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Push the images to ci-previews/MNN
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NN=$(printf '%s' "$HEAD_REF" | sed -nE 's#^m/([0-9][0-9.]*)-.*#\1#p')
+          if [ -z "$NN" ]; then echo "Not a milestone branch: nothing pushed."; exit 0; fi
+          DIR="stonechat/build-log/img/M$NN"
+          SRC="$PWD/features/networks/uitests/src/test/snapshots/images"
+          WORK=$(mktemp -d)
+          mkdir -p "$WORK/$DIR"
+          cp "$SRC"/*.png "$WORK/$DIR/"
+          cd "$WORK"
+          git init -q -b previews
+          git config user.name gureet
+          git config user.email noreply@git.gureet.ca
+          git add -A
+          git commit -q -m "M$NN: rendered previews of ${HEAD_SHA}"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/ci-previews/M$NN"
+          echo "Pushed $(ls -1 "$DIR" | wc -l) images to ci-previews/M$NN" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the images
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stonechat-networks-previews
+          path: features/networks/uitests/src/test/snapshots/images/
           if-no-files-found: warn
           retention-days: 30
 

@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+// Renders every Compose preview of Stonechat's networks screens with Paparazzi, the same tool Element's
+// tests/uitests uses. Element's module only scans io.element.android packages, so Stonechat has its own.
+// CI runs `recordPaparazziDebug` here and commits the images to stonechat/build-log/img/ (see stonechat-build.yml).
+// The images are not kept under src/test/snapshots, which Git LFS would take.
+plugins {
+    id("io.element.android-compose-library")
+    alias(libs.plugins.paparazzi)
+}
+
+android {
+    namespace = "ca.gureet.stonechat.features.networks.uitests"
+}
+
+tasks.withType<Test>().configureEach {
+    failOnNoDiscoveredTests = false
+}
+
+dependencies {
+    // Same Guava workaround as tests/uitests (https://github.com/cashapp/paparazzi/issues/906).
+    constraints.add("testImplementation", "com.google.guava:guava") {
+        attributes {
+            attribute(
+                TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(TargetJvmEnvironment::class.java, TargetJvmEnvironment.STANDARD_JVM)
+            )
+        }
+        because("LayoutLib and sdk-common depend on Guava's -jre published variant.")
+    }
+
+    implementation(projects.features.networks.impl)
+    implementation(projects.libraries.designsystem)
+
+    testImplementation(libs.test.junit)
+    testImplementation(libs.test.parameter.injector)
+    testImplementation(libs.test.truth)
+    testImplementation(libs.test.composable.preview.scanner)
+}
