@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package ca.gureet.stonechat.features.networks.impl.registry
+
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * The registry's only window on the Matrix SDK: the calls it needs.
+ *
+ * In the app this is [ca.gureet.stonechat.features.networks.impl.sdk.SdkBridgeRoomGateway], over `MatrixClient`.
+ * The rig tests implement it over the Matrix HTTP API. If the SDK's space filters turn out not to be enough,
+ * the room lists can come from elsewhere by changing only this.
+ */
+internal interface BridgeRoomGateway {
+    /** The joined spaces the SDK knows, each with the rooms under it. May start empty. */
+    val spaceFilters: Flow<List<SpaceRooms>>
+
+    /** The user's membership of a room, or null when the client has no info on the room yet. */
+    suspend fun membership(roomId: RoomId): RoomMembership?
+
+    /** Every room the user has joined, or null when that could not be read. */
+    suspend fun joinedRoomIds(): Set<RoomId>?
+
+    /** Who invited the user to a room they are invited to, or null when that is not known. */
+    suspend fun inviter(roomId: RoomId): UserId?
+
+    /** Joins a room the user is invited to. Joining a room twice must be harmless. */
+    suspend fun join(roomId: RoomId): JoinOutcome
+}
+
+internal data class SpaceRooms(
+    val spaceId: RoomId,
+    val descendants: List<RoomId>,
+)
+
+internal enum class RoomMembership { INVITED, JOINED, LEFT, KNOCKED, BANNED }
+
+internal sealed interface JoinOutcome {
+    data object Joined : JoinOutcome
+
+    /** `M_LIMIT_EXCEEDED`. Wait [retryAfterMs] (or a default) and try again. */
+    data class RateLimited(val retryAfterMs: Long?) : JoinOutcome
+
+    data object Failed : JoinOutcome
+}

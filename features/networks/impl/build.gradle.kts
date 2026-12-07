@@ -1,0 +1,47 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+import extension.testCommonDependencies
+
+plugins {
+    id("io.element.android-library")
+    alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+    namespace = "ca.gureet.stonechat.features.networks.impl"
+}
+
+dependencies {
+    api(projects.features.networks.api)
+    implementation(projects.libraries.core)
+    implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.network)
+    implementation(projects.libraries.sessionStorage.api)
+    implementation(libs.coroutines.core)
+    implementation(platform(libs.network.okhttp.bom))
+    implementation(libs.network.okhttp.okhttp)
+    implementation(libs.serialization.json)
+
+    testCommonDependencies(libs)
+    testImplementation(projects.features.networks.test)
+    testImplementation(projects.libraries.androidutils)
+    testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.previewutils)
+    testImplementation(projects.libraries.preferences.test)
+    testImplementation(projects.libraries.sessionStorage.test)
+    testImplementation(platform(libs.network.okhttp.bom))
+    testImplementation(libs.network.mockwebserver)
+    testImplementation(libs.network.okhttp.logging)
+}
+
+tasks.withType<Test>().configureEach {
+    // The rig test (BridgeRigTest) reads these. Without them it skips itself.
+    listOf("RIG_HOMESERVER", "RIG_USER_ID", "RIG_USER_TOKEN", "RIG_FRESH_USER_ID", "RIG_FRESH_USER_TOKEN", "RIG_OUTSIDER_ROOM_ID").forEach { name ->
+        System.getenv(name)?.let { environment(name, it) }
+    }
+}
