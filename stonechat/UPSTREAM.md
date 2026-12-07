@@ -128,11 +128,22 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `features/login/impl/src/main/kotlin/io/element/android/features/login/impl/screens/qrcode/error/QrCodeErrorView.kt` | Preview app name "Stonechat". The runtime screen already uses the production name. | M2.5 |
 | `appconfig/src/main/kotlin/io/element/android/appconfig/LearnMoreConfig.kt` | Learn-more links point to the Stonechat repository instead of element.io help pages. | M2.5 |
 | `appnav/src/main/kotlin/io/element/android/appnav/LoggedInFlowNode.kt` | Starts the networks work for each session (`NetworksSessionStarter.start()` in `onCreate`): join bridge spaces, accept their chats, remember left chats. One constructor parameter and one call. | M4 |
-| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootView.kt` | "Networks" entry in Settings, after the first divider. New parameter `onOpenNetworks` with a default. | M4 |
-| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootNode.kt` | `Callback.navigateToNetworks()` (with an empty default body) passed to the view. | M4 |
+| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootView.kt` | "Networks" entry in Settings, after the first divider. New parameter `onOpenNetworks` with a default. M6: parameter `showThemeChoice` (default true) hides the Appearance row. | M4, M6 |
+| `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/root/PreferencesRootNode.kt` | `Callback.navigateToNetworks()` (with an empty default body) passed to the view. M6: passes `showThemeChoice = false`. | M4, M6 |
 | `features/preferences/impl/src/main/kotlin/io/element/android/features/preferences/impl/PreferencesFlowNode.kt` | `NavTarget.Networks`, resolved with the injected `NetworksEntryPoint`. | M4 |
 | `features/preferences/impl/build.gradle.kts` | Depends on `features:networks:api`; tests on `features:networks:test`. | M4 |
 | `features/preferences/impl/src/test/kotlin/io/element/android/features/preferences/impl/DefaultPreferencesEntryPointTest.kt` | Passes `FakeNetworksEntryPoint` to the changed constructor. | M4 |
+| `libraries/compound/src/main/kotlin/ca/gureet/stonechat/compound/StonechatColors.kt` (new file in an Element module) | The Stonechat palette (graphite ramp, coral accent, dark and light `SemanticColors`). Lives in Compound because `ElementTheme` is there. The only file with Stonechat colour values. | M6 |
+| `libraries/compound/src/main/kotlin/io/element/android/compound/theme/ElementTheme.kt` | Defaults of `compoundLight`, `compoundDark` and `LocalCompoundColors` are the Stonechat palettes. | M6 |
+| `libraries/compound/src/main/kotlin/io/element/android/compound/colors/SemanticColorsLightDark.kt` | `default` is the Stonechat pair, so the running app takes it. | M6 |
+| `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/theme/ColorAliases.kt` | Dark values of the bubble, PIN digit and special-background aliases come from `StonechatAliases`. | M6 |
+| `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/theme/ElementThemeApp.kt` | Theme is always dark (`alwaysDark()`, initial `Theme.Dark`). | M6 |
+| `libraries/designsystem/src/main/kotlin/io/element/android/libraries/designsystem/text/AnnotatedStrings.kt` | `withColoredPeriod` used a hard-coded Element green; now `StonechatCoral.rest`. One line. | M6 |
+| `libraries/matrixmedia/impl/src/main/kotlin/io/element/android/libraries/matrixmedia/impl/DefaultInitialsAvatarBitmapGenerator.kt` | Notification avatars use the Stonechat palettes (two lines and the imports). | M6 |
+| `app/src/main/res/values/colors.xml` | Both splash colours are the canvas `#FF141415`; a CI step checks them against the palette file. | M6 |
+| `app/src/main/res/values/themes.xml` | Dark parent theme (`Theme.Material3.Dark.NoActionBar`), so a phone in light mode shows no white at start. | M6 |
+| `app/src/main/kotlin/io/element/android/x/ElementXApplication.kt` | `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` early in `onCreate`. | M6 |
+| `appconfig/src/main/kotlin/io/element/android/appconfig/NotificationConfig.kt` | Notification accent colour is coral `#FFFF8A73`. | M6 |
 
 ## Emulator smoke test
 
