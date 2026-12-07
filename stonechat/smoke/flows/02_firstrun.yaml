@@ -52,3 +52,9 @@ appId: ca.gureet.stonechat.debug
       visible: "Help improve.*"
     commands:
       - tapOn: "Not now"
+# Round 2 showed an error dialog after the analytics prompt: the fdroid build has no UnifiedPush
+# distributor on the emulator ("No distributors available"), so registering the pusher fails.
+# It hides the home screen until dismissed.
+- tapOn:
+    id: "dialog-positive"
+    optional: true

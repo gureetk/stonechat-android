@@ -76,7 +76,7 @@ kill "$LOGCAT_PID" 2>/dev/null
 # Never print lines that could hold a token or password.
 SAFE='access_token|authorization|password'
 echo "=== app log: errors, warnings and crashes (last 80)"
-grep -E " [EW]/(org.matrix.rust.sdk|AndroidRuntime)|FATAL" "$LOG" | grep -viE "$SAFE" | tail -n 80
+grep -E " [EW]/(org.matrix.rust.sdk|AndroidRuntime)|FATAL" "$LOG" | grep -viE "$SAFE" | grep -vP "^\S+ \S+ \w/\S+\s*\(\s*\d+\): \tat " | cut -c1-300 | tail -n 60
 echo
 echo "=== app log: sign-in, sync and space lines of the SDK (last 120)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "10\.0\.2\.2|homeserver|login|sliding|sync|space|well-known|unreach|refus|cleartext" \

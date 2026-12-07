@@ -6,6 +6,10 @@
 # T1 step 3: the home screen shows, with the bridged chats the smoker was joined to.
 appId: ca.gureet.stonechat.debug
 ---
+# The push error dialog (no UnifiedPush distributor) may still be up.
+- tapOn:
+    id: "dialog-positive"
+    optional: true
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 120000
