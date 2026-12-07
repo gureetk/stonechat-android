@@ -6,6 +6,13 @@
 # T1 stretch: signed in as the only-invited user, the home screen must not offer the space filter.
 appId: ca.gureet.stonechat.debug
 ---
+# The push error dialog (no UnifiedPush distributor) hides the home screen until dismissed.
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    id: "dialog-positive"
+    optional: true
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 120000

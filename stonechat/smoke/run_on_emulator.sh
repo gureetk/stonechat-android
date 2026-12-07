@@ -38,6 +38,9 @@ done < <(env)
 
 dump_screen() { # dump_screen label
   echo "--- screen after $1"
+  # Delete the old dump first: round 4 printed a stale file for the second user when the new dump failed.
+  adb shell rm -f /sdcard/ui.xml
+  rm -f "$OUT/ui-$1.xml"
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || { sleep 3; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; }
   adb pull /sdcard/ui.xml "$OUT/ui-$1.xml" > /dev/null 2>&1
   python3 -I "$HERE/screen_text.py" "$OUT/ui-$1.xml"

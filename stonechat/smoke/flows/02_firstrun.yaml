@@ -13,7 +13,7 @@ appId: ca.gureet.stonechat.debug
     text: "Wait"
     optional: true
 - extendedWaitUntil:
-    visible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*"
+    visible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*|Error"
     timeout: 120000
 - runFlow:
     when:
