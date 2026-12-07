@@ -314,6 +314,71 @@ class DefaultBridgeRegistryLeftRoomsTest {
     }
 
     @Test
+    fun `a bridge removed during a refresh is not used by that refresh's membership pass, or by later ones`() = runTest {
+        val manual = "https://bridges.example.org/telegram"
+        directory.discoverResult = DiscoveryResult.CouldNotAsk
+        directory.manualUrls = listOf(manual)
+        directory.whoamiResults[manual] = BridgeResult.Success(aWhoami(networkId = "telegram", name = "Telegram"))
+        gateway.memberships[A_SPACE_ID] = RoomMembership.INVITED
+        val registry = createRegistry()
+        val gate = CompletableDeferred<Unit>()
+        directory.whoamiGate = gate
+        val running = async { registry.refresh() }
+        runCurrent()
+        directory.manualUrls = emptyList()
+        registry.forgetBridge(manual)
+        gate.complete(Unit)
+        val result = running.await()
+        assertThat(result.reachableBridgeCount).isEqualTo(0)
+        assertThat(result.bridgeCount).isEqualTo(0)
+        registry.refreshMemberships()
+        // The removed bridge's space was never joined.
+        assertThat(gateway.joinCalls).isEmpty()
+    }
+
+    @Test
+    fun `a chat the space lists before its invite has synced is waited for, then accepted`() = runTest {
+        val registry = createRegistry()
+        withJoinedSpaceListing(1)
+        val first = registry.refresh()
+        assertThat(gateway.joinCalls).isEmpty()
+        assertThat(first.chatsWaitingForInvite).isEqualTo(1)
+        assertThat(first.needsAnotherRefresh).isTrue()
+
+        // The invite arrives; the space's rooms did not change, so only the caller's retry finds it.
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        val second = registry.refreshMemberships()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(second.chatsWaitingForInvite).isEqualTo(0)
+        assertThat(second.needsAnotherRefresh).isFalse()
+    }
+
+    @Test
+    fun `chats joined in earlier batches are remembered when the pass is stopped between batches`() = runTest {
+        val memory = aMemory()
+        val registry = DefaultBridgeRegistry(
+            directory = directory,
+            gateway = gateway,
+            store = null,
+            scope = backgroundScope,
+            config = RegistryConfig(joinBatchSize = 1, pauseBetweenBatchesMs = 10_000, saveDelayMs = 100),
+            leftRooms = memory,
+        )
+        withJoinedSpaceListing(1, 2)
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        gateway.memberships[room(2)] = RoomMembership.INVITED
+        val pass = async { registry.refresh() }
+        runCurrent()
+        // The first batch is joined; the pass waits before the second.
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        registry.cancelRefresh()
+        assertThat(pass.await().cancelled).isTrue()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(memory.wasJoined(room(1))).isTrue()
+        assertThat(memory.wasJoined(room(2))).isFalse()
+    }
+
+    @Test
     fun `a membership pass asked during a full refresh gets its own pass afterwards`() = runTest {
         val registry = createRegistry()
         withJoinedSpaceListing(1)

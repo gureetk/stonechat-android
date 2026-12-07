@@ -25,6 +25,7 @@ import ca.gureet.stonechat.features.networks.impl.di.NetworksSession
 import ca.gureet.stonechat.features.networks.impl.di.SessionNetworksBackend
 import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import ca.gureet.stonechat.features.networks.impl.manual.AddBridgeResult
+import ca.gureet.stonechat.features.networks.impl.manual.MAX_MANUAL_BRIDGES
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.architecture.Presenter
 import kotlinx.collections.immutable.toImmutableList
@@ -117,6 +118,8 @@ internal class NetworksScreenPresenter(
                         url == null -> NetworksDialog.EnterBridgeAddress(event.address, AddressError.NOT_HTTPS_URL)
                         url in manualBridgeUrls || backend.isListed(url) ->
                             NetworksDialog.EnterBridgeAddress(event.address, AddressError.ALREADY_LISTED)
+                        // No confirmation for an address that could not be added anyway.
+                        manualBridgeUrls.size >= MAX_MANUAL_BRIDGES -> NetworksDialog.EnterBridgeAddress(event.address, AddressError.TOO_MANY)
                         else -> NetworksDialog.ConfirmBridgeAddress(url)
                     }
                 }

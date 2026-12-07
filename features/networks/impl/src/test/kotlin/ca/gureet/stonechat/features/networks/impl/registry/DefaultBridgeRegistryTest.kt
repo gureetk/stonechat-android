@@ -151,9 +151,18 @@ class DefaultBridgeRegistryTest {
         val result = registry.refresh()
         assertThat(gateway.joinCalls).containsExactly(room(1))
         assertThat(result.invitesAccepted).isEqualTo(1)
-        // Not counted as remaining, or the caller would refresh for ever.
+        // Invites from someone else are not counted as remaining, or the caller would refresh for ever.
         assertThat(result.invitesRemaining).isEqualTo(0)
-        assertThat(result.needsAnotherRefresh).isFalse()
+        // An unknown inviter may only not have synced yet: the caller asks again, a bounded number of times.
+        assertThat(result.chatsWaitingForInvite).isEqualTo(1)
+        assertThat(result.needsAnotherRefresh).isTrue()
+
+        // Once the invite's sender is known to be someone else, nothing is left to wait for.
+        gateway.inviters[room(4)] = UserId("@stranger:example.org")
+        val again = registry.refreshMemberships()
+        assertThat(again.chatsWaitingForInvite).isEqualTo(0)
+        assertThat(again.needsAnotherRefresh).isFalse()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
     }
 
     @Test

@@ -14,6 +14,7 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.di.FakeNetworksBackend
 import ca.gureet.stonechat.features.networks.impl.manual.AddBridgeResult
+import ca.gureet.stonechat.features.networks.impl.manual.MAX_MANUAL_BRIDGES
 import ca.gureet.stonechat.features.networks.test.aNetwork
 import com.google.common.truth.Truth.assertThat
 import io.element.android.tests.testutils.test
@@ -147,6 +148,18 @@ class NetworksListPresenterTest {
         NetworksScreenPresenter(backend).test {
             awaitItem().eventSink(NetworksListEvent.SubmitBridgeAddress("  bridges.example.org/telegram "))
             awaitState { it.dialog == NetworksDialog.ConfirmBridgeAddress(TELEGRAM) }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.addCalls).isEmpty()
+    }
+
+    @Test
+    fun `with the most manual bridges already added, a new address is refused before any confirmation`() = runTest {
+        val backend = FakeNetworksBackend(isListedResult = { false })
+        backend.manualBridgeUrls.value = List(MAX_MANUAL_BRIDGES) { "https://bridges.example.org/manual-$it" }
+        NetworksScreenPresenter(backend).test {
+            awaitItem().eventSink(NetworksListEvent.SubmitBridgeAddress(TELEGRAM))
+            awaitState { it.dialog == NetworksDialog.EnterBridgeAddress(TELEGRAM, AddressError.TOO_MANY) }
             cancelAndIgnoreRemainingEvents()
         }
         assertThat(backend.addCalls).isEmpty()

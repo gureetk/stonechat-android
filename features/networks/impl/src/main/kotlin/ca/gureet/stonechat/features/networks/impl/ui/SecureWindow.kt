@@ -12,7 +12,8 @@ import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import java.util.WeakHashMap
 
 /**
@@ -23,9 +24,10 @@ import java.util.WeakHashMap
  * older while a PIN is set up. So the flag is counted per window ([SecureWindowFlag]), and it is cleared only by the
  * last secure screen to go away, and only when it was not already set before the first one came.
  *
- * Element's handler also clears the flag when no PIN is set, as the activity starts. In case that lands after this
- * screen came up (a screen restored after the app was stopped), the flag is set again whenever [content] changes
- * while [enabled]: pass what is shown, so that each new QR code or code checks the flag.
+ * Element's handler also clears the flag when no PIN is set, as the activity starts, and that can land after this
+ * screen came up (a screen restored after the app was stopped, slow preferences at start). So while [enabled], the
+ * flag is checked again at once whenever [content] changes (pass what is shown: each new QR code or code), and every
+ * [REASSERT_INTERVAL_MS] while the same code stays on screen. A check is one read of the window's flags.
  */
 @Composable
 fun SecureWindow(enabled: Boolean, content: Any? = null) {
@@ -36,11 +38,20 @@ fun SecureWindow(enabled: Boolean, content: Any? = null) {
             if (enabled) SecureWindowFlag.release(window.asFlagWindow())
         }
     }
-    // Runs after each recomposition of this function, so at least whenever [content] changes.
-    SideEffect {
-        if (enabled) SecureWindowFlag.reassert(window.asFlagWindow())
+    // Keyed on [content], so it runs again for each new code. (An effect, not a SideEffect: Compose may skip this
+    // function when only [content] changes, because the body reads nothing else of it.)
+    LaunchedEffect(window, enabled, content) {
+        if (!enabled) return@LaunchedEffect
+        val flagWindow = window.asFlagWindow()
+        while (true) {
+            SecureWindowFlag.reassert(flagWindow)
+            delay(REASSERT_INTERVAL_MS)
+        }
     }
 }
+
+/** How often a secure screen checks that nothing else cleared the flag. */
+internal const val REASSERT_INTERVAL_MS = 500L
 
 /** What [SecureWindowFlag] needs from a [Window], so that the counting can be unit-tested without Android. */
 internal interface FlagWindow {

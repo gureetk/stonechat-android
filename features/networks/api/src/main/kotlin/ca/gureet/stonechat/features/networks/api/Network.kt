@@ -148,6 +148,8 @@ data class RefreshResult(
     val spacesWaitingForRooms: Int = 0,
     /** Logins on reachable bridges for which the bridge has not made a space yet (it does once the login connects). */
     val loginsWithoutSpace: Int = 0,
+    /** Rooms of joined bridge spaces whose invite sync has not delivered yet (no membership, or no inviter yet). */
+    val chatsWaitingForInvite: Int = 0,
 ) {
     /**
      * True when calling [BridgeRegistry.refresh] again soon may make progress. Some causes (a space sync never
@@ -155,7 +157,7 @@ data class RefreshResult(
      */
     val needsAnotherRefresh: Boolean
         get() = spacesJoined > 0 || spacesPending > 0 || invitesRemaining > 0 || joinedRoomsUnavailable ||
-            spacesWaitingForRooms > 0 || loginsWithoutSpace > 0
+            spacesWaitingForRooms > 0 || loginsWithoutSpace > 0 || chatsWaitingForInvite > 0
 }
 
 enum class DiscoveryOutcome {

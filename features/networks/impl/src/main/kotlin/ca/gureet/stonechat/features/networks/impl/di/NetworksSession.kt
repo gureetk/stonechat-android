@@ -32,8 +32,6 @@ import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
 import java.io.File
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Everything of the networks feature that exists once per session, built once.
@@ -100,16 +98,12 @@ class NetworksSession(
     /** The registry as its public interface, for [SessionBridgeRegistry]. */
     internal val publicRegistry: BridgeRegistry get() = registry
 
-    /** Login IDs to sign in again, by a random key. In memory only: login IDs can be phone numbers. */
-    private val reconnectLoginIds = ConcurrentHashMap<String, String>()
+    /** Login IDs to sign in again, in memory only. See [ReconnectKeys]. */
+    private val reconnectKeys = ReconnectKeys()
 
     /** Keeps [loginId] in memory and gives a random key that stands for it in navigation state. */
-    internal fun rememberReconnectLoginId(loginId: String): String {
-        val key = UUID.randomUUID().toString()
-        reconnectLoginIds[key] = loginId
-        return key
-    }
+    internal fun rememberReconnectLoginId(loginId: String): String = reconnectKeys.remember(loginId)
 
     /** The login ID behind a key from [rememberReconnectLoginId], or null when it is not known (for example after the app was restarted). */
-    internal fun reconnectLoginId(key: String): String? = reconnectLoginIds[key]
+    internal fun reconnectLoginId(key: String): String? = reconnectKeys.loginId(key)
 }

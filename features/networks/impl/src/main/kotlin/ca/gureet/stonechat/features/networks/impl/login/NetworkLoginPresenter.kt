@@ -78,6 +78,8 @@ internal enum class BridgeCheck { READY, CHECKING, UNAVAILABLE }
  * - "Sign in again" restored after the app was stopped shows [LoginScreenStep.ReconnectLost] and starts nothing.
  * - "No way to sign in" is shown only while no login runs: a refresh that empties the flows mid-login does not hide a
  *   QR code that is still valid.
+ * - A choice or a retry is taken only while no login is starting or waiting, so a quick second tap cannot stop the
+ *   login the first tap started.
  */
 internal class LoginScreenPresenter(
     private val bridgeUrl: String,
@@ -86,7 +88,10 @@ internal class LoginScreenPresenter(
     private val backend: NetworksBackend,
     /** Outlives the screen: ending a login on the bridge runs here. */
     private val cleanupScope: CoroutineScope,
-    private val runnerFactory: (CoroutineScope) -> LoginRunner = { scope -> LoginRunner(backend.loginApi, bridgeUrl, scope, cleanupScope) },
+    private val runnerFactory: (CoroutineScope) -> LoginRunner = { scope ->
+        // The refresh after a completed login starts from the runner: the screen may be in the background by then.
+        LoginRunner(backend.loginApi, bridgeUrl, scope, cleanupScope, onCompleted = backend::requestRefresh)
+    },
 ) : Presenter<NetworkLoginState> {
     @Composable
     override fun present(): NetworkLoginState {
@@ -95,7 +100,12 @@ internal class LoginScreenPresenter(
         DisposableEffect(runner) { onDispose { runner.abandon() } }
 
         var completed by rememberSaveable { mutableStateOf(false) }
-        var bridgeCheck by remember { mutableStateOf(if (backend.isListed(bridgeUrl)) BridgeCheck.READY else BridgeCheck.CHECKING) }
+        // Ready only when the bridge is listed and its answer to `whoami` is known: discovery lists a bridge before the
+        // refresh has asked it, and without its answer the screen would show "no way to sign in" for a moment.
+        var bridgeCheck by remember {
+            val known = backend.isListed(bridgeUrl) && backend.networks.value.any { it.bridgeUrl == bridgeUrl }
+            mutableStateOf(if (known) BridgeCheck.READY else BridgeCheck.CHECKING)
+        }
         var checkAttempt by remember { mutableIntStateOf(0) }
 
         val networks by backend.networks.collectAsState()
@@ -118,26 +128,31 @@ internal class LoginScreenPresenter(
 
         // With one way to sign in, start it straight away.
         val singleFlowId = flows.singleOrNull()?.id
-        LaunchedEffect(singleFlowId, canStart) {
+        // Keyed on Idle too: back to Idle (another way chosen) after the flows went down to one starts that one.
+        val isIdle = progress == LoginProgress.Idle
+        LaunchedEffect(singleFlowId, canStart, isIdle) {
             if (singleFlowId != null && canStart && runner.state.value == LoginProgress.Idle) {
                 runner.start(singleFlowId, existingLoginId)
             }
         }
         LaunchedEffect(progress) {
-            if (progress == LoginProgress.Completed && !completed) {
-                completed = true
-                backend.requestRefresh()
-            }
+            // Saved for a recreated screen. The refresh was already asked for by the runner.
+            if (progress == LoginProgress.Completed) completed = true
         }
 
         fun handleEvent(event: NetworkLoginEvent) {
             when (event) {
                 is NetworkLoginEvent.ChooseFlow -> {
-                    if (canStart && flows.any { it.id == event.flowId }) runner.start(event.flowId, existingLoginId)
+                    if (canStart && runner.state.value == LoginProgress.Idle && flows.any { it.id == event.flowId }) {
+                        runner.start(event.flowId, existingLoginId)
+                    }
                 }
                 // Back to Idle, which shows the list of ways to sign in.
                 NetworkLoginEvent.ChooseAnotherFlow -> runner.abandon()
-                NetworkLoginEvent.Retry -> if (bridgeCheck == BridgeCheck.UNAVAILABLE) checkAttempt++ else if (canStart) runner.retry()
+                NetworkLoginEvent.Retry -> when {
+                    bridgeCheck == BridgeCheck.UNAVAILABLE -> checkAttempt++
+                    canStart && runner.state.value.mayStartAgain() -> runner.retry()
+                }
             }
         }
 
@@ -152,11 +167,16 @@ internal class LoginScreenPresenter(
         return NetworkLoginState(
             networkName = network?.name.orEmpty(),
             flows = flows,
+            // Another way to sign in is offered only where the bridge can be asked.
+            canChooseAnotherFlow = flows.size > 1 && bridgeCheck == BridgeCheck.READY,
             step = step,
             eventSink = ::handleEvent,
         )
     }
 }
+
+/** Nothing is starting or waiting. Read from the runner, not from the last composition, so a second tap sees the first. */
+private fun LoginProgress.mayStartAgain() = this == LoginProgress.Idle || this is LoginProgress.Failed || this is LoginProgress.StepNotSupported
 
 internal fun LoginProgress.toScreenStep(hasSeveralFlows: Boolean): LoginScreenStep = when (this) {
     LoginProgress.Idle -> if (hasSeveralFlows) LoginScreenStep.ChooseFlow else LoginScreenStep.Starting

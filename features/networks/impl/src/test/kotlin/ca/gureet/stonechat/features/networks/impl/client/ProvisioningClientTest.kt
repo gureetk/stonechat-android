@@ -500,9 +500,10 @@ class ProvisioningClientTest {
         assertThat(server.requestCount).isEqualTo(0)
         // Unsafe forms are still refused.
         assertThat(guarded.probeWhoami("https://user:pass@bridges.example.org")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
-        // An https address that is not listed is really asked (nothing listens on port 1 here), unlike whoami().
+        // An https address that is not listed is really asked, unlike whoami(). Nothing listens on port 1 here, so the
+        // attempt fails, whether refused or timed out; what matters is that it was not refused before sending.
         assertThat(guarded.whoami("https://127.0.0.1:1")).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
-        assertThat(guarded.probeWhoami("https://127.0.0.1:1")).isEqualTo(BridgeResult.Failure(BridgeError.Unreachable))
+        assertThat(guarded.probeWhoami("https://127.0.0.1:1")).isNotEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
     }
 
     @Test

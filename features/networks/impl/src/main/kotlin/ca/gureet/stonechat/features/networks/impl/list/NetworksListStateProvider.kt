@@ -16,7 +16,12 @@ class NetworksListStateProvider : PreviewParameterProvider<NetworksListState> {
         get() = sequenceOf(
             aNetworksListState(),
             aNetworksListState(connected = persistentListOf(), needsAttention = persistentListOf(), isRefreshing = true),
-            aNetworksListState(connected = persistentListOf(), needsAttention = persistentListOf(), available = persistentListOf(), emptyReason = EmptyReason.NONE_PUBLISHED),
+            aNetworksListState(
+                connected = persistentListOf(),
+                needsAttention = persistentListOf(),
+                available = persistentListOf(),
+                emptyReason = EmptyReason.NONE_PUBLISHED,
+            ),
             aNetworksListState(
                 connected = persistentListOf(),
                 needsAttention = persistentListOf(),

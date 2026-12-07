@@ -181,6 +181,8 @@ class NetworkLoginPresenterTest {
             awaitStep { it is LoginScreenStep.ShowQrCode }
             backend.networks.value = emptyList()
             val state = awaitStep { true }
+            // This is the state after the refresh: the flows are gone, the QR code stays.
+            assertThat(state.flows).isEmpty()
             assertThat(state.step).isInstanceOf(LoginScreenStep.ShowQrCode::class.java)
             cancelAndIgnoreRemainingEvents()
         }
@@ -221,6 +223,71 @@ class NetworkLoginPresenterTest {
             cancelAndIgnoreRemainingEvents()
         }
         assertThat(backend.loginApi.startCalls).hasSize(2)
+    }
+
+    @Test
+    fun `a quick second choice does not stop the login the first one started`() = runTest {
+        val backend = FakeNetworksBackend(listOf(twoFlows))
+        backend.loginApi.startResults += BridgeResult.Success(aDisplayStep())
+        backend.loginApi.startGate = CompletableDeferred()
+        aPresenter(backend).test {
+            val choose = awaitStep { it == LoginScreenStep.ChooseFlow }
+            // Two taps before the screen has redrawn.
+            choose.eventSink(NetworkLoginEvent.ChooseFlow("qr"))
+            choose.eventSink(NetworkLoginEvent.ChooseFlow("phone"))
+            runCurrent()
+            backend.loginApi.startGate?.complete(Unit)
+            awaitStep { it is LoginScreenStep.ShowQrCode }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.loginApi.startCalls).containsExactly("qr" to null)
+    }
+
+    @Test
+    fun `try again is taken once while the new login is starting`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        backend.loginApi.startResults += BridgeResult.Failure(BridgeError.Unreachable)
+        backend.loginApi.startResults += BridgeResult.Success(aDisplayStep())
+        aPresenter(backend).test {
+            val failed = awaitStep { it is LoginScreenStep.Failed }
+            backend.loginApi.startGate = CompletableDeferred()
+            failed.eventSink(NetworkLoginEvent.Retry)
+            failed.eventSink(NetworkLoginEvent.Retry)
+            runCurrent()
+            backend.loginApi.startGate?.complete(Unit)
+            awaitStep { it is LoginScreenStep.ShowQrCode }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.loginApi.startCalls).hasSize(2)
+    }
+
+    @Test
+    fun `a bridge that cannot be reached offers no other way to sign in`() = runTest {
+        val backend = FakeNetworksBackend(listOf(twoFlows), isListedResult = { false })
+        aPresenter(backend).test {
+            val failed = awaitStep { it is LoginScreenStep.Failed }
+            assertThat(failed.flows).hasSize(2)
+            assertThat(failed.canChooseAnotherFlow).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a listed bridge whose answer is not known yet is refreshed first, without showing no way to sign in`() = runTest {
+        val backend = FakeNetworksBackend(emptyList())
+        backend.refreshGate = CompletableDeferred()
+        backend.onRefresh = { backend.networks.value = listOf(oneFlow) }
+        backend.loginApi.startResults += BridgeResult.Success(aDisplayStep())
+        aPresenter(backend).test {
+            assertThat(awaitItem().step).isEqualTo(LoginScreenStep.Starting)
+            runCurrent()
+            assertThat(backend.refreshCount).isEqualTo(1)
+            backend.refreshGate?.complete(Unit)
+            // Every state on the way is "starting" until the QR code: never "no way to sign in".
+            val shown = awaitStep { it != LoginScreenStep.Starting }
+            assertThat(shown.step).isInstanceOf(LoginScreenStep.ShowQrCode::class.java)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

@@ -14,8 +14,10 @@ import ca.gureet.stonechat.features.networks.impl.client.DisplayType
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,10 +76,17 @@ private const val MAX_BRIDGE_MESSAGE = 300
 
 /**
  * The most characters of QR data shown. A QR code holds at most 2,953 bytes (version 40, the lowest error correction,
- * which ZXing uses by default), and ZXing writes one byte per character by default. Longer data cannot be drawn, and
- * would throw inside the composition.
+ * which ZXing uses by default). Element's `QrCodeImage` gives ZXing no character set, so ZXing writes ISO-8859-1, one
+ * byte per character, whatever the text (the owner's second audit ran ZXing 3.5.4 on 2,953 ASCII, Latin-1, emoji and
+ * Kanji characters: all drew, 2,954 threw). Longer data cannot be drawn, and would throw inside the composition.
  */
 internal const val MAX_QR_DATA_CHARS = 2_953
+
+/**
+ * QR data that ZXing can draw as it is. A character beyond ISO-8859-1 would be drawn as "?", a code that cannot work,
+ * so such data is refused instead. Bridges send ASCII (WhatsApp and Signal do).
+ */
+internal fun isDrawableQrData(data: String?): Boolean = data != null && data.length <= MAX_QR_DATA_CHARS && data.all { it <= '\u00FF' }
 
 /**
  * Runs one login on one bridge: starts it, shows each display-and-wait step and waits for the bridge to move on, until
@@ -90,6 +99,8 @@ internal const val MAX_QR_DATA_CHARS = 2_953
  *   tight loop, and one login makes at most [maxWaitCalls] waits before it ends as expired.
  * - Whenever a run ends without completing (it failed, reached a step Stonechat cannot run, or was stopped by [abandon]
  *   or a new [start]), the login process it opened is ended on the bridge from [cleanupScope], which outlives the screen.
+ *   The bridge opens the process before it answers the start call, so that call runs in [cleanupScope] too: a run
+ *   stopped while it is in flight ends the process once the answer arrives.
  *
  * Nothing is logged except the step's type and the outcome. The QR data and codes are never logged.
  */
@@ -103,6 +114,11 @@ internal class LoginRunner(
     private val minWaitIntervalMs: Long = 2_000,
     /** Milliseconds from any fixed point. Tests pass the test scheduler's virtual time. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /**
+     * Called from the runner itself when the login completes, not from the screen: the screen does not recompose while
+     * the app is in the background, which is where a pairing-code login usually completes.
+     */
+    private val onCompleted: () -> Unit = {},
 ) {
     private val progress = MutableStateFlow<LoginProgress>(LoginProgress.Idle)
     val state: StateFlow<LoginProgress> = progress.asStateFlow()
@@ -146,11 +162,38 @@ internal class LoginRunner(
         }
     }
 
+    /**
+     * Starts the login in [cleanupScope], so that the answer is never lost: if this run is stopped while the call is in
+     * flight, the process the bridge opened is ended as soon as the answer comes.
+     */
+    private suspend fun startProcess(flowId: String, existingLoginId: String?): BridgeResult<LoginStep>? {
+        val started: Deferred<BridgeResult<LoginStep>?> = cleanupScope.async {
+            try {
+                api.startLogin(bridgeUrl, flowId, existingLoginId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // Never let a bug here fail the session's scope.
+                Timber.tag(TAG).d("login failed to start: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+        return try {
+            started.await()
+        } catch (e: CancellationException) {
+            cleanupScope.launch {
+                val step = (started.await() as? BridgeResult.Success)?.value
+                if (step != null && step !is LoginStep.Complete) endProcess(step.loginId)
+            }
+            throw e
+        }
+    }
+
     private suspend fun run(flowId: String, existingLoginId: String?) {
         // The login process the bridge has open for this run. Ended in `finally` unless the login completed.
         var openProcessId: String? = null
         try {
-            var result = api.startLogin(bridgeUrl, flowId, existingLoginId)
+            var result = startProcess(flowId, existingLoginId) ?: return fail(LoginFailure.Unknown, "login failed: start")
             var timeoutsInARow = 0
             var waitCalls = 0
             var lastWaitAt: Long? = null
@@ -166,8 +209,8 @@ internal class LoginRunner(
                 openProcessId = step.loginId
                 when (step) {
                     is LoginStep.DisplayAndWait -> {
-                        if (step.displayType == DisplayType.QR && (step.data?.length ?: 0) > MAX_QR_DATA_CHARS) {
-                            return fail(LoginFailure.NotSupported, "login failed: QR data too long to draw")
+                        if (step.displayType == DisplayType.QR && !step.data.isNullOrEmpty() && !isDrawableQrData(step.data)) {
+                            return fail(LoginFailure.NotSupported, "login failed: QR data cannot be drawn")
                         }
                         if ((progress.value as? LoginProgress.Waiting)?.step != step) {
                             Timber.tag(TAG).d("login step: display_and_wait ${step.displayType}")
@@ -195,6 +238,7 @@ internal class LoginRunner(
                         openProcessId = null
                         Timber.tag(TAG).d("login step: complete")
                         progress.value = LoginProgress.Completed
+                        onCompleted()
                         return
                     }
                     is LoginStep.UserInput -> return notSupported("user_input")

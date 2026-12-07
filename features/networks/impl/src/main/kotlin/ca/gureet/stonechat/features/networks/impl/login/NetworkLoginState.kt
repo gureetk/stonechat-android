@@ -15,11 +15,10 @@ data class NetworkLoginState(
     /** The ways to sign in that Stonechat supports, in the bridge's order. */
     val flows: ImmutableList<LoginFlowItem>,
     val step: LoginScreenStep,
-    val eventSink: (NetworkLoginEvent) -> Unit,
-) {
     /** True when the person can go back to choosing another way to sign in. */
-    val canChooseAnotherFlow: Boolean get() = flows.size > 1
-}
+    val canChooseAnotherFlow: Boolean = flows.size > 1,
+    val eventSink: (NetworkLoginEvent) -> Unit,
+)
 
 data class LoginFlowItem(
     val id: String,

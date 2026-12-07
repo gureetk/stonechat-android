@@ -120,13 +120,11 @@ internal class DefaultBridgeRegistry(
 
     /**
      * Bridges the user removed by hand in this run. Kept off the list, also when a refresh that was already running
-     * writes its older answers, until discovery or the manual list names them again.
+     * writes its older answers, until discovery or the manual list names them again. Guarded by [refreshLock].
      */
-    @Volatile
     private var forgotten: Set<String> = emptySet()
 
-    /** The networks that answered `whoami` in the last refresh of this run. Null before the first one. */
-    @Volatile
+    /** The networks that answered `whoami` in the last refresh of this run. Null before the first one. Guarded by [refreshLock]. */
     private var reachableThisRun: List<Network>? = null
     private val saveLock = Any()
     private var saveJob: Job? = null
@@ -215,9 +213,12 @@ internal class DefaultBridgeRegistry(
      * cannot be asked would keep showing it. It comes back only when discovery or the manual list names it again.
      */
     suspend fun forgetBridge(bridgeUrl: String) {
-        forgotten = forgotten + bridgeUrl
-        synchronized(refreshLock) { reachableThisRun = reachableThisRun?.filter { it.bridgeUrl != bridgeUrl } }
-        updateNetworks(networksState.value)
+        synchronized(refreshLock) {
+            forgotten = forgotten + bridgeUrl
+            reachableThisRun = reachableThisRun?.filter { it.bridgeUrl != bridgeUrl }
+        }
+        // Filters the list as it is when the lock is taken, not a copy read before: a refresh may write in between.
+        updateNetworks { current -> current }
     }
 
     private suspend fun await(job: Deferred<RefreshResult>): RefreshResult {
@@ -258,7 +259,7 @@ internal class DefaultBridgeRegistry(
             DiscoveryResult.CouldNotAsk -> {
                 lastDiscovery = DiscoveryOutcome.COULD_NOT_ASK
                 val manual = directory.manualBridgeUrls()
-                forgotten = forgotten - manual.toSet()
+                synchronized(refreshLock) { forgotten = forgotten - manual.toSet() }
                 if (manual.isEmpty()) {
                     return RefreshResult(discovery = DiscoveryOutcome.COULD_NOT_ASK, bridgeCount = networksState.value.size)
                 }
@@ -267,13 +268,13 @@ internal class DefaultBridgeRegistry(
             }
             DiscoveryResult.NonePublished -> {
                 lastDiscovery = DiscoveryOutcome.NONE_PUBLISHED
-                updateNetworks(emptyList())
-                reachableThisRun = emptyList()
+                updateNetworks { emptyList() }
+                synchronized(refreshLock) { reachableThisRun = emptyList() }
                 return RefreshResult(discovery = DiscoveryOutcome.NONE_PUBLISHED)
             }
             is DiscoveryResult.Found -> {
                 lastDiscovery = DiscoveryOutcome.FOUND
-                forgotten = forgotten - found.bridgeUrls.toSet()
+                synchronized(refreshLock) { forgotten = forgotten - found.bridgeUrls.toSet() }
                 found.bridgeUrls
             }
         }
@@ -291,19 +292,16 @@ internal class DefaultBridgeRegistry(
                 null -> (previous[url] ?: placeholderNetwork(url)).copy(reachability = BridgeReachability.UNREACHABLE)
             }
         }
-        val networks = if (onlyManual) {
-            networksState.value.filter { it.bridgeUrl !in urls } + asked
-        } else {
-            asked
-        }
-        updateNetworks(networks)
+        // With only the manual bridges asked, the other bridges keep what is known of them.
+        val shown = updateNetworks { current -> if (onlyManual) current.filter { it.bridgeUrl !in urls } + asked else asked }
         val answered = asked.filter { it.reachability == BridgeReachability.REACHABLE }
-        // With only the manual bridges asked, the bridges that answered earlier in this run stay trusted.
-        val gone = forgotten
-        val reachable = (if (onlyManual) reachableThisRun.orEmpty().filter { it.bridgeUrl !in urls } + answered else answered)
-            .filter { it.bridgeUrl !in gone }
-        reachableThisRun = reachable
-        return membershipPass(reachable, bridgeCount = networks.size)
+        // With only the manual bridges asked, the bridges that answered earlier in this run stay trusted. Read and
+        // written in one lock with the forgotten bridges, so a bridge removed meanwhile does not come back.
+        val reachable = synchronized(refreshLock) {
+            val previouslyReachable = if (onlyManual) reachableThisRun.orEmpty().filter { it.bridgeUrl !in urls } else emptyList()
+            (previouslyReachable + answered).filter { it.bridgeUrl !in forgotten }.also { reachableThisRun = it }
+        }
+        return membershipPass(reachable, bridgeCount = shown.size)
     }
 
     /** Joins spaces and accepts chat invites for [reachable], the networks that answered `whoami` in this run. */
@@ -319,6 +317,7 @@ internal class DefaultBridgeRegistry(
             invitesRemaining = membership.invitesRemaining,
             joinedRoomsUnavailable = membership.joinedRoomsUnavailable,
             spacesWaitingForRooms = membership.spacesWaitingForRooms,
+            chatsWaitingForInvite = membership.chatsWaitingForInvite,
             // The bridge makes a login's space once the login has connected.
             loginsWithoutSpace = reachable.sumOf { network -> network.logins.count { it.spaceRoomId == null } },
         )
@@ -331,6 +330,7 @@ internal class DefaultBridgeRegistry(
         val invitesRemaining: Int = 0,
         val joinedRoomsUnavailable: Boolean = false,
         val spacesWaitingForRooms: Int = 0,
+        val chatsWaitingForInvite: Int = 0,
     )
 
     /**
@@ -402,27 +402,34 @@ internal class DefaultBridgeRegistry(
         }
         leftRooms?.rememberJoined(joinedChats)
         val invitedRooms = mutableListOf<RoomId>()
+        // Rooms a bridge space lists before sync has delivered the user's invite to them: a space's `m.space.child`
+        // can arrive first. They are counted, so the caller refreshes again (a bounded number of times) instead of
+        // waiting for a change of the space's rooms that will not come.
+        var chatsWaitingForInvite = 0
         for (room in candidates.keys) {
             if (isRememberedLeft(room)) continue
             when (gateway.membership(room)) {
                 RoomMembership.INVITED -> if (wasJoined(room)) newlyLeft += room else invitedRooms += room
                 RoomMembership.LEFT, RoomMembership.BANNED -> newlyLeft += room
-                else -> Unit
+                null -> chatsWaitingForInvite++
+                RoomMembership.JOINED, RoomMembership.KNOCKED -> Unit
             }
         }
         leftRooms?.rememberLeft(newlyLeft)
         if (newlyLeft.isNotEmpty()) Timber.tag(TAG).i("${newlyLeft.size} bridge rooms the user left are not joined again")
-        val invited = invitedRooms.filter { room -> gateway.inviter(room)?.let { it in candidates.getValue(room) } == true }
-        if (invited.size < invitedRooms.size) {
-            Timber.tag(TAG).i("left ${invitedRooms.size - invited.size} invites in bridge spaces alone: not sent by the bridge bot")
-        }
+        val inviters = invitedRooms.associateWith { gateway.inviter(it) }
+        // The inviter is not known yet (sync has not delivered the invite's event): ask again later, as above.
+        chatsWaitingForInvite += inviters.count { it.value == null }
+        val invited = invitedRooms.filter { room -> inviters[room]?.let { it in candidates.getValue(room) } == true }
+        val notFromBot = inviters.count { (room, inviter) -> inviter != null && inviter !in candidates.getValue(room) }
+        if (notFromBot > 0) Timber.tag(TAG).i("left $notFromBot invites in bridge spaces alone: not sent by the bridge bot")
         var accepted = 0
         var skipped = 0
-        val seenJoinedChats = mutableListOf<RoomId>()
         invited.take(config.maxJoinsPerRefresh).chunked(config.joinBatchSize).forEachIndexed { index, batch ->
             if (index > 0) delay(config.pauseBetweenBatchesMs)
             // Each join checks again that the user has not declined the invite in the meantime (see joinWithRetry).
             val results = coroutineScope { batch.map { room -> async { room to joinWithRetry(room) } }.awaitAll() }
+            val seenJoinedChats = mutableListOf<RoomId>()
             for ((room, result) in results) {
                 when (result) {
                     JoinResult.JOINED_SEEN -> {
@@ -434,8 +441,9 @@ internal class DefaultBridgeRegistry(
                     JoinResult.NOT_JOINED -> Unit
                 }
             }
+            // Remembered after each batch, so a pass stopped between batches keeps what the earlier ones joined.
+            leftRooms?.rememberJoined(seenJoinedChats)
         }
-        leftRooms?.rememberJoined(seenJoinedChats)
         if (invited.isNotEmpty()) Timber.tag(TAG).d("accepted $accepted of ${invited.size} bridge invites")
         return MembershipCounts(
             spacesJoined = spacesJoined,
@@ -443,6 +451,7 @@ internal class DefaultBridgeRegistry(
             invitesAccepted = accepted,
             invitesRemaining = invited.size - accepted - skipped,
             spacesWaitingForRooms = spacesWaitingForRooms,
+            chatsWaitingForInvite = chatsWaitingForInvite,
         )
     }
 
@@ -492,16 +501,24 @@ internal class DefaultBridgeRegistry(
         scheduleSave()
     }
 
-    private suspend fun updateNetworks(all: List<Network>) {
-        val gone = forgotten
-        val networks = if (gone.isEmpty()) all else all.filter { it.bridgeUrl !in gone }
-        stateMutex.withLock {
+    /**
+     * Sets the list to what [update] makes of the current one, without the forgotten bridges, and returns it. Both are
+     * read while [stateMutex] is held, so a [forgetBridge] and a refresh that run at the same time cannot undo each
+     * other's change.
+     */
+    private suspend fun updateNetworks(update: (current: List<Network>) -> List<Network>): List<Network> {
+        val networks = stateMutex.withLock {
+            val gone = synchronized(refreshLock) { forgotten }
+            val all = update(networksState.value)
+            val networks = if (gone.isEmpty()) all else all.filter { it.bridgeUrl !in gone }
             networksState.value = networks
             hiddenState.value = networks.mapNotNull { it.managementRoomId }.toSet()
             botsState.value = networks.mapNotNull { it.botUserId }.toSet()
             rebuildIndex()
+            networks
         }
         scheduleSave()
+        return networks
     }
 
     /** Call with [stateMutex] held. */

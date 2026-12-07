@@ -52,7 +52,10 @@ class NetworksFlowNode(
          * are kept in memory ([NetworksSession.reconnectLoginId]) and never written to saved state.
          */
         @Parcelize
-        data class Login(val bridgeUrl: String, val reconnectKey: String?) : NavTarget
+        data class Login(val bridgeUrl: String, val reconnectKey: String?) : NavTarget {
+            // Element's navigation logs targets when they are popped. Bridge addresses stay out of logs.
+            override fun toString() = "Login(reconnect=${reconnectKey != null})"
+        }
     }
 
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
@@ -68,13 +71,7 @@ class NetworksFlowNode(
                 createNode<NetworksListNode>(buildContext, plugins = listOf(callback))
             }
             is NavTarget.Login -> {
-                val existingLoginId = navTarget.reconnectKey?.let(session::reconnectLoginId)
-                val inputs = NetworkLoginNode.Inputs(
-                    bridgeUrl = navTarget.bridgeUrl,
-                    existingLoginId = existingLoginId,
-                    // Restored after the app was stopped: the login to sign in again was in memory only.
-                    reconnectLost = navTarget.reconnectKey != null && existingLoginId == null,
-                )
+                val inputs = navTarget.toInputs(session::reconnectLoginId)
                 createNode<NetworkLoginNode>(buildContext, plugins = listOf(inputs))
             }
         }
@@ -84,4 +81,17 @@ class NetworksFlowNode(
     override fun View(modifier: Modifier) {
         BackstackView()
     }
+}
+
+/**
+ * The login screen's inputs for this target. [reconnectLoginId] gives the login ID a reconnect key stands for, or null
+ * when it is not known: then the screen was restored after the app was stopped, and the login was in memory only.
+ */
+internal fun NetworksFlowNode.NavTarget.Login.toInputs(reconnectLoginId: (String) -> String?): NetworkLoginNode.Inputs {
+    val existingLoginId = reconnectKey?.let(reconnectLoginId)
+    return NetworkLoginNode.Inputs(
+        bridgeUrl = bridgeUrl,
+        existingLoginId = existingLoginId,
+        reconnectLost = reconnectKey != null && existingLoginId == null,
+    )
 }

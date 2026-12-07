@@ -19,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import timber.log.Timber
 
 private const val BRIDGE = "https://bridges.example.org/whatsapp"
 
@@ -92,7 +94,13 @@ internal class FakeBridgeLoginApi : BridgeLoginApi {
 class LoginRunnerTest {
     private val api = FakeBridgeLoginApi()
 
-    /** The screen's scope. Cleanup runs in the test's background scope, which outlives it, as the session scope does. */
+    private var completedCount = 0
+
+    /**
+     * A scope on the test's scheduler, apart from the test's own job. Used for the screen, and for the clean-up scope,
+     * which outlives the screen as the session scope does. Not the test's background scope: the start call runs in the
+     * clean-up scope, and advanceUntilIdle() does not run background work.
+     */
     private fun TestScope.aScreenScope() = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
 
     private fun TestScope.aRunner(
@@ -100,15 +108,17 @@ class LoginRunnerTest {
         maxWaitCalls: Int = 60,
         minWaitIntervalMs: Long = 2_000,
         screenScope: CoroutineScope = aScreenScope(),
+        cleanupScope: CoroutineScope = aScreenScope(),
     ) = LoginRunner(
         api = api,
         bridgeUrl = BRIDGE,
         scope = screenScope,
-        cleanupScope = backgroundScope,
+        cleanupScope = cleanupScope,
         maxTimeoutsInARow = maxTimeoutsInARow,
         maxWaitCalls = maxWaitCalls,
         minWaitIntervalMs = minWaitIntervalMs,
         clock = { testScheduler.currentTime },
+        onCompleted = { completedCount++ },
     )
 
     @Test
@@ -194,17 +204,86 @@ class LoginRunnerTest {
     }
 
     @Test
-    fun `leaving while the login is still starting sends nothing more`() = runTest {
-        api.startResults += BridgeResult.Success(aDisplayStep())
+    fun `leaving while the login is still starting ends the process once the bridge answers, and waits for nothing`() = runTest {
+        api.startResults += BridgeResult.Success(aDisplayStep(loginId = "process-5"))
         api.startGate = CompletableDeferred()
         val runner = aRunner()
         runner.start("qr", null)
         runCurrent()
         runner.abandon()
+        runCurrent()
+        // The bridge has not answered yet: nothing to end so far.
+        assertThat(api.cancelCalls).isEmpty()
         api.startGate?.complete(Unit)
         advanceUntilIdle()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Idle)
         assertThat(api.waitCalls).isEmpty()
+        // The bridge opened the process before it answered: it is ended, once.
+        assertThat(api.cancelCalls).containsExactly("process-5")
+    }
+
+    @Test
+    fun `starting again while the first start is in flight ends the first process when it answers`() = runTest {
+        api.startResults += BridgeResult.Success(aDisplayStep(loginId = "process-1"))
+        api.startResults += BridgeResult.Success(aDisplayStep(loginId = "process-2"))
+        api.startGate = CompletableDeferred()
+        val runner = aRunner()
+        runner.start("qr", null)
+        runCurrent()
+        runner.start("qr", null)
+        runCurrent()
+        api.startGate?.complete(Unit)
+        advanceUntilIdle()
+        assertThat(api.cancelCalls).containsExactly("process-1")
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Waiting(aDisplayStep(loginId = "process-2")))
+    }
+
+    @Test
+    fun `leaving while a start is in flight that then fails or completes ends nothing`() = runTest {
+        api.startResults += BridgeResult.Failure(BridgeError.Unreachable)
+        api.startResults += BridgeResult.Success(aCompleteStep())
+        api.startGate = CompletableDeferred()
+        val runner = aRunner()
+        runner.start("qr", null)
+        runCurrent()
+        runner.abandon()
+        runner.start("qr", null)
+        runCurrent()
+        runner.abandon()
+        api.startGate?.complete(Unit)
+        advanceUntilIdle()
+        assertThat(api.startCalls).hasSize(2)
+        assertThat(api.cancelCalls).isEmpty()
+    }
+
+    @Test
+    fun `a start call that throws is reported, and the clean-up scope still works`() = runTest {
+        val cleanup = aScreenScope()
+        val throwing = object : BridgeLoginApi by api {
+            override suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String?): BridgeResult<LoginStep> =
+                error("bridge client bug")
+        }
+        val runner = LoginRunner(throwing, BRIDGE, aScreenScope(), cleanup, clock = { testScheduler.currentTime })
+        runner.start("qr", null)
+        advanceUntilIdle()
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Unknown))
+        assertThat(cleanup.isActive).isTrue()
+    }
+
+    @Test
+    fun `a completed login tells its owner at once, and only then`() = runTest {
+        api.startResults += BridgeResult.Success(aDisplayStep())
+        api.startResults += BridgeResult.Failure(BridgeError.Unreachable)
+        api.waitResults += BridgeResult.Success(aCompleteStep())
+        val runner = aRunner()
+        runner.start("qr", null)
+        advanceUntilIdle()
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Completed)
+        assertThat(completedCount).isEqualTo(1)
+        runner.start("qr", null)
+        advanceUntilIdle()
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.CannotReach))
+        assertThat(completedCount).isEqualTo(1)
     }
 
     @Test
@@ -234,8 +313,6 @@ class LoginRunnerTest {
         val runner = aRunner(maxWaitCalls = 5)
         runner.start("qr", null)
         advanceUntilIdle()
-        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
-        runCurrent()
         assertThat(api.waitCalls).hasSize(5)
         assertThat(testScheduler.currentTime).isAtLeast(4 * 2_000L)
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
@@ -250,8 +327,6 @@ class LoginRunnerTest {
         val runner = aRunner(maxTimeoutsInARow = 2)
         runner.start("qr", null)
         advanceUntilIdle()
-        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
-        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
         assertThat(api.cancelCalls).containsExactly("process-1")
     }
@@ -263,8 +338,6 @@ class LoginRunnerTest {
         val runner = aRunner()
         runner.start("qr", null)
         advanceUntilIdle()
-        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
-        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.CannotReach))
         assertThat(api.cancelCalls).containsExactly("process-4")
     }
@@ -276,13 +349,9 @@ class LoginRunnerTest {
         val runner = aRunner()
         runner.start("qr", null)
         advanceUntilIdle()
-        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
-        runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
         runner.abandon()
         advanceUntilIdle()
-        // The cleanup scope is the test's background scope, which advanceUntilIdle() does not wait for.
-        runCurrent()
         assertThat(api.cancelCalls).isEmpty()
     }
 
@@ -336,6 +405,51 @@ class LoginRunnerTest {
         assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.NotSupported))
         assertThat(api.waitCalls).isEmpty()
         assertThat(api.cancelCalls).containsExactly("process-1")
+    }
+
+    @Test
+    fun `QR data that ZXing would draw wrongly is not shown, and Latin-1 data is`() = runTest {
+        api.startResults += BridgeResult.Success(aDisplayStep(loginId = "process-1", data = "fake-qr-\u6F22"))
+        api.startResults += BridgeResult.Success(aDisplayStep(loginId = "process-2", data = "fake-qr-\u00E9"))
+        val runner = aRunner()
+        runner.start("qr", null)
+        runCurrent()
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.NotSupported))
+        runner.start("qr", null)
+        runCurrent()
+        assertThat(runner.state.value).isInstanceOf(LoginProgress.Waiting::class.java)
+        assertThat(isDrawableQrData("x".repeat(MAX_QR_DATA_CHARS))).isTrue()
+        assertThat(isDrawableQrData("x".repeat(MAX_QR_DATA_CHARS + 1))).isFalse()
+    }
+
+    @Test
+    fun `no QR data, code or bridge message reaches the log`() = runTest {
+        val lines = mutableListOf<String>()
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += message
+            }
+        }
+        Timber.plant(tree)
+        try {
+            api.startResults += BridgeResult.Success(aDisplayStep(data = "fake-secret-qr"))
+            api.startResults += BridgeResult.Success(aDisplayStep(data = "fake-secret-code", type = DisplayType.CODE))
+            api.startResults += BridgeResult.Failure(BridgeError.ServerError(500, "M_UNKNOWN", "fake-secret-message"))
+            api.waitResults += BridgeResult.Failure(BridgeError.BadStep("M_BAD_STEP", "fake-secret-step-message"))
+            val runner = aRunner()
+            runner.start("qr", null)
+            runCurrent()
+            runner.start("code", null)
+            advanceUntilIdle()
+            runner.start("qr", null)
+            advanceUntilIdle()
+        } finally {
+            Timber.uproot(tree)
+        }
+        assertThat(lines).isNotEmpty()
+        for (line in lines) {
+            assertThat(line).doesNotContain("fake-secret")
+        }
     }
 
     @Test

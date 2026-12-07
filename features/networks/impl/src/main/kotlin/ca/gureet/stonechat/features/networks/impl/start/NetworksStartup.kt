@@ -128,4 +128,5 @@ internal class NetworksStartup(
 
 /** Counts only: no names, IDs or URLs. */
 private fun RefreshResult.summary() = "discovery=$discovery bridges=$reachableBridgeCount/$bridgeCount spacesJoined=$spacesJoined " +
-    "spacesPending=$spacesPending accepted=$invitesAccepted remaining=$invitesRemaining loginsWithoutSpace=$loginsWithoutSpace"
+    "spacesPending=$spacesPending accepted=$invitesAccepted remaining=$invitesRemaining loginsWithoutSpace=$loginsWithoutSpace " +
+    "chatsWaitingForInvite=$chatsWaitingForInvite"
