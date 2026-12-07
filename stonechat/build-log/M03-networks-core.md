@@ -1,8 +1,8 @@
 # M03 Networks core
 
-Status: in progress
+Status: done
 Date: 2026-12-07
-Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6)
+Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6), squash-merged by the builder after green CI
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
 
 ## Result
@@ -12,7 +12,11 @@ Nothing is visible and nothing in the app calls it. A user sees no change. M4 is
 
 ## How it was verified
 - **Builder workspace, before the first push.** The `api`, `impl` and `test` sources (except `impl/.../sdk/`, which needs Element's modules) were compiled and run as a plain JVM Gradle project with the version catalog's Kotlin (2.4.21), OkHttp (5.5.1), kotlinx-serialization (1.12.0), coroutines (1.11.0), JUnit 4, Truth and Turbine, and small stand-ins for `RoomId`, `UserId` and Timber. 74 tests, 0 failures, the 4 rig tests skipped as designed. This is not the Android build and does not count as CI.
-- **CI:** CI_RESULTS_PENDING
+- **CI:** one round, on the code commit `1fb3eff3` (pull request #6), all green:
+  - "Stonechat build", run 47749251450: the fdroid debug APK built (Gradle 8 min 22 s), printed `ca.gureet.stonechat.debug` and "Stonechat dbg". Then `:features:networks:api:testDebugUnitTest :features:networks:impl:testDebugUnitTest` ran (both tasks executed, not taken from cache) and passed in 44 s. No compiler warnings in the new modules. The per-class counts are in the run's summary and in the artifact `stonechat-networks-unit-tests`; the builder's network proxy blocks artifact downloads, so they were not read back here. Expected: the 74 workspace tests plus the 6 SDK-adapter tests, with the 4 rig tests skipped (no rig in that job).
+  - "Stonechat networks rig test", run 47749251682 (5 min 11 s): the rig started, `rig_user.py` prepared the users, `BridgeRigTest` ran with `--rerun` and passed, and the check that it was not skipped passed. Its output is under "Calls on the rig" below.
+  - "Stonechat test rig" (M2's workflow, triggered by the new script under `stonechat/testrig/`): both legs green; `rig_checks.py` is unchanged.
+  - The commit that only completed this log was pushed after; its build run was not waited for, because it changes no code.
 
 Not verified:
 - The real Rust SDK: `spaceFiltersFlow`, `getRoomInfo`, `getJoinedRoomIds` and `joinRoom` through the SDK. A JVM unit test cannot load the SDK; `SdkBridgeRoomGateway` is tested only against Element's fakes, and the rig test replaces it with plain Matrix HTTP calls. First real run: the emulator (T1 or M4).
@@ -82,7 +86,25 @@ The bridge client (internal to `impl`): `ProvisioningClient.whoami`, `loginFlows
 | Rig | `BridgeRigTest` (4), see below |
 
 ### Calls on the rig, with the version used
-RIG_RESULTS_PENDING
+From `BridgeRigTest` in run 47749251682 (Tuwunel, dummybridge built from source, network ID `dummy`, bot `@dummybridgebot:example.org`):
+
+| Call | Version | Result |
+|---|---|---|
+| well-known discovery (`http://localhost:8008`, cleartext allowed in tests) | | `http://localhost:29320`; with cleartext off, "none published" |
+| `whoami` without `user_id` | v3 | refused, HTTP 401 |
+| `whoami` before login | v4 | network, bot, flows `password, cookies, localstorage, displayandwait, webauthn`, no logins |
+| `login/flows` | v4 | lists `password` |
+| `login/start/password`, then `login/step/.../user_input` | v4 | `UserInput` then `Complete` |
+| `logins` | v3 | lists the new login |
+| `logout/{login}` | v3 | the login is gone from `whoami` |
+| `whoami` for the user `rig_user.py` logged in (bridge restarted) | v4 | `space_room` present |
+| registry `refresh()` 1 | | joined the space (`spacesJoined=1`) |
+| registry `refresh()` 2 | | accepted the 3 chats (`invitesAccepted=3, invitesRemaining=0`); the outsider's invite stayed `INVITED` and was never joined; every chat has the `dummy` badge |
+
+Answers:
+1. **Do discovery, `whoami`, flows, a full login and logout work against the rig's real bridgev2 code?** Yes, all of them, over v4 (and v3 for `logins` and `logout`, which only exist there).
+2. **Did the rig test show the user going from invited to joined, for the space and the chats, with the outsider's invite left alone?** Yes: invited to the space and 3 chats at the start, joined to all four after two refreshes, the outsider's room still invited and never in the join calls. The SDK was replaced by plain Matrix HTTP calls (`HttpRoomGateway`), so this says nothing about the SDK's own space filters.
+3. **Double puppeting:** not tried (Part 8 cut, see Decisions).
 
 ## Decisions
 - **No dependency injection yet.** The brief allows contributing the registry to the session graph. It is not contributed: `createBridgeRegistry(...)` in `impl/.../sdk/BridgeRegistryFactory.kt` builds it from `MatrixClient`, `SessionStore`, the app's `OkHttpClient`, `BuildMeta`, `CoroutineDispatchers` and the session scope. Reason: Metro was not applied to the new modules, so a binding mistake could not break the app's graph in a milestone where nothing asks for the registry. M4 adds the `@ContributesBinding(SessionScope::class)` wrapper when it first needs it.
