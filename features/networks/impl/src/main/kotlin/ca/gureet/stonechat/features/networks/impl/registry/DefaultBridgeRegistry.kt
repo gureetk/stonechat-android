@@ -223,6 +223,8 @@ internal class DefaultBridgeRegistry(
             invitesRemaining = membership.invitesRemaining,
             joinedRoomsUnavailable = membership.joinedRoomsUnavailable,
             spacesWaitingForRooms = membership.spacesWaitingForRooms,
+            // The bridge makes a login's space once the login has connected.
+            loginsWithoutSpace = reachable.sumOf { network -> network.logins.count { it.spaceRoomId == null } },
         )
     }
 
@@ -238,7 +240,8 @@ internal class DefaultBridgeRegistry(
     /**
      * Joins each bridge space the user is invited to, then accepts invites to the rooms under the bridge spaces
      * the user has joined. A space the user left or was banned from is left alone. Nothing outside the bridge
-     * spaces is touched.
+     * spaces is touched, and a chat invite is accepted only when that network's bridge bot sent it: the SDK's
+     * space graph also follows `m.space.parent` claims from other spaces, which anyone can make.
      */
     private suspend fun syncMemberships(networks: List<Network>): MembershipCounts {
         val spaces = networks.flatMap { network -> network.logins.mapNotNull { it.spaceRoomId } }.distinct()
@@ -262,10 +265,21 @@ internal class DefaultBridgeRegistry(
         val live = liveSpaceRooms
         // A joined space the SDK has not listed yet in this run (just after a cold start): its invites wait.
         val spacesWaitingForRooms = joinedSpaces.count { it !in live }
-        val candidates = joinedSpaces.flatMap { live[it].orEmpty() }
-            .distinct()
-            .filter { it !in joinedRooms && it !in spaces }
-        val invited = candidates.filter { gateway.membership(it) == RoomMembership.INVITED }
+        // Each candidate room with the bots of the networks whose space lists it.
+        val botsOfSpace = networks.flatMap { network -> network.logins.mapNotNull { it.spaceRoomId }.map { it to network.botUserId } }
+            .groupBy({ it.first }, { it.second })
+        val candidates = LinkedHashMap<RoomId, MutableSet<UserId>>()
+        for (space in joinedSpaces) {
+            val bots = botsOfSpace[space].orEmpty().filterNotNull()
+            for (room in live[space].orEmpty()) {
+                if (room !in joinedRooms && room !in spaces) candidates.getOrPut(room) { mutableSetOf() } += bots
+            }
+        }
+        val invitedRooms = candidates.keys.filter { gateway.membership(it) == RoomMembership.INVITED }
+        val invited = invitedRooms.filter { room -> gateway.inviter(room)?.let { it in candidates.getValue(room) } == true }
+        if (invited.size < invitedRooms.size) {
+            Timber.tag(TAG).i("left ${invitedRooms.size - invited.size} invites in bridge spaces alone: not sent by the bridge bot")
+        }
         var accepted = 0
         invited.take(config.maxJoinsPerRefresh).chunked(config.joinBatchSize).forEachIndexed { index, batch ->
             if (index > 0) delay(config.pauseBetweenBatchesMs)

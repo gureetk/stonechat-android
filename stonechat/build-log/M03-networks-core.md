@@ -1,6 +1,6 @@
 # M03 Networks core
 
-Status: in progress (second audit round, not pushed yet)
+Status: in progress (Fable audit fixes, CI pending)
 Date: 2026-12-07
 Branch and pull request: `m/03-networks-core`, [pull request #6](https://github.com/gureetk/stonechat-android/pull/6). Not merged by the builder: the owner merges after the audit fixes below are green.
 Upstream base: Element X v26.11.1 (`stonechat` at `a86d36c`, after M2.5)
@@ -21,6 +21,8 @@ Nothing is visible and nothing in the app calls it. A user sees no change. M4 is
   - "Stonechat build", run 47755862528: the fdroid debug APK built (9 min 50 s), "Stonechat dbg"; both networks unit-test tasks ran and passed in 54 s, including the new negative tests and the CI-only `MatrixIdReleaseTest` and SDK-adapter tests. The builder's local JVM run before the push: 100 tests, 0 failures, 4 rig tests skipped.
   - "Stonechat networks rig test", run 47755862465: passed. Discovery found the rig bridge; the call without `user_id` got HTTP 401; refresh 1 joined the space, refresh 2 accepted 3 chats with `joinedRoomsUnavailable=false`; the outsider's room stayed invited; login `UserInput -> Complete` and logout worked.
   - "Stonechat test rig", run 47755862464: both legs green.
+- **CI round 3, after the re-audit and Carbon fixes** (commit `6eadc9b1`), all green: build run 47763026958 (APK and both unit-test tasks), networks rig run 47763027032, test rig run 47763027014 (both legs). Local JVM run before the push: 113 tests, 0 failures, 4 rig tests skipped.
+- **CI round 4, after the Fable fixes:** see the end of the audit section.
 
 Not verified:
 - The real Rust SDK: `spaceFiltersFlow`, `getRoomInfo`, `getJoinedRoomIds` and `joinRoom` through the SDK. A JVM unit test cannot load the SDK; `SdkBridgeRoomGateway` is tested only against Element's fakes, and the rig test replaces it with plain Matrix HTTP calls. First real run: the emulator (T1 or M4).
@@ -65,6 +67,20 @@ The re-audit found the three blockers fixed and listed the following. Each was c
 | New 4 | The client builds the URL from the cleaned-up bridge URL, so surrounding spaces or a trailing slash no longer cause a refusal |
 | New 5 | Stronger tests: the log test asserts it saw lines, captures throwables, uses a phone number as the login ID, and logs `NetworkLogin`, `RemoteProfile` and a QR step through their redacting `toString`; the derived-client test checks every explicit setting |
 | f1, remaining | This log's interface, error list, test table and rig table brought up to date |
+
+### Fable audit (of `6eadc9b1`)
+Recommended merging, no blockers. The owner approved fixing these first:
+
+| Finding | What changed |
+|---|---|
+| Should-fix 1: invite scoping leans on the SDK space graph | A chat invite inside a bridge space is accepted only when that network's bridge bot sent it (`BridgeRoomGateway.inviter`, from `RoomInfo.inviter`). Invites from anyone else, another bridge's bot, or an unknown inviter are left alone and not counted as remaining. A bridge without a valid bot gets no invites accepted. The rig test checks that bridgev2 sends every chat invite from its bot |
+| Should-fix 3: no space yet | `RefreshResult.loginsWithoutSpace` counts logins on reachable bridges that have no space yet, and `needsAnotherRefresh` stays true while there are any |
+| Should-fix 4: stale log | Status, CI runs and Handoff brought up to date |
+| Nit: a bad cache file | `BridgeRegistryStore` catches every exception (except cancellation) on load and save, so a bad cache can never crash the app |
+
+Left for later, by the owner's choice: `placeholderNetwork` uses the host as its network ID; `onSpaceFilters` rebuilds the badge index on every emission; there is no membership-only pass (a new invite waits for the next `refresh()`); one test (`the registry's work runs in the work context it is given`) is weak; nothing tests a bridge space the user left after joining, or a gateway that throws.
+
+Result: see "CI round 4" below this table once it has run.
 
 ### Carbon audit (from scratch, of `21ddaa37`)
 0 blockers, 6 should-fixes, 8 nits. Checked against the code with the re-audit fixes above. None was rejected; three were already fixed by the re-audit round.
@@ -194,14 +210,15 @@ Answers:
 3. **For the emulator run (T1 or M4):** check that (a) `spaceFiltersFlow` lists a bridge space at all once joined, and at which level; (b) its `descendants` include chats the user is only invited to, or only joined ones (if only joined, the registry never sees the invited chats and step 2 of membership does nothing, so the gateway would need another source such as the space's `m.space.child` state); (c) `getRoomInfo` returns `INVITED` for a pending invite after sync; (d) `joinRoom` on an invite works and maps `M_LIMIT_EXCEEDED` to `ClientException.MatrixApi` with `ErrorKind.LimitExceeded`.
 4. **Space filters as the source of a bridge space's chats.** As the brief asks, the gateway reads `SpaceServiceFilter.descendants`. The SDK's space graph also follows `m.space.parent` claims from other spaces the user has joined, so a space the user joined could claim to sit under the bridge space, and its rooms would then count as bridge chats. This needs the bridge space's private room ID, so it is unlikely, but the emulator run should check it, and if the gateway ever reads children directly, only `m.space.child` in the bridge space itself should count.
 5. `fi.mau.external_bridge_servers` in the well-known file is ignored (needs OpenID tokens, a later milestone).
-6. The production code is larger than the brief's estimate (about 2,150 lines with KDoc against about 1,500).
+6. **Chats in sub-spaces (WhatsApp communities, Discord servers) are a known limit for M4 and M7.** bridgev2 puts such chats in a space of their own under the user's bridge space. The registry only takes the rooms the SDK lists for the bridge space itself, so if the SDK does not list sub-space rooms there, those chats get no badge and their invites are not auto-accepted: they still show up as ordinary chats (or pending invites), not hidden. If sub-space filters are added later, the "inviter must be the bridge bot" check must stay in place first, because the space graph also follows `m.space.parent` claims from other spaces.
+7. The production code is larger than the brief's estimate (about 2,150 lines with KDoc against about 1,500).
 
 ## For the next hand test
 Nothing to try: nothing in this milestone is visible or called by the app.
 
 ## Handoff
-1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. The function is `internal`, so the Metro binding goes in the `impl` module. Use `@SingleIn(SessionScope::class)` with `@ContributesBinding(SessionScope::class)`: an unscoped binding would make a registry, with its own space-filter reader, for every injection. Create one `DiscoveredBridges` per session and pass the same instance to `createBridgeRegistry` and `createProvisioningClient`: the client only calls bridges that discovery has listed in this run, so run a `refresh()` before a login screen calls the client. The registry runs its own work on `dispatchers.io`, because the session scope is on the main thread.
-2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true, with a cap on the number of tries (some causes, such as a space the SDK never lists, do not clear on their own) (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
+1. To start things, M4 builds the registry once per session with `createBridgeRegistry(matrixClient, sessionStore, okHttpClient, buildMeta, dispatchers, sessionCoroutineScope, discoveredBridges)` (`features/networks/impl/.../sdk/BridgeRegistryFactory.kt`), and calls `refresh()`. The function is `internal`, so the Metro binding goes in the `impl` module. Use `@SingleIn(SessionScope::class)` with `@ContributesBinding(SessionScope::class)`: an unscoped binding would make a registry, with its own space-filter reader, for every injection. Create one `DiscoveredBridges` per session and pass the same instance to `createBridgeRegistry` and `createProvisioningClient`: the client only calls bridges that discovery has listed in this run, so run a `refresh()` before a login screen calls the client. The registry runs its own work on `dispatchers.io`, because the session scope is on the main thread.
+2. Call `refresh()` again while `RefreshResult.needsAnotherRefresh` is true, with a cap on the number of tries (some causes, such as a space the SDK never lists or a login that never connects, do not clear on their own) (a space was just joined, a space is pending because sync has not delivered the invite, or invites remain), a few seconds apart. One refresh accepts at most 100 invites.
 3. Timeouts: discovery 10 s per place (only 404 and 410 count as "no file"); `whoami` 20 s per bridge in the registry; ordinary client calls 15 s per read, 30 s per call. `waitForStep` (display_and_wait) waits up to 180 s; `BridgeError.TimedOut` from it (also a proxy's 408 or 504) means "call again with the same step", which the step's `txn_id` makes safe. Cancel the coroutine to stop.
 4. The login screens use `createProvisioningClient(matrixClient, sessionStore, createBridgeHttpClient(okHttpClient), allowCleartext = buildMeta.isDebuggable, discoveredBridges)` and the internal `LoginStep` types. `cancelStep` goes back one step and returns the step to show; `cancelLogin` ends the login. The client refuses unsafe URLs and IDs with `BridgeError.RefusedRequest` before it reads the token. Start every login with `startLogin(bridgeUrl, flowId)`; it sends an empty `client_capabilities` list.
 5. Treat rooms with no badge as normal rooms (the Tuwunel admin room is one). Hide `hiddenRoomIds`, and rooms for which `isBridgeBotRoom(...)` is true (M7 wires that).

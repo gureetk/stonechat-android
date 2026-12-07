@@ -13,6 +13,7 @@ import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.SpaceRooms
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
@@ -33,6 +34,8 @@ internal class SdkBridgeRoomGateway(
     }
 
     override suspend fun joinedRoomIds(): Set<RoomId>? = matrixClient.getJoinedRoomIds().getOrNull()
+
+    override suspend fun inviter(roomId: RoomId): UserId? = matrixClient.getRoomInfo(roomId).getOrNull()?.inviter?.userId
 
     override suspend fun join(roomId: RoomId): JoinOutcome {
         return matrixClient.joinRoom(roomId).fold(

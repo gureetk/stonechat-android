@@ -8,10 +8,11 @@
 package ca.gureet.stonechat.features.networks.impl.registry
 
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The registry's only window on the Matrix SDK: the three calls it needs.
+ * The registry's only window on the Matrix SDK: the calls it needs.
  *
  * In the app this is [ca.gureet.stonechat.features.networks.impl.sdk.SdkBridgeRoomGateway], over `MatrixClient`.
  * The rig tests implement it over the Matrix HTTP API. If the SDK's space filters turn out not to be enough,
@@ -26,6 +27,9 @@ internal interface BridgeRoomGateway {
 
     /** Every room the user has joined, or null when that could not be read. */
     suspend fun joinedRoomIds(): Set<RoomId>?
+
+    /** Who invited the user to a room they are invited to, or null when that is not known. */
+    suspend fun inviter(roomId: RoomId): UserId?
 
     /** Joins a room the user is invited to. Joining a room twice must be harmless. */
     suspend fun join(roomId: RoomId): JoinOutcome

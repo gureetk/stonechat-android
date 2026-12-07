@@ -13,12 +13,14 @@ import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.SpaceRooms
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.spaces.SpaceServiceFilter
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.spaces.FakeSpaceService
 import io.element.android.libraries.previewutils.room.aSpaceRoom
 import kotlinx.coroutines.test.runTest
@@ -53,6 +55,14 @@ class SdkBridgeRoomGatewayTest {
         assertThat(gateway.membership(roomId)).isEqualTo(RoomMembership.INVITED)
         client.getRoomInfoLambda = { Result.failure(IllegalStateException("no")) }
         assertThat(gateway.membership(roomId)).isNull()
+        client.getRoomInfoLambda = {
+            Result.success(
+                aRoomInfo(id = it, currentUserMembership = CurrentUserMembership.INVITED, inviter = aRoomMember(userId = UserId("@bot:example.org")))
+            )
+        }
+        assertThat(gateway.inviter(roomId)).isEqualTo(UserId("@bot:example.org"))
+        client.getRoomInfoLambda = { Result.success(aRoomInfo(id = it, inviter = null)) }
+        assertThat(gateway.inviter(roomId)).isNull()
         assertThat(CurrentUserMembership.entries.map { it.toRoomMembership().name }).isEqualTo(CurrentUserMembership.entries.map { it.name })
     }
 

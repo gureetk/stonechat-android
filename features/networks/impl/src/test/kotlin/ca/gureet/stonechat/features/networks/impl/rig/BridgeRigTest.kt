@@ -156,6 +156,9 @@ class BridgeRigTest {
         gateway.poll()
         assertThat(gateway.membership(space!!)).isEqualTo(RoomMembership.INVITED)
         assertThat(gateway.membership(outsiderRoom)).isEqualTo(RoomMembership.INVITED)
+        val bot = UserId(whoami.botUserId!!)
+        report("invites before the registry: space from bot ${gateway.inviter(space) == bot}, outsider's from bot ${gateway.inviter(outsiderRoom) == bot}")
+        assertThat(gateway.inviter(outsiderRoom)).isNotEqualTo(bot)
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
@@ -167,9 +170,11 @@ class BridgeRigTest {
                 config = RegistryConfig(pauseBetweenBatchesMs = 200, saveDelayMs = 0),
             )
             var rounds = 0
+            val chatInviters = mutableMapOf<RoomId, UserId>()
             while (rounds < 15) {
                 rounds++
                 gateway.poll()
+                chatInviters += gateway.lastInviters.filterKeys { it != space && it != outsiderRoom }
                 val result = registry.refresh()
                 report("refresh $rounds: $result")
                 assertThat(result.discovery).isEqualTo(DiscoveryOutcome.FOUND)
@@ -185,6 +190,10 @@ class BridgeRigTest {
             assertThat(registry.networks.value.single().reachability).isEqualTo(BridgeReachability.REACHABLE)
             assertThat(gateway.membership(space)).isEqualTo(RoomMembership.JOINED)
             assertThat(chats.size).isAtLeast(3)
+            // bridgev2 sends chat invites from its bot; the registry relies on that.
+            report("chat invites seen: ${chatInviters.size}, from the bot: ${chatInviters.values.count { it == bot }}")
+            assertThat(chatInviters.keys).containsAtLeastElementsIn(chats)
+            assertThat(chatInviters.values.toSet()).containsExactly(bot)
             chats.forEach { assertThat(gateway.membership(it)).isEqualTo(RoomMembership.JOINED) }
             chats.forEach { assertThat(registry.networkFor(it)?.networkId).isEqualTo(whoami.networkId) }
             assertThat(gateway.membership(outsiderRoom)).isEqualTo(RoomMembership.INVITED)

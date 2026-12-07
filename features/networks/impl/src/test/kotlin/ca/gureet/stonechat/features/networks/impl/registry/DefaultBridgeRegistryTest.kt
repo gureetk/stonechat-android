@@ -124,11 +124,48 @@ class DefaultBridgeRegistryTest {
         val registry = createRegistry()
         val first = registry.refresh()
         assertThat(gateway.joinCalls).isEmpty()
-        assertThat(first.needsAnotherRefresh).isFalse()
+        // The bridge makes the space once the login connects: come back.
+        assertThat(first.loginsWithoutSpace).isEqualTo(1)
+        assertThat(first.needsAnotherRefresh).isTrue()
 
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        registry.refresh()
+        val second = registry.refresh()
         assertThat(gateway.joinCalls).containsExactly(A_SPACE_ID)
+        assertThat(second.loginsWithoutSpace).isEqualTo(0)
+    }
+
+    @Test
+    fun `an invite inside the bridge space is accepted only when the network's bot sent it`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+        (1..4).forEach { gateway.memberships[room(it)] = RoomMembership.INVITED }
+        // A room that another space claims into the bridge space (m.space.parent), invited by its owner.
+        gateway.inviters[room(2)] = UserId("@stranger:example.org")
+        // Another bridge's bot.
+        gateway.inviters[room(3)] = UserId("@signalbot:example.org")
+        // Unknown inviter.
+        gateway.inviters[room(4)] = null
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, (1..4).map { room(it) })))
+        runCurrent()
+        val result = registry.refresh()
+        assertThat(gateway.joinCalls).containsExactly(room(1))
+        assertThat(result.invitesAccepted).isEqualTo(1)
+        // Not counted as remaining, or the caller would refresh for ever.
+        assertThat(result.invitesRemaining).isEqualTo(0)
+        assertThat(result.needsAnotherRefresh).isFalse()
+    }
+
+    @Test
+    fun `a bridge without a known bot gets no invites accepted`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami(bot = null))
+        gateway.memberships[A_SPACE_ID] = RoomMembership.JOINED
+        gateway.memberships[room(1)] = RoomMembership.INVITED
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(gateway.joinCalls).isEmpty()
     }
 
     @Test

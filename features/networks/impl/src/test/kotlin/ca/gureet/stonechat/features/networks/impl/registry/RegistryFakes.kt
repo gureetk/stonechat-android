@@ -16,6 +16,7 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.Whoami
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -51,6 +52,12 @@ internal class FakeBridgeRoomGateway : BridgeRoomGateway {
     val joinCalls = mutableListOf<RoomId>()
     var joinBehaviour: (RoomId) -> JoinOutcome = { JoinOutcome.Joined }
 
+    /** Who sent each invite. Rooms not listed were invited by [defaultInviter], the WhatsApp bot of [aWhoami]. */
+    val inviters = mutableMapOf<RoomId, UserId?>()
+    var defaultInviter: UserId? = A_BOT_USER_ID
+
+    override suspend fun inviter(roomId: RoomId): UserId? = if (roomId in inviters) inviters[roomId] else defaultInviter
+
     override suspend fun membership(roomId: RoomId): RoomMembership? = memberships[roomId]
 
     override suspend fun joinedRoomIds(): Set<RoomId>? =
@@ -69,6 +76,7 @@ internal const val ANOTHER_BRIDGE_URL = "https://bridges.example.org/signal"
 internal val A_SPACE_ID = RoomId("!space:example.org")
 internal val ANOTHER_SPACE_ID = RoomId("!space2:example.org")
 internal val A_MANAGEMENT_ROOM_ID = RoomId("!management:example.org")
+internal val A_BOT_USER_ID = UserId("@whatsappbot:example.org")
 
 internal fun aLogin(
     id: String = "login-1",

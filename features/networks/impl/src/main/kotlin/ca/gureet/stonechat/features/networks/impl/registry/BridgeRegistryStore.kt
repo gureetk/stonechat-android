@@ -16,10 +16,10 @@ import ca.gureet.stonechat.features.networks.api.NetworkLoginFlow
 import ca.gureet.stonechat.features.networks.api.RemoteProfile
 import ca.gureet.stonechat.features.networks.impl.client.toRoomIdOrNull
 import ca.gureet.stonechat.features.networks.impl.client.toUserIdOrNull
+import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CancellationException
-import ca.gureet.stonechat.features.networks.impl.discovery.sanitizeBridgeUrl
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -27,11 +27,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.File
-import java.io.IOException
 
 private const val TAG = "StonechatBridges"
 internal const val REGISTRY_FILE_VERSION = 1
@@ -78,11 +76,8 @@ internal class BridgeRegistryStore(
             dto.toSnapshot(allowCleartext)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            Timber.tag(TAG).w("saved registry could not be read: ${e.javaClass.simpleName}")
-            null
-        } catch (e: IllegalArgumentException) {
-            // Includes SerializationException.
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // Whatever is wrong with a cache file, it is ignored: it must never stop the app.
             Timber.tag(TAG).w("saved registry could not be read: ${e.javaClass.simpleName}")
             null
         }
@@ -108,9 +103,8 @@ internal class BridgeRegistryStore(
                 tmp.delete()
                 Timber.tag(TAG).w("registry could not be saved: rename failed")
             }
-        } catch (e: IOException) {
-            Timber.tag(TAG).w("registry could not be saved: ${e.javaClass.simpleName}")
-        } catch (e: SerializationException) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // A cache that cannot be written is only a cache: never stop the app for it.
             Timber.tag(TAG).w("registry could not be saved: ${e.javaClass.simpleName}")
         }
     }

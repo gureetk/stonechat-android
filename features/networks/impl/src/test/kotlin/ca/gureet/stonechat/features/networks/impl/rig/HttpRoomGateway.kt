@@ -13,6 +13,7 @@ import ca.gureet.stonechat.features.networks.impl.registry.JoinOutcome
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.SpaceRooms
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
@@ -43,6 +44,10 @@ internal class HttpRoomGateway(
     override val spaceFilters: StateFlow<List<SpaceRooms>> = filters
 
     private var memberships: Map<RoomId, RoomMembership> = emptyMap()
+    private var inviters: Map<RoomId, UserId> = emptyMap()
+
+    /** The inviters seen in the last [poll], for the report. */
+    val lastInviters: Map<RoomId, UserId> get() = inviters
     val joinCalls = mutableListOf<RoomId>()
 
     suspend fun poll() {
@@ -50,7 +55,16 @@ internal class HttpRoomGateway(
         val rooms = sync["rooms"]?.jsonObject ?: JsonObject(emptyMap())
         val result = HashMap<RoomId, RoomMembership>()
         val spaces = mutableListOf<SpaceRooms>()
-        rooms["invite"]?.jsonObject?.keys?.forEach { result[RoomId(it)] = RoomMembership.INVITED }
+        val invitedBy = HashMap<RoomId, UserId>()
+        rooms["invite"]?.jsonObject?.forEach { (id, room) ->
+            result[RoomId(id)] = RoomMembership.INVITED
+            // The invite's own member event (membership "invite") is sent by the inviter.
+            room.jsonObject["invite_state"]?.jsonObject?.get("events")?.jsonArray
+                ?.map { it.jsonObject }
+                ?.firstOrNull { it.string("type") == "m.room.member" && it["content"]?.jsonObject?.string("membership") == "invite" }
+                ?.string("sender")
+                ?.let { invitedBy[RoomId(id)] = UserId(it) }
+        }
         rooms["leave"]?.jsonObject?.keys?.forEach { result[RoomId(it)] = RoomMembership.LEFT }
         rooms["join"]?.jsonObject?.forEach { (id, room) ->
             result[RoomId(id)] = RoomMembership.JOINED
@@ -69,10 +83,13 @@ internal class HttpRoomGateway(
             }
         }
         memberships = result
+        inviters = invitedBy
         filters.value = spaces
     }
 
     override suspend fun membership(roomId: RoomId): RoomMembership? = memberships[roomId]
+
+    override suspend fun inviter(roomId: RoomId): UserId? = inviters[roomId]
 
     override suspend fun joinedRoomIds(): Set<RoomId> =
         get("/_matrix/client/v3/joined_rooms")["joined_rooms"]!!.jsonArray.map { RoomId(it.jsonPrimitive.content) }.toSet()
