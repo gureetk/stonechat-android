@@ -296,6 +296,23 @@ class DefaultBridgeRegistryNestedTest {
     }
 
     @Test
+    fun `a nested space the SDK never lists on its own does not keep asking for refreshes`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        // Like the SDK: a list for the login space (its direct rooms) and one for the guild (every room below it). The
+        // category, a space two levels down, gets no list of its own.
+        joined(listOf(A_SPACE_ID, community, category, room(2)))
+        botSpace(community, listOf(category))
+        botSpace(category, listOf(room(2)))
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(category, room(2)))))
+        runCurrent()
+        val result = registry.refresh()
+        assertThat(result.spacesWaitingForRooms).isEqualTo(0)
+        assertThat(result.needsAnotherRefresh).isFalse()
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+    }
+
+    @Test
     fun `the walk stops after a set number of rooms`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         val many = (1..MAX_NESTED_WALK_ROOMS + 50).map { RoomId("!many$it:example.org") }

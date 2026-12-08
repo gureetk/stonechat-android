@@ -426,9 +426,12 @@ internal class DefaultBridgeRegistry(
         }
         val live = liveSpaceRooms
         // A joined space the SDK has not listed yet in this run (just after a cold start, or a community just joined):
-        // its invites wait, and another pass is asked for.
+        // its invites wait, and another pass is asked for. The SDK lists the rooms of top-level spaces and of their child
+        // spaces only, so a nested space counts only when a login space lists it: a deeper one (a Discord category) never
+        // gets a list of its own, and its rooms are in its parent's list.
+        val listedByLoginSpaces = joinedSpaces.flatMap { live[it].orEmpty() }.toSet()
         val spacesWaitingForRooms = joinedSpaces.count { it !in live } +
-            nested.spaces.keys.count { it in joinedRooms && it !in live }
+            nested.spaces.keys.count { it in listedByLoginSpaces && it in joinedRooms && it !in live }
         // Each candidate room with the bots of the networks whose space lists it.
         val botsOfSpace = networks.flatMap { network -> network.logins.mapNotNull { it.spaceRoomId }.map { it to network.botUserId } }
             .groupBy({ it.first }, { it.second })
