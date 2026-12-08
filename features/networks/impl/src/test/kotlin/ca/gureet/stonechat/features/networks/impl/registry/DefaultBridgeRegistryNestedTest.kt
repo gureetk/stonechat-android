@@ -55,21 +55,21 @@ class DefaultBridgeRegistryNestedTest {
     }
 
     /** A space the bot made, with the bot's chats under it. */
-    private fun botSpace(space: RoomId, vararg rooms: RoomId) {
+    private fun botSpace(space: RoomId, rooms: List<RoomId> = emptyList()) {
         gateway.spaces += space
         gateway.creatorsOf[space] = bot
         rooms.forEach { if (it !in gateway.spaces) gateway.notSpaces += it }
         rooms.forEach { gateway.creatorsOf.putIfAbsent(it, bot) }
     }
 
-    private fun joined(vararg rooms: RoomId) = rooms.forEach { gateway.memberships[it] = RoomMembership.JOINED }
+    private fun joined(rooms: List<RoomId>) = rooms.forEach { gateway.memberships[it] = RoomMembership.JOINED }
 
     @Test
     fun `chats in a community the bot made get the network's badge and are in roomsOf`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community, room(1), room(2), room(3))
+        joined(listOf(A_SPACE_ID, community, room(1), room(2), room(3)))
         gateway.notSpaces += room(1)
-        botSpace(community, room(2), room(3))
+        botSpace(community, listOf(room(2), room(3)))
         val registry = createRegistry()
         gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1), community)), SpaceRooms(community, listOf(room(2), room(3)))))
         runCurrent()
@@ -83,7 +83,7 @@ class DefaultBridgeRegistryNestedTest {
     fun `a nested space the bot did not make is not followed`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         val spoof = RoomId("!spoof:example.org")
-        joined(A_SPACE_ID, spoof, room(5))
+        joined(listOf(A_SPACE_ID, spoof, room(5)))
         gateway.spaces += spoof
         gateway.creatorsOf[spoof] = setOf(outsider)
         gateway.creatorsOf[room(5)] = bot
@@ -99,8 +99,8 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `a room someone else made inside the bot's community gets no badge`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community, room(2), room(6))
-        botSpace(community, room(2))
+        joined(listOf(A_SPACE_ID, community, room(2), room(6)))
+        botSpace(community, listOf(room(2)))
         gateway.notSpaces += room(6)
         gateway.creatorsOf[room(6)] = setOf(outsider)
         val registry = createRegistry()
@@ -114,7 +114,7 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `a room whose creators are not known yet gets its badge once they are`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community, room(2))
+        joined(listOf(A_SPACE_ID, community, room(2)))
         gateway.spaces += community
         gateway.creatorsOf[community] = bot
         val registry = createRegistry()
@@ -130,9 +130,9 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `a cycle of spaces ends`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community, category, room(2))
-        botSpace(community, category)
-        botSpace(category, community, room(2))
+        joined(listOf(A_SPACE_ID, community, category, room(2)))
+        botSpace(community, listOf(category))
+        botSpace(category, listOf(community, room(2)))
         val registry = createRegistry()
         gateway.filters.emit(
             listOf(
@@ -151,12 +151,12 @@ class DefaultBridgeRegistryNestedTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         // Like a Discord server: the guild, a category under it, a channel under the category. Then deeper spaces.
         val s = (1..6).map { RoomId("!s$it:example.org") }
-        joined(A_SPACE_ID, *s.toTypedArray(), room(2), room(4), room(5))
-        botSpace(s[0], s[1])
-        botSpace(s[1], s[2], room(2))
-        botSpace(s[2], s[3])
-        botSpace(s[3], s[4], room(4))
-        botSpace(s[4], room(5))
+        joined(listOf(A_SPACE_ID, *s.toTypedArray(), room(2), room(4), room(5)))
+        botSpace(s[0], listOf(s[1]))
+        botSpace(s[1], listOf(s[2], room(2)))
+        botSpace(s[2], listOf(s[3]))
+        botSpace(s[3], listOf(s[4], room(4)))
+        botSpace(s[4], listOf(room(5)))
         val registry = createRegistry()
         gateway.filters.emit(
             listOf(
@@ -180,7 +180,7 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `an invited community is joined as a space, then its chats are accepted from the bot only`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID)
+        joined(listOf(A_SPACE_ID))
         gateway.memberships[community] = RoomMembership.INVITED
         gateway.memberships[room(2)] = RoomMembership.INVITED
         gateway.memberships[room(3)] = RoomMembership.INVITED
@@ -208,7 +208,7 @@ class DefaultBridgeRegistryNestedTest {
     fun `chats of a community the bot did not make are never accepted`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
         val spoof = RoomId("!spoof:example.org")
-        joined(A_SPACE_ID, spoof)
+        joined(listOf(A_SPACE_ID, spoof))
         gateway.spaces += spoof
         gateway.creatorsOf[spoof] = setOf(outsider)
         gateway.memberships[room(2)] = RoomMembership.INVITED
@@ -223,7 +223,7 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `a nested space the user left is never joined again`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID)
+        joined(listOf(A_SPACE_ID))
         gateway.memberships[community] = RoomMembership.INVITED
         botSpace(community)
         val leftRooms = LeftRoomMemory(file = null)
@@ -238,7 +238,7 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `a chat of a joined community the user left is never accepted again`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community)
+        joined(listOf(A_SPACE_ID, community))
         botSpace(community)
         gateway.memberships[room(2)] = RoomMembership.INVITED
         val leftRooms = LeftRoomMemory(file = null)
@@ -253,7 +253,7 @@ class DefaultBridgeRegistryNestedTest {
     @Test
     fun `chats of a big community the user is not in are counted as waiting`() = runTest {
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community)
+        joined(listOf(A_SPACE_ID, community))
         botSpace(community)
         val unknown = (100 until 400).map { room(it) }
         val registry = createRegistry()
@@ -270,8 +270,8 @@ class DefaultBridgeRegistryNestedTest {
     fun `nested rooms are saved and give badges on a cold start`() = runTest {
         val store = aStore()
         directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
-        joined(A_SPACE_ID, community, room(2))
-        botSpace(community, room(2))
+        joined(listOf(A_SPACE_ID, community, room(2)))
+        botSpace(community, listOf(room(2)))
         val registry = createRegistry(store = store)
         gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2)))))
         runCurrent()

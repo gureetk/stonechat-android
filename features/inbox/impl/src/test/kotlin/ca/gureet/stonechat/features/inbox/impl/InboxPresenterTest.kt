@@ -274,7 +274,7 @@ class InboxPresenterTest {
             sources = mutableMapOf(A_ROOM_ID to OriginSource.BRIDGE_INFO),
         )
         createPresenter(client, roomOrigins = origins).test {
-            consumeItemsUntilPredicate { it.content is InboxContent.Rows && (it.content as InboxContent.Rows).rows.isNotEmpty() }
+            consumeItemsUntilPredicate { (it.content as? InboxContent.Rows)?.rows?.isNotEmpty() == true }
                 .last()
                 .eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID))
             var state = consumeItemsUntilPredicate { it.rowMenu != null }.last()

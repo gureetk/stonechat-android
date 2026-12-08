@@ -52,4 +52,7 @@ tasks.withType<Test>().configureEach {
     listOf("RIG_HOMESERVER", "RIG_USER_ID", "RIG_USER_TOKEN", "RIG_FRESH_USER_ID", "RIG_FRESH_USER_TOKEN", "RIG_OUTSIDER_ROOM_ID").forEach { name ->
         System.getenv(name)?.let { environment(name, it) }
     }
+    // M7: the rooms of stonechat/testrig/scripts/make_fixtures.py (--mode rig). Room IDs and the bot's ID, no tokens.
+    System.getenv().filterKeys { it.startsWith("RIG_FIX_") || it == "RIG_NETWORK_ID" || it == "RIG_BOT_USER_ID" }
+        .forEach { (name, value) -> environment(name, value) }
 }

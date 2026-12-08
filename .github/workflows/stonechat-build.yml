@@ -262,6 +262,9 @@ jobs:
           # Mask the password, then hand every setting to the later steps.
           grep '^SMOKE_PASSWORD=' stonechat/testrig/.rig/smoke.env | cut -d= -f2- | while read -r v; do echo "::add-mask::$v"; done
           cat stonechat/testrig/.rig/smoke.env >> "$GITHUB_ENV"
+          # M7: the hand-made bridge rooms (communities, guild and category, spoof, legacy, plain, bot rooms).
+          python3 -I stonechat/testrig/scripts/make_fixtures.py --user smoker --also-invite invitee --mode smoke --out stonechat/testrig/.rig/fixtures.env
+          cat stonechat/testrig/.rig/fixtures.env >> "$GITHUB_ENV"
           echo "SMOKE_APK_DIR=$GITHUB_WORKSPACE/smoke-apk" >> "$GITHUB_ENV"
           echo "SMOKE_OUT=$GITHUB_WORKSPACE/smoke-out" >> "$GITHUB_ENV"
       - name: Enable KVM group perms

@@ -72,6 +72,11 @@ jobs:
         run: |
           set -a; . stonechat/testrig/.rig/env; set +a
           python3 -I stonechat/testrig/scripts/rig_user.py --out stonechat/testrig/.rig/user.env
+      - name: Make the M7 fixtures (communities, guild and category, spoof, legacy and plain rooms, bot rooms)
+        run: |
+          set -a; . stonechat/testrig/.rig/env; set +a
+          python3 -I stonechat/testrig/scripts/make_fixtures.py --user bridged --mode rig --out stonechat/testrig/.rig/fixtures.env
+          cat stonechat/testrig/.rig/fixtures.env >> stonechat/testrig/.rig/user.env
       - name: Run the rig test
         run: |
           # Mask every token before anything can print it, then hand the users to Gradle.

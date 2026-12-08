@@ -18,6 +18,11 @@ import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
+import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoChoice
+import ca.gureet.stonechat.features.networks.impl.origin.HomeserverStateClient
+import ca.gureet.stonechat.features.networks.impl.origin.StateAnswer
+import ca.gureet.stonechat.features.networks.impl.origin.chooseBridgeInfo
+import ca.gureet.stonechat.features.networks.impl.origin.parseBridgeInfoEvent
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.HttpBridgeDirectory
 import ca.gureet.stonechat.features.networks.impl.registry.RegistryConfig
@@ -52,6 +57,9 @@ class BridgeRigTest {
     private val freshUser get() = UserId(env.getValue("RIG_FRESH_USER_ID"))
     private val freshToken get() = env.getValue("RIG_FRESH_USER_TOKEN")
     private val outsiderRoom get() = RoomId(env.getValue("RIG_OUTSIDER_ROOM_ID"))
+
+    /** M7: the rooms stonechat/testrig/scripts/make_fixtures.py made (--mode rig), or null when it did not run. */
+    private val fixtures: RigFixtures? get() = RigFixtures.fromEnv(env)
 
     private val httpClient = deriveBridgeHttpClient(OkHttpClient(), keepInterceptor = { false })
 
@@ -178,7 +186,10 @@ class BridgeRigTest {
                 val result = registry.refresh()
                 report("refresh $rounds: $result")
                 assertThat(result.discovery).isEqualTo(DiscoveryOutcome.FOUND)
-                if (!result.needsAnotherRefresh && gateway.membership(space) == RoomMembership.JOINED && registry.roomsOf(whoami.networkId!!).isNotEmpty()) {
+                // M7: with the fixtures, also wait until the nested spaces and their chats are joined.
+                val nestedJoined = fixtures?.treeRooms.orEmpty().all { gateway.membership(it) == RoomMembership.JOINED }
+                if (!result.needsAnotherRefresh && gateway.membership(space) == RoomMembership.JOINED &&
+                    registry.roomsOf(whoami.networkId!!).isNotEmpty() && nestedJoined) {
                     break
                 }
                 delay(2_000)
@@ -200,8 +211,124 @@ class BridgeRigTest {
             assertThat(gateway.joinCalls).doesNotContain(outsiderRoom)
             assertThat(registry.networkFor(outsiderRoom)).isNull()
             assertThat(registry.botUserIds.value.map { it.value }).contains(whoami.botUserId)
+            fixtures?.let { checkNested(it, registry, gateway, whoami.networkId!!) }
         } finally {
             scope.cancel()
+        }
+    }
+
+    /**
+     * M7 Part 1 on the rig: the community, the invited community and the guild > category > chat chain the bot made are
+     * joined and badged; the outsider's space that claims the bridge space as its parent is not followed.
+     */
+    private suspend fun checkNested(fx: RigFixtures, registry: DefaultBridgeRegistry, gateway: HttpRoomGateway, networkId: String) {
+        gateway.poll()
+        // The SDK's level 1: a child space of a joined top space lists all its descendants.
+        val guildFilter = gateway.spaceFilters.value.firstOrNull { it.spaceId == fx.guild }
+        report("level 1 filter of the guild: ${guildFilter?.descendants?.size ?: "absent"} rooms, " +
+            "holds the category ${guildFilter?.descendants?.contains(fx.category)}, holds the guild chat ${guildFilter?.descendants?.contains(fx.guildChat)}")
+        assertThat(guildFilter).isNotNull()
+        assertThat(guildFilter!!.descendants).containsAtLeast(fx.category, fx.guildChat)
+
+        val rooms = registry.roomsOf(networkId)
+        val nestedChats = fx.communityChats + fx.invitedChat + fx.guildChat
+        report("nested: ${nestedChats.count { it in rooms }} of ${nestedChats.size} chats badged, " +
+            "joined ${(fx.treeRooms).count { gateway.membership(it) == RoomMembership.JOINED }} of ${fx.treeRooms.size} tree rooms; " +
+            "outsider space ${gateway.membership(fx.outsiderSpace)}, its chat badged ${registry.networkFor(fx.outsiderChat) != null}")
+        fx.treeRooms.forEach { assertThat(gateway.membership(it)).isEqualTo(RoomMembership.JOINED) }
+        nestedChats.forEach {
+            assertThat(registry.networkFor(it)?.networkId).isEqualTo(networkId)
+            assertThat(rooms).contains(it)
+        }
+        // The spaces themselves are not chats of the network.
+        assertThat(rooms).containsNoneOf(fx.community, fx.invitedCommunity, fx.guild, fx.category)
+        // The outsider's space claims the bridge space as its parent; it is not followed and its chat gets no badge.
+        assertThat(registry.networkFor(fx.outsiderSpace)).isNull()
+        assertThat(registry.networkFor(fx.outsiderChat)).isNull()
+        assertThat(rooms).containsNoneOf(fx.outsiderSpace, fx.outsiderChat, fx.spoof, fx.legacy, fx.plain)
+    }
+
+    @Test
+    fun `M7 the state client reads bridge info from the homeserver, and the trust rule rejects the spoof`() = io {
+        val fx = fixtures
+        assumeTrue("rig fixtures not made", fx != null)
+        fx!!
+        val ownServer = bridgedUser.value.substringAfter(':')
+        val reader = HomeserverStateClient(homeserver, { bridgedToken }, httpClient, allowCleartext = true)
+        fun choose(answer: StateAnswer): BridgeInfoChoice? = (answer as? StateAnswer.Events)?.let { events ->
+            chooseBridgeInfo(events.events.mapNotNull(::parseBridgeInfoEvent), ownServer, setOf(fx.bot))
+        }
+
+        val legacy = reader.bridgeInfoEvents(fx.legacy)
+        val legacyChoice = choose(legacy)
+        report("legacy chat: ${legacy.javaClass.simpleName}, ${(legacy as? StateAnswer.Events)?.events?.size} bridge info events, " +
+            "trusted ${legacyChoice?.info != null}, protocol ${legacyChoice?.info?.protocolId}, verified ${legacyChoice?.info?.verified}")
+        assertThat(legacyChoice?.info?.protocolId).isEqualTo(fx.networkId)
+        assertThat(legacyChoice?.info?.verified).isTrue()
+        assertThat(legacyChoice?.info?.groupId).isNull()
+
+        val community = reader.bridgeInfoEvents(fx.communityChats.first())
+        val communityChoice = choose(community)
+        report("community chat: ${community.javaClass.simpleName}, network ${communityChoice?.info?.groupName}")
+        assertThat(communityChoice?.info?.protocolId).isEqualTo(fx.networkId)
+        assertThat(communityChoice?.info?.groupName).isEqualTo("Fixture community")
+
+        val spoof = reader.bridgeInfoEvents(fx.spoof)
+        val spoofChoice = choose(spoof)
+        report("spoof chat: ${spoof.javaClass.simpleName}, trusted ${spoofChoice?.info != null}, untrusted ${spoofChoice?.untrusted}")
+        assertThat(spoofChoice?.info).isNull()
+        assertThat(spoofChoice?.untrusted).isEqualTo(1)
+
+        val plain = reader.bridgeInfoEvents(fx.plain)
+        report("plain chat: ${plain.javaClass.simpleName}, ${(plain as? StateAnswer.Events)?.events?.size} bridge info events")
+        assertThat(plain).isEqualTo(StateAnswer.Events(emptyList()))
+
+        // A room the user is not in: the outsider's own room, never joined.
+        val notMember = reader.bridgeInfoEvents(outsiderRoom)
+        report("a room the user only has an invite to: ${notMember.javaClass.simpleName}")
+        assertThat(notMember).isEqualTo(StateAnswer.NotReadable)
+    }
+}
+
+/** M7: room IDs written by make_fixtures.py --mode rig. */
+private data class RigFixtures(
+    val networkId: String,
+    val bot: UserId,
+    val community: RoomId,
+    val communityChats: List<RoomId>,
+    val invitedCommunity: RoomId,
+    val invitedChat: RoomId,
+    val guild: RoomId,
+    val category: RoomId,
+    val guildChat: RoomId,
+    val spoof: RoomId,
+    val outsiderSpace: RoomId,
+    val outsiderChat: RoomId,
+    val legacy: RoomId,
+    val plain: RoomId,
+) {
+    /** The rooms the registry must join: every room of the bot's tree. */
+    val treeRooms: List<RoomId> get() = listOf(community, invitedCommunity, invitedChat, guild, category, guildChat) + communityChats
+
+    companion object {
+        fun fromEnv(env: Map<String, String>): RigFixtures? {
+            fun id(name: String) = env[name]?.takeIf { it.isNotBlank() }?.let(::RoomId)
+            return RigFixtures(
+                networkId = env["RIG_NETWORK_ID"]?.takeIf { it.isNotBlank() } ?: return null,
+                bot = env["RIG_BOT_USER_ID"]?.takeIf { it.isNotBlank() }?.let(::UserId) ?: return null,
+                community = id("RIG_FIX_COMMUNITY") ?: return null,
+                communityChats = env["RIG_FIX_COMMUNITY_CHATS"]?.split(',')?.filter { it.isNotBlank() }?.map(::RoomId) ?: return null,
+                invitedCommunity = id("RIG_FIX_INVITED_COMMUNITY") ?: return null,
+                invitedChat = id("RIG_FIX_INVITED_CHAT") ?: return null,
+                guild = id("RIG_FIX_GUILD") ?: return null,
+                category = id("RIG_FIX_CATEGORY") ?: return null,
+                guildChat = id("RIG_FIX_GUILD_CHAT") ?: return null,
+                spoof = id("RIG_FIX_SPOOF") ?: return null,
+                outsiderSpace = id("RIG_FIX_OUTSIDER_SPACE") ?: return null,
+                outsiderChat = id("RIG_FIX_OUTSIDER_CHAT") ?: return null,
+                legacy = id("RIG_FIX_LEGACY") ?: return null,
+                plain = id("RIG_FIX_PLAIN") ?: return null,
+            )
         }
     }
 }

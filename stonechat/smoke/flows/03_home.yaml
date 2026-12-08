@@ -36,27 +36,89 @@ appId: ca.gureet.stonechat.debug
     visible:
       id: "stonechat-inbox-list"
     timeout: 90000
+# M7: the fixtures are newer than the bridged chats and can push them below the screen, so scroll to each.
 - runFlow:
     when:
       true: ${SMOKE_CHAT1 != ''}
     commands:
-      - extendedWaitUntil:
-          visible: ${SMOKE_CHAT1}
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT1}
+          direction: DOWN
           timeout: 90000
+      - runFlow: lib/to_top.yaml
 - runFlow:
     when:
       true: ${SMOKE_CHAT2 != ''}
     commands:
-      - extendedWaitUntil:
-          visible: ${SMOKE_CHAT2}
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT2}
+          direction: DOWN
           timeout: 30000
+      - runFlow: lib/to_top.yaml
 - runFlow:
     when:
       true: ${SMOKE_CHAT3 != ''}
     commands:
-      - extendedWaitUntil:
-          visible: ${SMOKE_CHAT3}
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT3}
+          direction: DOWN
           timeout: 30000
+      - runFlow: lib/to_top.yaml
 - assertVisible:
     id: "stonechat-inbox-new-chat"
 - takeScreenshot: build/maestro/031-InboxRows
+# M7: the chips, the hidden bot room and the fixtures (stonechat/testrig/scripts/make_fixtures.py).
+- runFlow:
+    when:
+      true: ${SMOKE_NETWORK_NAME != ''}
+    commands:
+      - assertVisible:
+          id: "stonechat-inbox-chips"
+      - assertVisible: "All"
+      - assertVisible: "Unread"
+      - extendedWaitUntil:
+          visible: ${SMOKE_NETWORK_NAME}
+          timeout: 60000
+      # The spoof claims WhatsApp; no chip may come of it.
+      - assertNotVisible: "WhatsApp"
+      - takeScreenshot: build/maestro/032-InboxChips
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_COMMUNITY_CHAT1}
+          direction: DOWN
+          timeout: 60000
+      - runFlow: lib/to_top.yaml
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_COMMUNITY_CHAT2}
+          direction: DOWN
+          timeout: 30000
+      - runFlow: lib/to_top.yaml
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_GUILD_CHAT}
+          direction: DOWN
+          timeout: 30000
+      - runFlow: lib/to_top.yaml
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_LEGACY_CHAT}
+          direction: DOWN
+          timeout: 30000
+      - runFlow: lib/to_top.yaml
+      # The invited community: the app joins it and accepts its chat (an invite row would show the same name).
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_INVITED_CHAT}
+          direction: DOWN
+          timeout: 60000
+      - runFlow: lib/to_top.yaml
+      # The bot's joined direct room is hidden: not on any part of the list.
+      - runFlow:
+          file: lib/nowhere_in_list.yaml
+          env:
+            HIDDEN: ${SMOKE_BOT_NAME}
+      - takeScreenshot: build/maestro/033-InboxFixtures
