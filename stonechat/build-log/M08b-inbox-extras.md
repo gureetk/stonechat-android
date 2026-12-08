@@ -1,6 +1,6 @@
 # M08b Inbox extras: search, row actions, swipe
 
-Status: in progress
+Status: done
 Date: 2026-12-08
 Branch and pull request: `m/08b-inbox-extras`, [pull request 13](https://github.com/gureetk/stonechat-android/pull/13)
 Upstream base: Element X v26.11.1 (Stonechat `stonechat` at `7ca7fc17`, M8a merged)
@@ -22,6 +22,15 @@ CI rounds on pull request 13 (workflow `stonechat-build.yml`):
 2. `76dddd14` (run 48136562583): APK built; inbox unit tests 91 run, 3 failed: a test still expected M7's two-item sheet, the fake room list service builds its `allRooms` list when constructed (counted as a search list), and closing the search emitted one state that was closed but still held the query (two writes; the query is now cleared first). Previews rendered and published. Smoke cancelled by the next push.
 3. `132a4e38` (run 48137824228): APK built, all unit tests passed (inbox 91 of 91, networks 374 run, 5 skipped as before), previews rendered. Smoke: flows 01 to 08 passed; `09_search` failed: the fragment `setup_smoke.py` chose held a space ("l f") and Maestro's `inputText` typed it as " fl", which matches no chat. Fragments are now letters and digits only ("fh1" for the rig's first chat).
 
+4. `005bb41d` (run 48143017946): **all green.** APK built; unit tests inbox 91 of 91 and networks 374 (5 skipped, as before); previews rendered and published; smoke: every flow passed for both users (smoker 01, 02, 03, 04, 06, 07, 08, 09, 10; invitee 01, 02, 05). `02_firstrun` met the emulator's "isn't responding" dialog on its first try and passed on the script's one retry, as in earlier milestones' runs.
+
+What the smoke screen dumps of round 4 show:
+
+- `09_search`: the search opened with its hint and without the inbox list; typing "vmu" (part of the first bridged chat's name) showed the results list holding that chat and not the second bridged chat; back closed the search and the inbox list was there again with the pill.
+- `10_row_actions` on the second bridged chat: the sheet opened with its read item; "Mark as unread" closed it and the sheet then offered "Mark as read"; "Mute" closed it and the row then carried "Muted"; the sheet then offered "Unmute"; the Network item opened M7's choice ("Automatic"), and back closed both.
+
+Not verified: the swipe gesture itself (no smoke step drives it; its event is unit-tested, and its action is the sheet's, which `10_row_actions` covers); Leave on the emulator (it would remove a chat later flows use; Element's dialog and the node's wiring are unchanged Element code, the presenter's call is unit-tested); Favourite through the sheet on the emulator (unit-tested; the grid itself was smoke-tested in M8a).
+
 Previews (Paparazzi, `previews` job, committed under `stonechat/build-log/img/M08b/`, Night only as M7 and M8a):
 
 - `stonechat_InboxSearchView_Night_0`: results for "o" (rows with badges, a muted row); `_1`: "No chats match"; `_2`: the hint before any query.
@@ -29,7 +38,7 @@ Previews (Paparazzi, `previews` job, committed under `stonechat/build-log/img/M0
 - `stonechat_SwipeToReadRow_Night_0`: the swipe's background for an unread row ("Read") and a read row ("Unread").
 - `stonechat_InboxView_Night_1` (empty account, unchanged), `_2` (the search pill in the top bar), `_10` (filter empty, unchanged), `_11` (the sheet over the list).
 
-Not verified: anything on a phone (H2).
+Not verified on a phone: everything (H2).
 
 ## Changes
 
@@ -94,3 +103,15 @@ Added to H2's list (after M7's and M8a's):
 4. Leave a bridged chat: what happens in WhatsApp (or the bridged app) depends on the server's `bridge_matrix_leave`; note it.
 
 ## Handoff
+
+1. Search: `search/` holds `InboxSearchPresenter` (presented by `InboxPresenter`, state at `InboxState.search`), `InboxSearchDataSource` (an `InboxSmallList`, created only while the search is open) and `InboxSearchView` (drawn by `InboxView` in place of the list while `search.isActive`). The filter is `InboxSearchDataSource.filterFor(query)`: `Joined` and `NormalizedMatchRoomName`, `None` while blank.
+2. Row actions: `actions/InboxRoomActions` (read, unread, favourite, mute, unmute) and `InboxEvent.MarkAsRead`, `MarkAsUnread`, `SetFavourite`, `SetMuted`, `LeaveRoom`. `InboxPresenter.runAction` logs a failure and shows Element's generic error snackbar.
+3. The sheet's items come from `InboxRowMenu.items()` in `components/InboxRowMenuSheet.kt`, its events from `eventFor(item)`. `InboxRowMenu` takes its flags from the row in the main list, the grid or the search results.
+4. Leave is Element's whole flow: `leaveRoomPresenter` in `InboxPresenter`, `LeaveRoomRenderer` drawn through `InboxView`'s `leaveRoomView` slot, and the "choose new owners" step in `InboxFlowNode` (copied from `HomeFlowNode`).
+5. `InboxRow.hasNewContent` is Element's read/unread rule; the swipe (`components/SwipeToReadRow.kt`, `actions/InboxSwipe.kt`) and the sheet's first item both use it.
+6. The empty account's state (`InboxView_Night_1`, "No chats yet") and the filter-empty state are still M5's and M7's: M9's empty state can add a header item through `InboxHeader.items` as M8a's handoff says.
+7. Test tags added: `stonechat-inbox-search` (the pill's field, now also what flows wait on instead of "Chats"), `-search-field`, `-search-results`, `-search-hint`, `-search-empty`, `stonechat-inbox-row-menu-read`, `-favourite`, `-mute`, `-leave`.
+8. Smoke: `SMOKE_SEARCH_FRAGMENT` (letters and digits only: Maestro's `inputText` mangles spaces). `10_row_actions` leaves the second bridged chat unread and muted; flows after it must not expect that chat read or unmuted.
+9. A flow that waits for "the inbox or an ANR dialog" waits on the text "Search" (one text pattern), then asserts `id: stonechat-inbox-search`.
+10. Open for the Director: leaving a bridged group leaves the real group only where the bridge sets `bridge_matrix_leave: true` (default false); Element's dialog does not warn.
+
