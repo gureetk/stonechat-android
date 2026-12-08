@@ -30,7 +30,7 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "testrig", "scripts"))
 
-from rig_checks import RigFailure, http, mask, prov, register, show  # noqa: E402
+from rig_checks import RigFailure, full_sync, http, mask, prov, register, show  # noqa: E402
 from rig_user import find_bridge, restart_bridge, sync_rooms  # noqa: E402
 
 EXPECTED_PORTALS = 3
@@ -139,9 +139,14 @@ def main():
     space_name = room_name(hs, tokens["smoker"], space)
     chat_names = [room_name(hs, tokens["smoker"], rid) for rid in chats]
     say(f"smoker joined the space (name: {space_name!r}) and {len(chats)} chats (names: {chat_names!r})")
+    invitee_chat_names = []
     if args.with_invitee:
         _, inv = sync_rooms(hs, tokens["invitee"])
         say(f"invitee is left with {len(inv)} pending invites and no joined bridge rooms")
+        # M5: the invitee cannot read its chats' state yet, but the invite carries the room name (stripped state).
+        invited_state = full_sync(hs, tokens["invitee"])["invited"]
+        invitee_chat_names = [invited_state.get(rid, {}).get(("m.room.name", ""), {}).get("name", "") for rid in pending["invitee"][1]]
+        say(f"invitee's chats, named in their invites: {invitee_chat_names!r}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     lines = [
@@ -157,6 +162,9 @@ def main():
         # An invited user cannot read the space's state, but the test bridge names every login's space from the
         # same password field value (T1 log), so the invitee's space has the smoker's space name.
         lines.append(f"SMOKE_INVITEE_SPACE_NAME={regex_escape(space_name)}")
+        # M5: one of the invitee's chats by name (empty when no invite named it), for 05_invitee_auto_join.
+        named = [n for n in invitee_chat_names if n]
+        lines.append(f"SMOKE_INVITEE_CHAT1={regex_escape(named[0]) if named else ''}")
     with open(args.out, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     os.chmod(args.out, 0o600)

@@ -35,6 +35,8 @@ dependencies {
     }
 
     implementation(projects.features.networks.impl)
+    // M5: the scan covers every Stonechat feature package, so the inbox previews render here too.
+    implementation(projects.features.inbox.impl)
     implementation(projects.libraries.designsystem)
 
     testImplementation(libs.test.junit)

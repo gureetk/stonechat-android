@@ -1,0 +1,51 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M5 (replaces T1's 04_spaces, whose "Your spaces" button belonged to Element's home screen): tap the first
+# bridged chat in the inbox, wait for the room screen (Element's timeline, tag "timeline" in TestTags), then go
+# back and find the inbox again.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT1 != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: ${SMOKE_CHAT1}
+          timeout: 60000
+      - tapOn: ${SMOKE_CHAT1}
+      # Opening a room can be slow on the emulator; the app may also show "isn't responding" here.
+      - repeat:
+          times: 3
+          while:
+            notVisible:
+              id: "timeline"
+          commands:
+            - tapOn:
+                text: "Wait"
+                optional: true
+            - extendedWaitUntil:
+                visible:
+                  id: "timeline"
+                timeout: 60000
+      - assertVisible:
+          id: "timeline"
+      - assertNotVisible:
+          id: "stonechat-inbox-list"
+      - takeScreenshot: build/maestro/040-Chat
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: "stonechat-inbox-list"
+          timeout: 30000
+      - assertVisible: ${SMOKE_CHAT1}
+      - takeScreenshot: build/maestro/041-InboxAgain

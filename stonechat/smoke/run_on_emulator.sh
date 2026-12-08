@@ -10,7 +10,7 @@
 #
 # Inputs (environment): SMOKE_APK_DIR (folder with the APK), SMOKE_USERNAME, SMOKE_PASSWORD,
 # SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME and
-# SMOKE_INVITEE_SPACE_NAME.
+# SMOKE_INVITEE_SPACE_NAME and SMOKE_INVITEE_CHAT1.
 set -u
 
 APP=ca.gureet.stonechat.debug
@@ -90,7 +90,7 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
 }
 
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
-run_flows smoker 01_signin 02_firstrun 03_home 04_spaces 06_networks
+run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks
 MAIN=$?
 
 INVITEE=skipped
