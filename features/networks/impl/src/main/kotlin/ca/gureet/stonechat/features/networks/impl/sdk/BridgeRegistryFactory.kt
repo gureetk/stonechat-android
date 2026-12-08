@@ -13,6 +13,18 @@ import ca.gureet.stonechat.features.networks.impl.discovery.BridgeDiscovery
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
+import ca.gureet.stonechat.features.networks.api.BridgeRegistry
+import ca.gureet.stonechat.features.networks.impl.origin.DefaultRoomOrigins
+import ca.gureet.stonechat.features.networks.impl.origin.HomeserverStateClient
+import ca.gureet.stonechat.features.networks.impl.origin.MANUAL_TAGS_FILE_NAME
+import ca.gureet.stonechat.features.networks.impl.origin.MANUAL_TAGS_MAX_FILE_BYTES
+import ca.gureet.stonechat.features.networks.impl.origin.ManualTagStore
+import ca.gureet.stonechat.features.networks.impl.origin.ManualTagsFileDto
+import ca.gureet.stonechat.features.networks.impl.origin.ORIGINS_FILE_NAME
+import ca.gureet.stonechat.features.networks.impl.origin.ORIGINS_MAX_FILE_BYTES
+import ca.gureet.stonechat.features.networks.impl.origin.OriginStore
+import ca.gureet.stonechat.features.networks.impl.origin.OriginsFileDto
+import ca.gureet.stonechat.features.networks.impl.persist.SmallJsonFile
 import ca.gureet.stonechat.features.networks.impl.registry.BridgeRegistryStore
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.HttpBridgeDirectory
@@ -106,4 +118,55 @@ internal fun createProvisioningClient(
     waitHttpClient = deriveWaitHttpClient(bridgeHttpClient),
     allowCleartext = allowCleartext,
     isDiscovered = discoveredBridges::contains,
+)
+
+/**
+ * M7: the bridge info reader of [createRoomOrigins]: the session's own homeserver, the session's token read for each
+ * call, the bridge client (no logging interceptor, no redirects), cleartext only in debuggable builds.
+ */
+internal fun createHomeserverStateClient(
+    matrixClient: MatrixClient,
+    sessionStore: SessionStore,
+    bridgeHttpClient: OkHttpClient,
+    buildMeta: BuildMeta,
+) = HomeserverStateClient(
+    homeserverUrl = matrixClient.homeserverUrl,
+    tokens = SessionStoreAccessTokenProvider(sessionStore, matrixClient.sessionId),
+    httpClient = bridgeHttpClient,
+    allowCleartext = buildMeta.isDebuggable,
+)
+
+/**
+ * M7: the session's [DefaultRoomOrigins]. Bridge info is read from the session's own homeserver with the session's bridge
+ * HTTP client (no logging interceptor, no redirects), the token read for each call. Detected origins are a cache (cache
+ * directory); manual tags are the user's data (files directory).
+ */
+internal fun createRoomOrigins(
+    matrixClient: MatrixClient,
+    sessionStore: SessionStore,
+    bridgeHttpClient: OkHttpClient,
+    buildMeta: BuildMeta,
+    dispatchers: CoroutineDispatchers,
+    coroutineScope: CoroutineScope,
+    registry: BridgeRegistry,
+) = DefaultRoomOrigins(
+    registry = registry,
+    gateway = SdkBridgeRoomGateway(matrixClient),
+    reader = createHomeserverStateClient(matrixClient, sessionStore, bridgeHttpClient, buildMeta),
+    store = OriginStore(
+        SmallJsonFile(File(matrixClient.sessionPaths.cacheDirectory, ORIGINS_FILE_NAME), OriginsFileDto.serializer(), dispatchers.io, ORIGINS_MAX_FILE_BYTES),
+        saveScope = coroutineScope,
+        saveContext = dispatchers.io,
+    ),
+    manual = ManualTagStore(
+        SmallJsonFile(
+            File(matrixClient.sessionPaths.fileDirectory, MANUAL_TAGS_FILE_NAME),
+            ManualTagsFileDto.serializer(),
+            dispatchers.io,
+            MANUAL_TAGS_MAX_FILE_BYTES,
+        ),
+    ),
+    ownServerName = matrixClient.userIdServerName(),
+    scope = coroutineScope,
+    workContext = dispatchers.io,
 )

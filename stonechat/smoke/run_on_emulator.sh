@@ -9,7 +9,7 @@
 # text. A failed run can only be diagnosed from the job log, so this prints a lot on purpose.
 #
 # Inputs (environment): SMOKE_APK_DIR (folder with the APK), SMOKE_USERNAME, SMOKE_PASSWORD,
-# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., and optionally SMOKE_INVITEE_USERNAME and
+# SMOKE_HOMESERVER_URL, SMOKE_SPACE_NAME, SMOKE_CHAT1.., M7's SMOKE_NETWORK_NAME, SMOKE_FIX_* and SMOKE_BOT_NAME, and optionally SMOKE_INVITEE_USERNAME and
 # SMOKE_INVITEE_SPACE_NAME and SMOKE_INVITEE_CHAT1.
 set -u
 
@@ -90,7 +90,7 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
 }
 
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
-run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks
+run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips
 MAIN=$?
 
 INVITEE=skipped
@@ -118,8 +118,8 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
-echo "=== app log: Stonechat networks lines (counts only, last 40)"
-grep -E "StonechatBridges" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo "=== app log: Stonechat networks and origins lines (counts only, last 40)"
+grep -E "StonechatBridges|StonechatOrigins" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
 echo "=== result: exit $MAIN, only-invited user: $INVITEE"
 exit $MAIN

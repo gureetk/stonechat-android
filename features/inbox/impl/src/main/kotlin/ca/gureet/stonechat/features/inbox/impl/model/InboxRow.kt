@@ -11,8 +11,10 @@ import androidx.compose.runtime.Immutable
 import io.element.android.features.invite.api.InviteData
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.ui.model.InviteSender
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /** Everything one row of the inbox draws. Built by [ca.gureet.stonechat.features.inbox.impl.datasource.InboxRowFactory]. */
 @Immutable
@@ -35,6 +37,24 @@ data class InboxRow(
     val inviteSender: InviteSender?,
     /** What the shared accept and decline flow needs. Only for [InboxRowKind.INVITE]. */
     val inviteData: InviteData?,
+    // M7: what the hide rules need (InboxHideRules), copied from RoomInfo by the factory.
+    /** The room is direct (`m.direct`, or an invite marked `is_direct`). */
+    val isDirect: Boolean = false,
+    /** The room's own `m.room.name`, or null when it has none ([name] is then computed). */
+    val rawName: String? = null,
+    /** The other member of a direct chat, as Element gives heroes: only for a DM with one other member, else empty. */
+    val heroUserIds: ImmutableList<UserId> = persistentListOf(),
+    /** M7: the network badge, set after the row cache from RoomOrigins. Null for a plain Matrix chat and for invites. */
+    val network: InboxNetwork? = null,
+)
+
+/** M7: the network a row belongs to, as its badge shows it. */
+@Immutable
+data class InboxNetwork(
+    val networkId: String,
+    val name: String,
+    /** The bridge's icon (`mxc://`), or null: the badge then shows the name's first letter. */
+    val iconMxcUrl: String?,
 )
 
 enum class InboxRowKind {

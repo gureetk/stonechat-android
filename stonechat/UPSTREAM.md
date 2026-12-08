@@ -146,6 +146,8 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `app/src/main/kotlin/io/element/android/x/ElementXApplication.kt` | `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` early in `onCreate`. | M6 |
 | `appconfig/src/main/kotlin/io/element/android/appconfig/NotificationConfig.kt` | Notification accent colour is coral `#FFFF8A73`. | M6 |
 
+M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows.
+
 ## Emulator smoke test
 
 `stonechat/smoke/` and the job `smoke` in `stonechat-build.yml` (T1) install the debug APK on an emulator and sign in to the test rig. It edits no Element file. See `stonechat/smoke/README.md`.

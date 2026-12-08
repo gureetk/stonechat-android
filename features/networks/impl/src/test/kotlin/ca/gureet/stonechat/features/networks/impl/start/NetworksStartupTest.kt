@@ -68,6 +68,16 @@ class NetworksStartupTest {
     }
 
     @Test
+    fun `chats of a big community that never arrive stop the retries at the cap`() = runTest {
+        // M7: a community lists sub-groups the user is not in; they stay "waiting for invite" for good.
+        val registry = FakeBridgeRegistry(refreshResult = { done.copy(chatsWaitingForInvite = 5_000) })
+        aStartup(registry).start()
+        advanceTimeBy(60_000)
+        assertThat(registry.refreshCount).isEqualTo(1)
+        assertThat(registry.membershipRefreshCount).isEqualTo(3)
+    }
+
+    @Test
     fun `a login still without its space gets full refreshes`() = runTest {
         val registry = FakeBridgeRegistry(refreshResult = { waitingForSpace })
         aStartup(registry).start()

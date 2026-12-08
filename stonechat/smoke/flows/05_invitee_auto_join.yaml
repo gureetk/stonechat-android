@@ -55,4 +55,21 @@ appId: ca.gureet.stonechat.debug
     when:
       true: ${SMOKE_INVITEE_CHAT1 != ''}
     commands:
-      - assertVisible: ${SMOKE_INVITEE_CHAT1}
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_INVITEE_CHAT1}
+          direction: DOWN
+          timeout: 30000
+      - runFlow: lib/to_top.yaml
+# M7: the invited community's chat, accepted by the app through the nested space walk (no "Accept" is left above).
+- runFlow:
+    when:
+      true: ${SMOKE_FIX_INVITED_CHAT != ''}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_FIX_INVITED_CHAT}
+          direction: DOWN
+          timeout: 60000
+      - takeScreenshot: build/maestro/052-InviteeCommunity
+      - runFlow: lib/to_top.yaml

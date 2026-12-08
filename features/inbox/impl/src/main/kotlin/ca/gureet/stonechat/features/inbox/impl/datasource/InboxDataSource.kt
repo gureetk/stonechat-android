@@ -8,6 +8,8 @@
 package ca.gureet.stonechat.features.inbox.impl.datasource
 
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
+import ca.gureet.stonechat.features.networks.api.BridgeRegistry
+import ca.gureet.stonechat.features.networks.api.RoomOrigins
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.androidutils.system.DateTimeObserver
@@ -16,6 +18,7 @@ import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.matrix.api.notificationsettings.NotificationSettingsService
 import io.element.android.libraries.matrix.api.roomlist.RoomList
+import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.roomlist.updateVisibleRange
@@ -28,6 +31,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
@@ -45,6 +50,9 @@ private const val PAGINATION_THRESHOLD = 3 * INBOX_PAGE_SIZE
 private const val EXTENDED_VISIBLE_RANGE_SIZE = 40
 private val SUBSCRIBE_TO_VISIBLE_ROOMS_DEBOUNCE = 300.milliseconds
 private val NOTIFICATION_SETTINGS_DEBOUNCE = 500.milliseconds
+
+/** M7: rooms after the visible range whose origin is asked for, besides the visible ones (the brief's "next 20"). */
+internal const val RESOLVE_LOOKAHEAD = 20
 
 /**
  * The inbox's one paged room list. A small copy of the paging logic of Element's `RoomListDataSource`, which lives in
@@ -65,12 +73,18 @@ class InboxDataSource(
     private val notificationSettingsService: NotificationSettingsService,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
     private val dateTimeObserver: DateTimeObserver,
+    private val roomOrigins: RoomOrigins,
+    private val bridgeRegistry: BridgeRegistry,
 ) {
     private val roomList = roomListService.createRoomList(
         pageSize = INBOX_PAGE_SIZE,
         source = RoomList.Source.All,
         coroutineScope = sessionCoroutineScope,
     )
+    // M7: rows as the cache builds them, before the hide rules and the badges. Rebuilt only when summaries change.
+    private val cachedRowsFlow = MutableSharedFlow<ImmutableList<InboxRow>>(replay = 1)
+
+    // The rows the screen shows: hidden rows dropped, badges set (the second step, InboxHideRules.apply).
     private val rowsFlow = MutableSharedFlow<ImmutableList<InboxRow>>(replay = 1)
     private val lock = Mutex()
 
@@ -88,11 +102,26 @@ class InboxDataSource(
         observeDateTimeChanges()
     }
 
-    /** Maps the SDK's summaries to rows while [coroutineScope] is active. */
-    fun launchIn(coroutineScope: CoroutineScope): Job {
-        return roomList.summaries
+    /**
+     * Maps the SDK's summaries to rows while [coroutineScope] is active. M7: a second step after the row cache drops the
+     * hidden rows and sets the badges, again whenever the badges, the hidden rooms or the bots change. That step never
+     * rebuilds the cached rows.
+     */
+    fun launchIn(coroutineScope: CoroutineScope): Job = coroutineScope.launch {
+        roomList.summaries
             .onEach { summaries -> emitRows(summaries, reuseRows = true) }
-            .launchIn(coroutineScope)
+            .launchIn(this)
+        combine(cachedRowsFlow, roomOrigins.badges, bridgeRegistry.hiddenRoomIds, bridgeRegistry.botUserIds) { rows, badges, hidden, bots ->
+            InboxHideRules.apply(rows, badges, hidden, bots)
+        }
+            .flowOn(dispatchers.computation)
+            .onEach { rowsFlow.emit(it) }
+            .launchIn(this)
+    }
+
+    /** M7: the filter of the chips (see InboxFilters). An empty [RoomListFilter.All] shows every room. */
+    suspend fun updateFilter(filter: RoomListFilter) {
+        roomList.updateFilter(filter)
     }
 
     /** Pages in more rooms near the end of the list and keeps the visible rooms (and the next ones) up to date. */
@@ -108,6 +137,10 @@ class InboxDataSource(
             val extendedRange = range.first until range.last + EXTENDED_VISIBLE_RANGE_SIZE / 2
             val roomIds = extendedRange.mapNotNull { index -> rows.getOrNull(index)?.roomId }
             roomListService.subscribeToVisibleRooms(roomIds)
+            // M7: ask which network the shown rooms and the next ones belong to, nearest first. Cheap for known rooms.
+            roomOrigins.resolve(
+                (range.first..range.last + RESOLVE_LOOKAHEAD).mapNotNull { index -> rows.getOrNull(index)?.roomId }
+            )
         }
     }
 
@@ -139,7 +172,7 @@ class InboxDataSource(
                 row
             }
             rowCache = next
-            rowsFlow.emit(rows.toImmutableList())
+            cachedRowsFlow.emit(rows.toImmutableList())
         }
     }
 }

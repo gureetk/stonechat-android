@@ -19,8 +19,11 @@ appId: ca.gureet.stonechat.debug
     when:
       true: ${SMOKE_CHAT1 != ''}
     commands:
-      - extendedWaitUntil:
-          visible: ${SMOKE_CHAT1}
+      # M7: the fixtures can push the bridged chats below the screen.
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT1}
+          direction: DOWN
           timeout: 60000
       - tapOn: ${SMOKE_CHAT1}
       # Opening a room can be slow on the emulator; the app may also show "isn't responding" here.
@@ -47,5 +50,10 @@ appId: ca.gureet.stonechat.debug
           visible:
             id: "stonechat-inbox-list"
           timeout: 30000
-      - assertVisible: ${SMOKE_CHAT1}
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT1}
+          direction: DOWN
+          timeout: 30000
       - takeScreenshot: build/maestro/041-InboxAgain
+      - runFlow: lib/to_top.yaml

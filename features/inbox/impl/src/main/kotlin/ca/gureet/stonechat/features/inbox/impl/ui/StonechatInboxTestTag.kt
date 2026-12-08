@@ -21,6 +21,12 @@ object StonechatInboxTestTag {
     const val LIST = "stonechat-inbox-list"
     const val ROW = "stonechat-inbox-row"
     const val NEW_CHAT = "stonechat-inbox-new-chat"
+
+    // M7.
+    const val CHIPS = "stonechat-inbox-chips"
+    const val CHIP = "stonechat-inbox-chip"
+    const val SHOW_ALL = "stonechat-inbox-show-all"
+    const val ROW_MENU_NETWORK = "stonechat-inbox-row-menu-network"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

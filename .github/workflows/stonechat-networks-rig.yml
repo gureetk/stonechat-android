@@ -72,6 +72,11 @@ jobs:
         run: |
           set -a; . stonechat/testrig/.rig/env; set +a
           python3 -I stonechat/testrig/scripts/rig_user.py --out stonechat/testrig/.rig/user.env
+      - name: Make the M7 fixtures (communities, guild and category, spoof, legacy and plain rooms, bot rooms)
+        run: |
+          set -a; . stonechat/testrig/.rig/env; set +a
+          python3 -I stonechat/testrig/scripts/make_fixtures.py --user bridged --mode rig --out stonechat/testrig/.rig/fixtures.env
+          cat stonechat/testrig/.rig/fixtures.env >> stonechat/testrig/.rig/user.env
       - name: Run the rig test
         run: |
           # Mask every token before anything can print it, then hand the users to Gradle.
@@ -79,11 +84,16 @@ jobs:
             case "$key" in *TOKEN*) echo "::add-mask::$value" ;; esac
           done < stonechat/testrig/.rig/user.env
           set -a; . stonechat/testrig/.rig/user.env; set +a
+          # The fixtures were made above: their absence is a failure here, not a skip.
+          export RIG_REQUIRE_FIXTURES=1
           # --rerun: the environment is not a task input, so never take this result from a cache.
           ./gradlew :features:networks:impl:testDebugUnitTest --tests '*BridgeRigTest' --rerun --stacktrace --no-configuration-cache
       - name: Check that the rig test ran (fails if it was skipped)
         if: always()
-        run: python3 -I stonechat/scripts/junit_summary.py features/networks --require-class BridgeRigTest >> "$GITHUB_STEP_SUMMARY"
+        # pipefail: without it the step takes tee's exit code, and a skipped rig test passes (second M7 audit).
+        run: |
+          set -o pipefail
+          python3 -I stonechat/scripts/junit_summary.py features/networks --failures --require-class BridgeRigTest | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Print what the rig test reported
         if: always()
         run: |

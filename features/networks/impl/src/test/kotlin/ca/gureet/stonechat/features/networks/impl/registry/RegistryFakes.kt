@@ -78,6 +78,27 @@ internal class FakeBridgeRoomGateway : BridgeRoomGateway {
         return if (joinedRoomIdsAvailable) memberships.filterValues { it == RoomMembership.JOINED }.keys else null
     }
 
+    /** M7: rooms' creators and which rooms are spaces. Rooms not listed are unknown (null). */
+    val creatorsOf = mutableMapOf<RoomId, Set<UserId>>()
+    val spaces = mutableSetOf<RoomId>()
+    val notSpaces = mutableSetOf<RoomId>()
+
+    override suspend fun creators(roomId: RoomId): Set<UserId>? = creatorsOf[roomId]
+
+    override suspend fun isSpace(roomId: RoomId): Boolean? = when (roomId) {
+        in spaces -> true
+        in notSpaces -> false
+        else -> null
+    }
+
+    /** How many times each room's facts were read (the registry remembers a joined room's). */
+    val roomFactsReads = mutableMapOf<RoomId, Int>()
+
+    override suspend fun roomFacts(roomId: RoomId): RoomFacts? {
+        roomFactsReads[roomId] = (roomFactsReads[roomId] ?: 0) + 1
+        return super.roomFacts(roomId)
+    }
+
     override suspend fun join(roomId: RoomId): JoinOutcome {
         joinCalls += roomId
         val outcome = joinBehaviour(roomId)

@@ -8,7 +8,7 @@
 package ca.gureet.stonechat.features.inbox.impl.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +63,8 @@ internal fun ChatRow(
     row: InboxRow,
     onClick: (InboxRow) -> Unit,
     modifier: Modifier = Modifier,
+    // M7: opens the row's sheet (the Network item).
+    onLongClick: ((InboxRow) -> Unit)? = null,
 ) {
     val isHighlighted = row.unread.isHighlighted
     Row(
@@ -69,7 +72,10 @@ internal fun ChatRow(
             .stonechatInboxTestTag(StonechatInboxTestTag.ROW)
             .fillMaxWidth()
             .height(INBOX_ROW_HEIGHT)
-            .clickable { onClick(row) }
+            .combinedClickable(
+                onClick = { onClick(row) },
+                onLongClick = onLongClick?.let { { it(row) } },
+            )
             .padding(horizontal = ROW_SIDE_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -194,15 +200,26 @@ internal fun PlaceholderRow(modifier: Modifier = Modifier) {
 
 @Composable
 private fun RowAvatar(row: InboxRow, hideImage: Boolean) {
-    Avatar(
-        avatarData = row.avatarData,
-        avatarType = if (row.isSpace) {
-            AvatarType.Space(isTombstoned = row.isTombstoned)
-        } else {
-            AvatarType.Room(heroes = row.heroes, isTombstoned = row.isTombstoned)
-        },
-        hideImage = hideImage,
-    )
+    Box {
+        Avatar(
+            avatarData = row.avatarData,
+            avatarType = if (row.isSpace) {
+                AvatarType.Space(isTombstoned = row.isTombstoned)
+            } else {
+                AvatarType.Room(heroes = row.heroes, isTombstoned = row.isTombstoned)
+            },
+            hideImage = hideImage,
+        )
+        // M7: the badge's outer edge sits 2 dp outside the avatar, as in the mockup (right: -2px, bottom: -2px).
+        row.network?.let { network ->
+            NetworkBadge(
+                network = network,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp),
+            )
+        }
+    }
 }
 
 /** Names keep one weight whether the chat is read or not. */

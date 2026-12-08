@@ -10,6 +10,7 @@ package ca.gureet.stonechat.features.networks.impl.registry
 import ca.gureet.stonechat.features.networks.api.BridgeReachability
 import ca.gureet.stonechat.features.networks.api.LoginState
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -53,6 +54,37 @@ class BridgeRegistryStoreTest {
         assertThat(loaded.spaceRooms).isEqualTo(snapshot.spaceRooms)
         // Everything but reachability, which is not saved.
         assertThat(loaded.networks).isEqualTo(snapshot.networks.map { it.copy(reachability = BridgeReachability.NOT_CHECKED) })
+    }
+
+    @Test
+    fun `the nested index round trips, rooms not badged kept per network`() = runTest {
+        val nested = NestedIndex(
+            spaces = mapOf(room(4) to "whatsapp"),
+            notBadged = mapOf("whatsapp" to setOf(room(4), room(5)), "signal" to setOf(room(6))),
+        )
+        store().save(snapshot.copy(nested = nested))
+        assertThat(store().load()!!.nested).isEqualTo(nested)
+    }
+
+    @Test
+    fun `nested rooms saved before the second audit give no badge after an update`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText(
+            """{"version":1,"networks":[],"hidden_room_ids":[],"nested_rooms":{"!old:example.org":"whatsapp"},""" +
+                """"nested_spaces":{"!community:example.org":"whatsapp"}}"""
+        )
+        val loaded = store().load()!!
+        assertThat(loaded.nested).isEqualTo(NestedIndex(spaces = mapOf(RoomId("!community:example.org") to "whatsapp")))
+        assertThat(file.readText()).contains("nested_rooms")
+        store().save(loaded)
+        assertThat(file.readText()).doesNotContain("nested_rooms")
+    }
+
+    @Test
+    fun `a file over the size cap is not read`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"version":1,"networks":[],"hidden_room_ids":[],"pad":"""" + " ".repeat(REGISTRY_MAX_FILE_BYTES.toInt()) + "\"}")
+        assertThat(store().load()).isNull()
     }
 
     @Test

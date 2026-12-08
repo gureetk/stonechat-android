@@ -21,6 +21,8 @@ setupDependencyInjection()
 
 dependencies {
     api(projects.features.inbox.api)
+    // M7: badges, chips and hidden bridge rooms come from the networks module's RoomOrigins and BridgeRegistry.
+    implementation(projects.features.networks.api)
     implementation(projects.features.home.api)
     implementation(projects.features.invite.api)
     implementation(projects.libraries.androidutils)
@@ -35,9 +37,12 @@ dependencies {
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
     implementation(libs.coroutines.core)
+    // M7: the network badge loads the bridge's icon like Element's avatars do, with its own letter fallback.
+    implementation(libs.coil.compose)
 
     testCommonDependencies(libs)
     testImplementation(projects.features.invite.test)
+    testImplementation(projects.features.networks.test)
     testImplementation(projects.libraries.dateformatter.test)
     testImplementation(projects.libraries.eventformatter.test)
     testImplementation(projects.libraries.indicator.test)

@@ -65,14 +65,15 @@ internal fun deriveWaitHttpClient(bridgeClient: OkHttpClient, waitSeconds: Long 
 }
 
 /** An HTTP status and the answer's body, read in full. The body can hold login secrets, so its text form leaves it out. */
-internal data class HttpAnswer(val code: Int, val body: String) {
+/** [retryAfter] is the `Retry-After` header, as sent (M7: the homeserver state client reads it on a 429). */
+internal data class HttpAnswer(val code: Int, val body: String, val retryAfter: String? = null) {
     override fun toString() = "HttpAnswer(code=$code, body=<${body.length} chars>)"
 }
 
 /**
  * Runs the call and reads the whole body on OkHttp's own thread, never on the caller's: the caller may be
  * on the main thread (the session scope is). The call is cancelled when the coroutine is cancelled, also while
- * the body is being read. A body longer than [maxBytes] fails with an [IOException].
+ * the body is being read. A body longer than [maxBytes] fails with an [AnswerTooLargeException].
  */
 internal suspend fun Call.awaitAnswer(maxBytes: Long = MAX_ANSWER_BYTES): HttpAnswer = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
@@ -95,8 +96,11 @@ internal suspend fun Call.awaitAnswer(maxBytes: Long = MAX_ANSWER_BYTES): HttpAn
 
 internal const val MAX_ANSWER_BYTES = 1024L * 1024L
 
+/** The answer's body was longer than the caller's limit. Thrown by [awaitAnswer]. */
+internal class AnswerTooLargeException(maxBytes: Long) : IOException("answer longer than $maxBytes bytes")
+
 private fun readAnswer(response: Response, maxBytes: Long): HttpAnswer {
     val source = response.body.source()
-    if (source.request(maxBytes + 1)) throw IOException("answer longer than $maxBytes bytes")
-    return HttpAnswer(response.code, source.buffer.readUtf8())
+    if (source.request(maxBytes + 1)) throw AnswerTooLargeException(maxBytes)
+    return HttpAnswer(response.code, source.buffer.readUtf8(), response.header("Retry-After"))
 }

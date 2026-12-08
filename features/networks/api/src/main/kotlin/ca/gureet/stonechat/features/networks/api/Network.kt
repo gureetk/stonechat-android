@@ -29,6 +29,11 @@ data class Network(
     val loginFlows: List<NetworkLoginFlow>,
     val logins: List<NetworkLogin>,
     val reachability: BridgeReachability,
+    /**
+     * M7: the bridge's `beeper_bridge_type`, for example `whatsapp` or `beeper.com/dummy`. bridgev2 writes it, not
+     * [networkId], as `protocol.id` in a room's bridge info, so bridge info is matched against both.
+     */
+    val bridgeType: String? = null,
 )
 
 /** A way to log in to a network. */

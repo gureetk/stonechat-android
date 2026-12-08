@@ -1,0 +1,18 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M7: HIDDEN is on no part of the inbox list. Checks the top, then four screens further down, then goes back up.
+appId: ca.gureet.stonechat.debug
+---
+- runFlow: to_top.yaml
+- assertNotVisible: ${HIDDEN}
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          direction: UP
+          duration: 300
+      - assertNotVisible: ${HIDDEN}
+- runFlow: to_top.yaml

@@ -35,6 +35,9 @@ private const val TAG = "StonechatBridges"
 internal const val REGISTRY_FILE_VERSION = 1
 internal const val REGISTRY_FILE_NAME = "stonechat-bridges.json"
 
+/** Larger files are not read (the registry is a cache, rebuilt by the next refresh). Real files are a few hundred KiB. */
+internal const val REGISTRY_MAX_FILE_BYTES = 16L * 1024L * 1024L
+
 /** What the registry saves, so that badges are there on a cold start. No tokens. */
 internal data class RegistrySnapshot(
     val networks: List<Network>,
@@ -42,6 +45,8 @@ internal data class RegistrySnapshot(
     val botUserIds: Set<UserId>,
     /** Bridge space ID to the rooms under it. The room-to-network index is built from this and [networks]. */
     val spaceRooms: Map<RoomId, List<RoomId>>,
+    /** M7: the bots' nested spaces, and the rooms not badged. Saved under keys that a file from M3 or M4 lacks, so it loads as empty. */
+    val nested: NestedIndex = NestedIndex(),
 )
 
 /**
@@ -68,6 +73,10 @@ internal class BridgeRegistryStore(
     suspend fun load(): RegistrySnapshot? = withContext(ioDispatcher) {
         try {
             if (!file.exists()) return@withContext null
+            if (file.length() > REGISTRY_MAX_FILE_BYTES) {
+                Timber.tag(TAG).w("saved registry is larger than ${REGISTRY_MAX_FILE_BYTES / 1024 / 1024} MiB, ignored")
+                return@withContext null
+            }
             val dto = json.decodeFromString(RegistryFileDto.serializer(), file.readText())
             if (dto.version != REGISTRY_FILE_VERSION) {
                 Timber.tag(TAG).d("saved registry has version ${dto.version}, ignored")
@@ -117,6 +126,11 @@ internal data class RegistryFileDto(
     @SerialName("hidden_room_ids") val hiddenRoomIds: List<String> = emptyList(),
     @SerialName("bot_user_ids") val botUserIds: List<String> = emptyList(),
     @SerialName("space_rooms") val spaceRooms: Map<String, List<String>> = emptyMap(),
+    // M7. Version 1 is kept: a file without these keys (M3, M4) reads them as empty, and an older app ignores them.
+    // `nested_rooms` (M7 before the second audit) is no longer written or read: nested chats get no badge from the walk.
+    @SerialName("nested_spaces") val nestedSpaces: Map<String, String> = emptyMap(),
+    // M7 audit fixes: per network (`not_badged`, one list for every network, is no longer read; the next walk rebuilds it).
+    @SerialName("not_badged_by_network") val notBadged: Map<String, List<String>> = emptyMap(),
 )
 
 @Serializable
@@ -126,6 +140,7 @@ internal data class NetworkFileDto(
     val name: String,
     @SerialName("icon") val iconMxcUrl: String? = null,
     @SerialName("network_url") val networkUrl: String? = null,
+    @SerialName("bridge_type") val bridgeType: String? = null,
     @SerialName("bot") val botUserId: String? = null,
     @SerialName("command_prefix") val commandPrefix: String? = null,
     @SerialName("management_room") val managementRoomId: String? = null,
@@ -169,6 +184,8 @@ private fun RegistrySnapshot.toDto() = RegistryFileDto(
     hiddenRoomIds = hiddenRoomIds.map { it.value }.sorted(),
     botUserIds = botUserIds.map { it.value }.sorted(),
     spaceRooms = spaceRooms.entries.associate { (space, rooms) -> space.value to rooms.map { it.value } },
+    nestedSpaces = nested.spaces.entries.associate { (space, networkId) -> space.value to networkId },
+    notBadged = nested.notBadged.mapValues { (_, rooms) -> rooms.map { it.value } },
 )
 
 private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapshot(
@@ -180,6 +197,10 @@ private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapsh
     spaceRooms = spaceRooms.entries.mapNotNull { (space, rooms) ->
         space.toRoomIdOrNull()?.let { it to rooms.mapNotNull { room -> room.toRoomIdOrNull() } }
     }.toMap(),
+    nested = NestedIndex(
+        spaces = nestedSpaces.entries.mapNotNull { (space, networkId) -> space.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
+        notBadged = notBadged.mapValues { (_, rooms) -> rooms.mapNotNull { it.toRoomIdOrNull() }.toSet() },
+    ),
 )
 
 private fun LocalizedText.toDto() = TextFileDto(text = text, key = key, params = params)
@@ -201,6 +222,7 @@ private fun Network.toDto() = NetworkFileDto(
     name = name,
     iconMxcUrl = iconMxcUrl,
     networkUrl = networkUrl,
+    bridgeType = bridgeType,
     botUserId = botUserId?.value,
     commandPrefix = commandPrefix,
     managementRoomId = managementRoomId?.value,
@@ -236,6 +258,7 @@ private fun NetworkFileDto.toNetwork() = Network(
     iconMxcUrl = iconMxcUrl,
     networkUrl = networkUrl,
     botUserId = botUserId?.toUserIdOrNull(),
+    bridgeType = bridgeType,
     commandPrefix = commandPrefix,
     managementRoomId = managementRoomId?.toRoomIdOrNull(),
     loginFlows = loginFlows.map { flow ->

@@ -21,6 +21,8 @@ import ca.gureet.stonechat.features.networks.impl.registry.LeftRoomsFileDto
 import ca.gureet.stonechat.features.networks.impl.sdk.createBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.sdk.createBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.sdk.createProvisioningClient
+import ca.gureet.stonechat.features.networks.impl.sdk.createRoomOrigins
+import ca.gureet.stonechat.features.networks.impl.origin.DefaultRoomOrigins
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
@@ -97,6 +99,17 @@ class NetworksSession(
 
     /** The registry as its public interface, for [SessionBridgeRegistry]. */
     internal val publicRegistry: BridgeRegistry get() = registry
+
+    /** M7: which network each room belongs to, for [SessionRoomOrigins]. */
+    internal val roomOrigins: DefaultRoomOrigins = createRoomOrigins(
+        matrixClient = matrixClient,
+        sessionStore = sessionStore,
+        bridgeHttpClient = bridgeHttpClient,
+        buildMeta = buildMeta,
+        dispatchers = dispatchers,
+        coroutineScope = sessionCoroutineScope,
+        registry = registry,
+    )
 
     /** Login IDs to sign in again, in memory only. See [ReconnectKeys]. */
     private val reconnectKeys = ReconnectKeys()

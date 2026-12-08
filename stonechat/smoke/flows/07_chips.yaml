@@ -1,0 +1,99 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M7: the network chip narrows the list to the network's chats: the bridged chats, the community chats (found by the
+# space tree walk) and the legacy-shaped chat (found by the bridge info reader) stay; the plain Matrix chat and the
+# spoof go. This proves that the tree walk and the origin store reach the filter, since a badge image is not text.
+# Then Unread and All.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+# 06_networks ends on Settings > Networks: go back to the inbox.
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "stonechat-inbox-list"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: ${SMOKE_NETWORK_NAME}
+    timeout: 60000
+- tapOn: ${SMOKE_NETWORK_NAME}
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT1 != ''}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT1}
+          direction: DOWN
+          timeout: 60000
+      - runFlow: lib/to_top.yaml
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_COMMUNITY_CHAT1}
+    direction: DOWN
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_GUILD_CHAT}
+    direction: DOWN
+    timeout: 30000
+- runFlow: lib/to_top.yaml
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_LEGACY_CHAT}
+    direction: DOWN
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+- takeScreenshot: build/maestro/070-NetworkChip
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_PLAIN_CHAT}
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_SPOOF_CHAT}
+# A local user who names themself as the bridge bot and claims the bridge's protocol gets no badge (M7 audit, finding 12).
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_SELF_NAMED_CHAT}
+# The outsider's chat, in a space that claims the bridge space as its parent, is not the network's either.
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_OUTSIDER_CHAT}
+# Unread on top of the network, then Unread alone, then All brings the plain chat back.
+- tapOn: "Unread"
+- takeScreenshot: build/maestro/071-NetworkAndUnread
+- tapOn: ${SMOKE_NETWORK_NAME}
+- takeScreenshot: build/maestro/072-Unread
+- tapOn: "All"
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_PLAIN_CHAT}
+    direction: DOWN
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+# The self-named chat is in the list under All, so its absence above is the badge's, not a missing room.
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_SELF_NAMED_CHAT}
+    direction: DOWN
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+- takeScreenshot: build/maestro/073-All
