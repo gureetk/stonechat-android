@@ -63,6 +63,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.messages.chatlook.composerHint
+import ca.gureet.stonechat.features.messages.chatlook.subtitle
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.location.api.LiveLocationSharingBanner
@@ -318,6 +320,7 @@ fun MessagesView(
                                 dmUserIdentityState = state.dmUserVerificationState,
                                 sharedHistoryIcon = state.topBarSharedHistoryIcon,
                                 dmUserStatus = state.dmUserStatus,
+                                subtitle = state.chatNetwork?.subtitle(), // STONECHAT (M10)
                                 onBackClick = { hidingKeyboard { onBackClick() } },
                                 onRoomDetailsClick = { hidingKeyboard { onRoomDetailsClick() } },
                                 menuActions = {
@@ -735,6 +738,7 @@ private fun MessagesViewComposerBottomSheetContents(
                     MessageComposerView(
                         state = state.composerState,
                         voiceMessageState = state.voiceMessageComposerState,
+                        normalModeHint = state.chatNetwork?.composerHint(), // STONECHAT (M10)
                         // The weight keeps the emoji picker below at its height while the composer fills the remaining space.
                         modifier = Modifier
                             .fillMaxWidth()

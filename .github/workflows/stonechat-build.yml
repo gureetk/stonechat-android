@@ -82,6 +82,10 @@ jobs:
       - name: Unit tests of the inbox modules
         if: ${{ !cancelled() }}
         run: ./gradlew :features:inbox:impl:testDebugUnitTest --stacktrace --no-configuration-cache
+      # M10: the chat's network label, and Element's MessagesPresenterTest (its factory gained the room origins).
+      - name: Unit tests of the chat screen (messages module)
+        if: ${{ !cancelled() }}
+        run: ./gradlew :features:messages:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --tests '*MessagesPresenterTest*' --stacktrace --no-configuration-cache
       # M4: the one Element test whose constructor call changed (PreferencesFlowNode gained the Networks entry point).
       - name: Unit test of the edited Element preferences module
         if: ${{ !cancelled() }}

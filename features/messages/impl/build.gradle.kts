@@ -76,6 +76,8 @@ dependencies {
     implementation(libs.sigpwned.emoji4j)
     implementation(libs.telephoto.zoomableimage)
     implementation(libs.matrix.emojibase.bindings)
+    // STONECHAT (M10): the chat's network comes from the networks module's RoomOrigins.
+    implementation(projects.features.networks.api)
     implementation(projects.features.knockrequests.api)
     implementation(projects.features.roommembermoderation.api)
 
@@ -89,6 +91,8 @@ dependencies {
     testImplementation(projects.features.location.test)
     testImplementation(projects.features.networkmonitor.test)
     testImplementation(projects.features.messages.test)
+    // STONECHAT (M10)
+    testImplementation(projects.features.networks.test)
     testImplementation(projects.services.analytics.test)
     testImplementation(projects.services.toolbox.test)
     testImplementation(projects.libraries.featureflag.test)

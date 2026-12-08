@@ -8,6 +8,7 @@
 
 package io.element.android.features.messages.impl
 
+import ca.gureet.stonechat.features.messages.chatlook.ChatNetworkLabel
 import io.element.android.features.messages.api.timeline.voicemessages.composer.VoiceMessageComposerState
 import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.crypto.identity.IdentityChangeState
@@ -65,6 +66,8 @@ data class MessagesState(
     val threads: Threads,
     val showLiveLocationShareBanner: Boolean,
     val redactEventAction: AsyncAction<Unit>,
+    // STONECHAT (M10): the chat's network and people, for the title and the composer hint. Null outside every network.
+    val chatNetwork: ChatNetworkLabel? = null,
     val eventSink: (MessagesEvent) -> Unit
 ) {
     val isTombstoned = successorRoom != null

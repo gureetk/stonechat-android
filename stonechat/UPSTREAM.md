@@ -147,8 +147,17 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `appconfig/src/main/kotlin/io/element/android/appconfig/NotificationConfig.kt` | Notification accent colour is coral `#FFFF8A73`. | M6 |
 | `features/login/impl/src/main/kotlin/io/element/android/features/login/impl/screens/onboarding/OnBoardingView.kt` | The first account's welcome screen is Stonechat's (`StonechatWelcomeScaffold`); Element's `AddFirstAccountScaffold` stays, unused. One call and one import. New file `features/login/impl/src/main/kotlin/ca/gureet/stonechat/features/login/StonechatWelcomeScaffold.kt`. | M9 |
 | `features/login/impl/build.gradle.kts` | Depends on `libraries:stonechatui`. | M9 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/MessagesPresenter.kt` | Injects `RoomOrigins`, looks up the chat's network and puts a `ChatNetworkLabel` in the state. About ten lines. | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/MessagesState.kt` | New field `chatNetwork` (default null). | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/MessagesView.kt` | Passes the subtitle to the top bar and the hint to the composer. Two lines and two imports. | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/topbars/MessagesViewTopBar.kt` | Optional `subtitle` under the chat name (the name and subtitle sit in a Column). | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/messagecomposer/MessageComposerView.kt` | Optional `normalModeHint`, passed to `TextComposer`. | M10 |
+| `libraries/textcomposer/impl/src/main/kotlin/io/element/android/libraries/textcomposer/TextComposer.kt` | Optional `normalModePlaceholder` replaces the empty-composer hint in the normal mode only. | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/timeline/components/MessageEventBubble.kt` | `BUBBLE_RADIUS` 12 dp to 16 dp. | M10 |
+| `features/messages/impl/build.gradle.kts` | Depends on `features:networks:api`; tests on `features:networks:test`. | M10 |
+| `features/messages/impl/src/test/kotlin/io/element/android/features/messages/impl/MessagesPresenterTest.kt` | The factory passes a `FakeRoomOrigins`; two tests added. | M10 |
 
-M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows. M9 edited the two login files above; the rest is in the new module `libraries/stonechatui`, `features/networks`, `features/inbox` and the smoke flows.
+M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows. M9 edited the two login files above; M10 edited the nine chat-screen files above (new code is in `features/messages/impl` under `ca.gureet.stonechat.features.messages.chatlook`); the rest is in the new module `libraries/stonechatui`, `features/networks`, `features/inbox` and the smoke flows.
 
 ## Emulator smoke test
 
