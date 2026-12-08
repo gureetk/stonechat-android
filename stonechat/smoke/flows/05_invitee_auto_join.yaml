@@ -5,9 +5,8 @@
 
 # M4 (replaces T1's negative check), rewritten in M5 for the inbox: signed in as the user who is only invited
 # to the bridge space and its chats, the app itself joins the space and accepts the bridge bot's invites
-# (features/networks, started by LoggedInFlowNode). So the invite rows with Accept and Decline go away, and the
-# invitee's bridged chats stay as rows. An invite row shows the chat's name too, so the flow first waits for a
-# chat's name, then for every "Accept" to go, then checks the chat is still listed. The app finds the bridge
+# (features/networks, started by LoggedInFlowNode). M8a: invites are counted in the Requests row, not listed, so the
+# flow waits for a bridged chat as a row (joined), then for the Requests row to go (nothing left to accept). The app finds the bridge
 # through the rig's /.well-known/matrix/mautrix, which lists http://localhost:29320; run_on_emulator.sh
 # forwards that port to the runner with `adb reverse`.
 appId: ca.gureet.stonechat.debug
@@ -35,11 +34,19 @@ appId: ca.gureet.stonechat.debug
           timeout: 120000
 - assertVisible: "Chats"
 - takeScreenshot: build/maestro/050-InviteeInbox
-# Rows are listed (the invites arrive with the first sync), so "Accept" not being visible below means something.
+# M8a: invites are no longer rows; they are counted in the Requests row at the top until the app has accepted them.
+# The row may be up too briefly to catch, so seeing it is optional (the screenshot and dump record it when it is).
 - extendedWaitUntil:
     visible:
       id: "stonechat-inbox-list"
     timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: "stonechat-inbox-requests"
+    commands:
+      - takeScreenshot: build/maestro/050b-InviteeRequests
+# The main list holds joined chats only, so the chat's name as a row means the app accepted its invite.
 - runFlow:
     when:
       true: ${SMOKE_INVITEE_CHAT1 != ''}
@@ -47,9 +54,12 @@ appId: ca.gureet.stonechat.debug
       - extendedWaitUntil:
           visible: ${SMOKE_INVITEE_CHAT1}
           timeout: 180000
+# Then every invite is accepted: the Requests row goes. The list is at its top here, where the row would be.
 - extendedWaitUntil:
-    notVisible: "Accept"
+    notVisible:
+      id: "stonechat-inbox-requests"
     timeout: 180000
+- assertNotVisible: "Requests"
 - takeScreenshot: build/maestro/051-InviteeJoined
 - runFlow:
     when:

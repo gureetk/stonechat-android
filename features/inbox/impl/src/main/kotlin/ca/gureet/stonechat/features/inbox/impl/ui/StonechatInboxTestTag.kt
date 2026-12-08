@@ -27,6 +27,15 @@ object StonechatInboxTestTag {
     const val CHIP = "stonechat-inbox-chip"
     const val SHOW_ALL = "stonechat-inbox-show-all"
     const val ROW_MENU_NETWORK = "stonechat-inbox-row-menu-network"
+
+    // M8a.
+    const val BANNER = "stonechat-inbox-banner"
+    const val REQUESTS_ROW = "stonechat-inbox-requests"
+    const val REQUESTS_UNSEEN = "stonechat-inbox-requests-unseen"
+    const val FAVOURITES = "stonechat-inbox-favourites"
+    const val FAVOURITE = "stonechat-inbox-favourite"
+    const val REQUESTS_LIST = "stonechat-requests-list"
+    const val REQUESTS_EMPTY = "stonechat-requests-empty"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

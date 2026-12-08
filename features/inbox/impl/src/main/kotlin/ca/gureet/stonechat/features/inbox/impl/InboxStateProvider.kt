@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.inbox.impl
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChip
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChipSelection
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
@@ -19,7 +20,6 @@ import ca.gureet.stonechat.features.inbox.impl.model.InboxUnread
 import ca.gureet.stonechat.features.networks.api.ManualTag
 import ca.gureet.stonechat.features.networks.api.OriginSource
 import io.element.android.features.invite.api.InviteData
-import io.element.android.features.invite.api.acceptdecline.anAcceptDeclineInviteState
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -36,6 +36,9 @@ import kotlinx.collections.immutable.toImmutableList
  * M7: 5 badges (icon, letter, none, long network name; unread, muted and sending with badges), 6 Unread selected,
  * 7 a network selected, 8 Unread and a network, 9 six networks overflowing the chip row, 10 a filter with no chats,
  * 11 the long-press sheet.
+ * M8a: 12 the whole header (offline banner, Requests with the unseen dot, eight favourites, chips, then rows) on the
+ * 1080 by 1920 screen, so the rows left above the fold can be counted; 13 Requests (seen) and four favourites;
+ * 14 the skeleton under the offline banner.
  */
 class InboxStateProvider : PreviewParameterProvider<InboxState> {
     override val values: Sequence<InboxState>
@@ -73,26 +76,69 @@ class InboxStateProvider : PreviewParameterProvider<InboxState> {
                 chips = previewChips(),
                 rowMenu = aPreviewRowMenu(),
             ),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsBadges().toImmutableList()),
+                chips = previewChips(),
+                banner = InboxBanner.OFFLINE,
+                requests = InboxRequests(count = 2, hasUnseen = true),
+                favourites = previewFavourites(8),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsCommon().toImmutableList()),
+                chips = previewChips(),
+                requests = InboxRequests(count = 1, hasUnseen = false),
+                favourites = previewFavourites(4),
+            ),
+            anInboxState(content = InboxContent.Loading, banner = InboxBanner.OFFLINE),
         )
 }
 
 internal fun anInboxState(
     content: InboxContent = InboxContent.Rows(persistentListOf()),
     showAvatarIndicator: Boolean = false,
-    hideInviteAvatars: Boolean = false,
     chips: InboxChips = InboxChips(networks = persistentListOf(), selection = InboxChipSelection()),
     rowMenu: InboxRowMenu? = null,
+    banner: InboxBanner? = null,
+    requests: InboxRequests? = null,
+    favourites: ImmutableList<InboxRow> = persistentListOf(),
 ) = InboxState(
     currentUser = MatrixUser(userId = UserId("@user:example.org"), displayName = "Sam"),
     showAvatarIndicator = showAvatarIndicator,
     content = content,
-    hideInviteAvatars = hideInviteAvatars,
-    acceptDeclineInviteState = anAcceptDeclineInviteState(),
     snackbarMessage = null,
     chips = chips,
     rowMenu = rowMenu,
+    banner = banner,
+    requests = requests,
+    favourites = favourites,
     eventSink = {},
 )
+
+/**
+ * M8a: up to eight favourites: unread ones with the dot (the first, a direct chat, and the sixth), badges (icon and
+ * letter), a chat with no badge and a long name that ellipsises.
+ */
+internal fun previewFavourites(count: Int): ImmutableList<InboxRow> = listOf(
+    anInboxRow(
+        id = 41,
+        name = "Alice",
+        isDm = true,
+        network = SIGNAL,
+        unread = InboxUnread(isHighlighted = true, indicatorCount = 2, isIndicatorAccent = true),
+    ),
+    anInboxRow(id = 42, name = "Family", network = WHATSAPP),
+    anInboxRow(id = 43, name = "Book club"),
+    anInboxRow(id = 44, name = "A favourite with a very long name", network = LONG_NAME),
+    anInboxRow(id = 45, name = "Bob", isDm = true, network = WHATSAPP),
+    anInboxRow(
+        id = 46,
+        name = "Climbing",
+        network = SIGNAL,
+        unread = InboxUnread(isHighlighted = true, indicatorCount = null, isIndicatorAccent = true),
+    ),
+    anInboxRow(id = 47, name = "Work"),
+    anInboxRow(id = 48, name = "Neighbourhood", network = WHATSAPP),
+).take(count).toImmutableList()
 
 private val WHATSAPP = InboxNetwork(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = "mxc://example.org/whatsapp")
 private val SIGNAL = InboxNetwork(networkId = "signal", name = "Signal", iconMxcUrl = null)
@@ -196,7 +242,7 @@ internal fun previewRowsCommon(): List<InboxRow> = listOf(
     anInboxRow(id = 6, name = "Alice", preview = "Sounds good!", time = "Mon", isDm = true),
 )
 
-/** A very long name and preview, a message being sent, one that failed, a direct invite and a group invite. */
+/** A very long name and preview, a message being sent, one that failed. M8a: the two invites moved to the Requests screen. */
 internal fun previewRowsRare(): List<InboxRow> = listOf(
     anInboxRow(
         id = 7,
@@ -206,8 +252,6 @@ internal fun previewRowsRare(): List<InboxRow> = listOf(
     ),
     anInboxRow(id = 8, name = "Bob", preview = InboxPreview.Sending("On my way"), time = "9:42 AM", isDm = true),
     anInboxRow(id = 9, name = "Weekend trip", preview = InboxPreview.Failed, time = "9:40 AM"),
-    anInboxRow(id = 10, name = "Charlie", kind = InboxRowKind.INVITE, isDm = true, inviter = "Charlie"),
-    anInboxRow(id = 11, name = "Running group", kind = InboxRowKind.INVITE, inviter = "Dana"),
 )
 
 internal fun anInboxRow(

@@ -15,9 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxDataSource
+import ca.gureet.stonechat.features.inbox.impl.datasource.InboxFavouritesDataSource
+import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRequestsDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.toInboxNetwork
+import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
+import ca.gureet.stonechat.features.inbox.impl.model.InboxBanners
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChip
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChipSelection
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
@@ -25,24 +30,26 @@ import ca.gureet.stonechat.features.inbox.impl.model.InboxFilters
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
 import ca.gureet.stonechat.features.networks.api.RoomOrigins
 import dev.zacsweers.metro.Inject
-import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteEvent
-import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
+import io.element.android.features.invite.api.SeenInvitesStore
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarMessageAsState
+import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
+import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
 import io.element.android.libraries.indicator.api.IndicatorService
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.roomlist.RoomList
-import io.element.android.libraries.matrix.ui.safety.rememberHideInvitesAvatar
+import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
+import io.element.android.libraries.push.api.battery.BatteryOptimizationState
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** M7: a network chip's filter is applied again at most this often while its rooms are being found. */
 internal const val FILTER_REAPPLY_INTERVAL_MS = 1_000L
@@ -52,17 +59,28 @@ class InboxPresenter(
     private val client: MatrixClient,
     private val dataSource: InboxDataSource,
     private val indicatorService: IndicatorService,
-    private val acceptDeclineInvitePresenter: Presenter<AcceptDeclineInviteState>,
     private val snackbarDispatcher: SnackbarDispatcher,
     private val roomOrigins: RoomOrigins,
+    // M8a: Requests, favourites and the banners.
+    private val requestsDataSource: InboxRequestsDataSource,
+    private val favouritesDataSource: InboxFavouritesDataSource,
+    private val seenInvitesStore: SeenInvitesStore,
+    private val fullScreenIntentPermissionsPresenter: Presenter<FullScreenIntentPermissionsState>,
+    private val batteryOptimizationPresenter: Presenter<BatteryOptimizationState>,
 ) : Presenter<InboxState> {
     @Composable
     override fun present(): InboxState {
         val coroutineScope = rememberCoroutineScope()
-        val acceptDeclineInviteState = acceptDeclineInvitePresenter.present()
 
         LaunchedEffect(Unit) {
             dataSource.launchIn(this)
+        }
+        // M8a: this presenter lives as long as the inbox flow, so the Requests screen reads the rows launched here.
+        LaunchedEffect(Unit) {
+            requestsDataSource.launchIn(this)
+        }
+        LaunchedEffect(Unit) {
+            favouritesDataSource.launchIn(this)
         }
         LaunchedEffect(Unit) {
             // Refresh the profile, as Element's home does.
@@ -71,7 +89,6 @@ class InboxPresenter(
 
         val currentUser by client.userProfile.collectAsState()
         val showAvatarIndicator by indicatorService.showRoomListTopBarIndicator()
-        val hideInviteAvatars by client.rememberHideInvitesAvatar()
         val snackbarMessage by snackbarDispatcher.collectSnackbarMessageAsState()
         val rows by produceState<ImmutableList<InboxRow>?>(initialValue = null) {
             dataSource.rows.collect { value = it }
@@ -89,14 +106,11 @@ class InboxPresenter(
                 selection = selection.copy(networkId = null)
             }
         }
-        // Until a chip is first used, the list keeps the filter it was made with (M5's list, untouched).
-        val hasFiltered = remember { AtomicBoolean(false) }
+        // M8a: the main list is joined chats only from the start, and the favourites follow the same chips.
         LaunchedEffect(selection) {
-            if (selection.isAll && !hasFiltered.get()) return@LaunchedEffect
-            hasFiltered.set(true)
             val networkId = selection.networkId
             if (networkId == null) {
-                dataSource.updateFilter(InboxFilters.roomListFilter(selection, emptySet()))
+                applyFilters(selection, emptySet())
                 return@LaunchedEffect
             }
             // The network's rooms grow while the tree is walked and rooms resolve: apply the filter again, at most once a second.
@@ -105,7 +119,7 @@ class InboxPresenter(
                 .distinctUntilChanged()
                 .conflate()
                 .collect { rooms ->
-                    dataSource.updateFilter(InboxFilters.roomListFilter(selection, rooms))
+                    applyFilters(selection, rooms)
                     delay(FILTER_REAPPLY_INTERVAL_MS)
                 }
         }
@@ -114,12 +128,38 @@ class InboxPresenter(
             selection = selection,
         )
 
-        // M7: the long-press sheet.
+        // M8a: the favourites grid and the Requests row.
+        val favourites by produceState<ImmutableList<InboxRow>>(initialValue = persistentListOf()) {
+            favouritesDataSource.rows.collect { value = it }
+        }
+        val requestRows by produceState<ImmutableList<InboxRow>>(initialValue = persistentListOf()) {
+            requestsDataSource.rows.collect { value = it }
+        }
+        val seenInvites by remember { seenInvitesStore.seenRoomIds() }.collectAsState(initial = emptySet())
+        val requests = requestRows.takeIf { it.isNotEmpty() }?.let { invites ->
+            InboxRequests(count = invites.size, hasUnseen = invites.any { it.roomId !in seenInvites })
+        }
+
+        // M8a: the banner.
+        val isOnline by client.syncService.isOnline.collectAsState()
+        val recoveryState by client.encryptionService.recoveryStateStateFlow.collectAsState()
+        var securityBannerDismissed by rememberSaveable { mutableStateOf(false) }
+        val fullScreenIntentPermissionsState = fullScreenIntentPermissionsPresenter.present()
+        val batteryOptimizationState = batteryOptimizationPresenter.present()
+        val banner = InboxBanners.pick(
+            isOnline = isOnline,
+            recoveryState = recoveryState,
+            securityBannerDismissed = securityBannerDismissed,
+            showFullScreenIntentBanner = fullScreenIntentPermissionsState.shouldDisplayBanner,
+            showBatteryOptimizationBanner = batteryOptimizationState.shouldDisplayBanner,
+        )
+
+        // M7: the long-press sheet. M8a: also from the favourites grid.
         var menuRoomId by remember { mutableStateOf<RoomId?>(null) }
         val rowMenu = menuRoomId?.let { roomId ->
             InboxRowMenu(
                 roomId = roomId,
-                name = rows?.firstOrNull { it.roomId == roomId }?.name,
+                name = (rows?.firstOrNull { it.roomId == roomId } ?: favourites.firstOrNull { it.roomId == roomId })?.name,
                 network = badges[roomId]?.toInboxNetwork(),
                 source = roomOrigins.sourceOf(roomId),
                 manualTag = roomOrigins.manualTagOf(roomId),
@@ -140,13 +180,6 @@ class InboxPresenter(
                 is InboxEvent.UpdateVisibleRange -> coroutineScope.launch {
                     dataSource.updateVisibleRange(event.range)
                 }
-                is InboxEvent.AcceptInvite -> acceptDeclineInviteState.eventSink(
-                    AcceptDeclineInviteEvent.AcceptInvite(event.inviteData)
-                )
-                // The shared invite view asks for confirmation itself. Blocking the sender is not offered here.
-                is InboxEvent.DeclineInvite -> acceptDeclineInviteState.eventSink(
-                    AcceptDeclineInviteEvent.DeclineInvite(event.inviteData, blockUser = false, shouldConfirm = true)
-                )
                 InboxEvent.SelectAllChip -> selection = InboxChipSelection()
                 InboxEvent.ToggleUnreadChip -> selection = selection.copy(unread = !selection.unread)
                 is InboxEvent.SelectNetworkChip -> selection = selection.copy(
@@ -167,6 +200,25 @@ class InboxPresenter(
                         roomOrigins.detectAgain(event.roomId)
                     }
                 }
+                is InboxEvent.DismissBanner -> {
+                    when (event.banner) {
+                        InboxBanner.OFFLINE -> Unit
+                        InboxBanner.CONFIRM_RECOVERY_KEY,
+                        InboxBanner.SET_UP_RECOVERY -> {
+                            securityBannerDismissed = true
+                        }
+                        InboxBanner.FULL_SCREEN_INTENT -> fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.Dismiss)
+                        InboxBanner.BATTERY_OPTIMIZATION -> batteryOptimizationState.eventSink(BatteryOptimizationEvent.Dismiss)
+                    }
+                }
+                is InboxEvent.BannerAction -> when (event.banner) {
+                    InboxBanner.FULL_SCREEN_INTENT -> fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.OpenSettings)
+                    InboxBanner.BATTERY_OPTIMIZATION -> batteryOptimizationState.eventSink(BatteryOptimizationEvent.RequestDisableOptimizations)
+                    // The recovery banners navigate from the view; the offline banner has no button.
+                    InboxBanner.OFFLINE,
+                    InboxBanner.CONFIRM_RECOVERY_KEY,
+                    InboxBanner.SET_UP_RECOVERY -> Unit
+                }
             }
         }
 
@@ -174,12 +226,18 @@ class InboxPresenter(
             currentUser = currentUser,
             showAvatarIndicator = showAvatarIndicator,
             content = content,
-            hideInviteAvatars = hideInviteAvatars,
-            acceptDeclineInviteState = acceptDeclineInviteState,
             snackbarMessage = snackbarMessage,
             chips = chips,
             rowMenu = rowMenu,
+            banner = banner,
+            requests = requests,
+            favourites = favourites,
             eventSink = ::handleEvent,
         )
+    }
+
+    private suspend fun applyFilters(selection: InboxChipSelection, networkRooms: Set<RoomId>) {
+        dataSource.updateFilter(InboxFilters.mainListFilter(selection, networkRooms))
+        favouritesDataSource.updateFilter(InboxFilters.favouritesFilter(selection, networkRooms))
     }
 }

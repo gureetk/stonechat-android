@@ -46,6 +46,8 @@ data class InboxRow(
     val heroUserIds: ImmutableList<UserId> = persistentListOf(),
     /** M7: the network badge, set after the row cache from RoomOrigins. Null for a plain Matrix chat and for invites. */
     val network: InboxNetwork? = null,
+    /** M8a: the room has the `m.favourite` tag. The favourites list checks it too, in case a page arrives before its filter. */
+    val isFavorite: Boolean = false,
 )
 
 /** M7: the network a row belongs to, as its badge shows it. */

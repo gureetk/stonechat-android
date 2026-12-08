@@ -38,16 +38,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import ca.gureet.stonechat.features.inbox.impl.components.ChatRow
+import ca.gureet.stonechat.features.inbox.impl.components.FavouritesGrid
+import ca.gureet.stonechat.features.inbox.impl.components.InboxBannerView
 import ca.gureet.stonechat.features.inbox.impl.components.InboxChipsRow
 import ca.gureet.stonechat.features.inbox.impl.components.InboxRowMenuSheet
 import ca.gureet.stonechat.features.inbox.impl.components.InboxTopBar
-import ca.gureet.stonechat.features.inbox.impl.components.InviteRow
 import ca.gureet.stonechat.features.inbox.impl.components.PlaceholderRow
-import ca.gureet.stonechat.features.inbox.impl.model.INBOX_HEADER_ITEM_COUNT
-import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
+import ca.gureet.stonechat.features.inbox.impl.components.RequestsRow
+import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
+import ca.gureet.stonechat.features.inbox.impl.model.InboxHeaderItem
 import ca.gureet.stonechat.features.inbox.impl.model.InboxListIndexes
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
-import ca.gureet.stonechat.features.inbox.impl.model.InboxRowKind
 import ca.gureet.stonechat.features.inbox.impl.ui.StonechatInboxTestTag
 import ca.gureet.stonechat.features.inbox.impl.ui.stonechatInboxTestTag
 import io.element.android.compound.theme.ElementTheme
@@ -69,6 +70,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 private const val SKELETON_ROW_COUNT = 12
 private const val CHIPS_KEY = "stonechat-chips"
 private const val FILTER_EMPTY_KEY = "stonechat-filter-empty"
+private const val BANNER_KEY = "stonechat-banner"
+private const val REQUESTS_KEY = "stonechat-requests"
+private const val FAVOURITES_KEY = "stonechat-favourites"
 
 // Room left under the last row for the new chat button (56 dp high, 16 dp from the edge) and a little air.
 private val LIST_BOTTOM_SPACE = 88.dp
@@ -79,10 +83,31 @@ fun InboxView(
     onRoomClick: (RoomId) -> Unit,
     onSettingsClick: () -> Unit,
     onNewChatClick: () -> Unit,
-    acceptDeclineInviteView: @Composable () -> Unit,
+    // M8a: the Requests row and the recovery banners' buttons.
+    onRequestsClick: () -> Unit,
+    onSetUpRecoveryClick: () -> Unit,
+    onConfirmRecoveryKeyClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val lazyListState = rememberLazyListState()
+    val onBannerAction: (InboxBanner) -> Unit = { banner ->
+        when (banner) {
+            InboxBanner.SET_UP_RECOVERY -> onSetUpRecoveryClick()
+            InboxBanner.CONFIRM_RECOVERY_KEY -> onConfirmRecoveryKeyClick()
+            InboxBanner.OFFLINE,
+            InboxBanner.FULL_SCREEN_INTENT,
+            InboxBanner.BATTERY_OPTIMIZATION -> state.eventSink(InboxEvent.BannerAction(banner))
+        }
+    }
+    val bannerView: @Composable () -> Unit = {
+        state.banner?.let { banner ->
+            InboxBannerView(
+                banner = banner,
+                onActionClick = onBannerAction,
+                onDismissClick = { state.eventSink(InboxEvent.DismissBanner(it)) },
+            )
+        }
+    }
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
     Scaffold(
         modifier = modifier,
@@ -99,44 +124,49 @@ fun InboxView(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         when (val content = state.content) {
-            InboxContent.Loading -> SkeletonList(contentPadding = padding)
-            InboxContent.Empty -> EmptyInbox(contentPadding = padding)
+            // M8a: the banner shows over the skeleton and the empty account too (offline at the first start).
+            InboxContent.Loading -> SkeletonList(contentPadding = padding, banner = bannerView)
+            InboxContent.Empty -> EmptyInbox(contentPadding = padding, banner = bannerView)
             is InboxContent.Rows -> RowList(
                 rows = content.rows,
-                chips = state.chips,
+                state = state,
                 lazyListState = lazyListState,
                 contentPadding = padding,
-                hideInviteAvatars = state.hideInviteAvatars,
+                banner = bannerView,
                 onRoomClick = onRoomClick,
-                eventSink = state.eventSink,
+                onRequestsClick = onRequestsClick,
             )
         }
     }
     state.rowMenu?.let { menu ->
         InboxRowMenuSheet(menu = menu, eventSink = state.eventSink)
     }
-    acceptDeclineInviteView()
 }
 
 @Composable
 private fun RowList(
     rows: ImmutableList<InboxRow>,
-    chips: InboxChips,
+    state: InboxState,
     lazyListState: LazyListState,
     contentPadding: PaddingValues,
-    hideInviteAvatars: Boolean,
+    banner: @Composable () -> Unit,
     onRoomClick: (RoomId) -> Unit,
-    eventSink: (InboxEvent) -> Unit,
+    onRequestsClick: () -> Unit,
 ) {
+    val chips = state.chips
+    val eventSink = state.eventSink
+    val headerItems = state.headerItems
     // Rows have stable keys, so the list follows its first visible row when a chat moves up. A user at the top of
     // the list should see the chat that just got a message, so keep the list at the top when it was there. This runs
     // after composition and before the new rows are measured, so the position read is still the old one.
+    // M8a: item 0 is now the first header item. Scrolling to it is still "the top": a banner, the Requests row or the
+    // grid that appears above the old first item then shows instead of opening above the screen.
     SideEffect {
         if (!lazyListState.isScrollInProgress && lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0) {
             lazyListState.requestScrollToItem(0)
         }
     }
-    OnVisibleRowsChangeEffect(lazyListState, rowCount = rows.size) { visibleRange ->
+    OnVisibleRowsChangeEffect(lazyListState, rowCount = rows.size, headerItemCount = headerItems.size) { visibleRange ->
         eventSink(InboxEvent.UpdateVisibleRange(visibleRange))
     }
     LazyColumn(
@@ -148,10 +178,28 @@ private fun RowList(
             .stonechatInboxTestTag(StonechatInboxTestTag.LIST),
         contentPadding = contentPadding.withExtraBottom(),
     ) {
-        // M7: the chips stay under the top bar while the rows scroll. M8 puts its header items before them; every item
-        // before the first row counts in INBOX_HEADER_ITEM_COUNT.
-        stickyHeader(key = CHIPS_KEY, contentType = CHIPS_KEY) {
-            InboxChipsRow(chips = chips, eventSink = eventSink)
+        // M8a: the header items, in the order of InboxHeader.items: they scroll away with the list. Every item before the
+        // first row must be one of state.headerItems, which the visible range subtracts.
+        headerItems.forEach { headerItem ->
+            when (headerItem) {
+                InboxHeaderItem.BANNER -> item(key = BANNER_KEY, contentType = BANNER_KEY) { banner() }
+                InboxHeaderItem.REQUESTS -> state.requests?.let { requests ->
+                    item(key = REQUESTS_KEY, contentType = REQUESTS_KEY) {
+                        RequestsRow(requests = requests, onClick = onRequestsClick)
+                    }
+                }
+                InboxHeaderItem.FAVOURITES -> item(key = FAVOURITES_KEY, contentType = FAVOURITES_KEY) {
+                    FavouritesGrid(
+                        favourites = state.favourites,
+                        onClick = onRoomClick,
+                        onLongClick = { eventSink(InboxEvent.ShowRowMenu(it)) },
+                    )
+                }
+                // M7: the chips stay under the top bar while the rows scroll.
+                InboxHeaderItem.CHIPS -> stickyHeader(key = CHIPS_KEY, contentType = CHIPS_KEY) {
+                    InboxChipsRow(chips = chips, eventSink = eventSink)
+                }
+            }
         }
         if (rows.isEmpty() && !chips.selection.isAll) {
             item(key = FILTER_EMPTY_KEY, contentType = FILTER_EMPTY_KEY) {
@@ -163,20 +211,12 @@ private fun RowList(
             key = { it.roomId.value },
             contentType = { it.kind },
         ) { row ->
-            when (row.kind) {
-                InboxRowKind.INVITE -> InviteRow(
-                    row = row,
-                    hideAvatarImage = hideInviteAvatars,
-                    onAcceptClick = { invite -> invite.inviteData?.let { eventSink(InboxEvent.AcceptInvite(it)) } },
-                    onDeclineClick = { invite -> invite.inviteData?.let { eventSink(InboxEvent.DeclineInvite(it)) } },
-                )
-                InboxRowKind.CHAT,
-                InboxRowKind.KNOCKED -> ChatRow(
-                    row = row,
-                    onClick = { onRoomClick(it.roomId) },
-                    onLongClick = { eventSink(InboxEvent.ShowRowMenu(it.roomId)) },
-                )
-            }
+            // M8a: joined chats only; invites are on the Requests screen.
+            ChatRow(
+                row = row,
+                onClick = { onRoomClick(it.roomId) },
+                onLongClick = { eventSink(InboxEvent.ShowRowMenu(it.roomId)) },
+            )
         }
     }
 }
@@ -187,14 +227,17 @@ private fun RowList(
  * other rows come into the same range (a new chat at the top), so their network is asked for without a scroll.
  */
 @Composable
-private fun OnVisibleRowsChangeEffect(lazyListState: LazyListState, rowCount: Int, onChange: (IntRange) -> Unit) {
+private fun OnVisibleRowsChangeEffect(lazyListState: LazyListState, rowCount: Int, headerItemCount: Int, onChange: (IntRange) -> Unit) {
     val onChangeUpdated by rememberUpdatedState(onChange)
     val rowCountUpdated by rememberUpdatedState(rowCount)
+    // M8a: the header items present change at run time (banner, Requests, favourites); the range follows them.
+    val headerItemCountUpdated by rememberUpdatedState(headerItemCount)
     LaunchedEffect(lazyListState) {
         snapshotFlow {
             val items = lazyListState.layoutInfo.visibleItemsInfo
-            val range = InboxListIndexes.rowRange(items.map { it.index }, rowCount = rowCountUpdated)
-            range to items.filter { it.index - INBOX_HEADER_ITEM_COUNT in range }.map { it.key }
+            val headerCount = headerItemCountUpdated
+            val range = InboxListIndexes.rowRange(items.map { it.index }, rowCount = rowCountUpdated, headerItemCount = headerCount)
+            range to items.filter { it.index - headerCount in range }.map { it.key }
         }
             .distinctUntilChanged()
             .collectLatest { (range, _) -> onChangeUpdated(range) }
@@ -227,12 +270,13 @@ private fun FilterEmpty(onShowAllClick: () -> Unit) {
 }
 
 @Composable
-private fun SkeletonList(contentPadding: PaddingValues) {
+private fun SkeletonList(contentPadding: PaddingValues, banner: @Composable () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
         userScrollEnabled = false,
     ) {
+        item { banner() }
         items(SKELETON_ROW_COUNT) {
             PlaceholderRow()
         }
@@ -240,20 +284,27 @@ private fun SkeletonList(contentPadding: PaddingValues) {
 }
 
 @Composable
-private fun EmptyInbox(contentPadding: PaddingValues) {
-    Box(
+private fun EmptyInbox(contentPadding: PaddingValues, banner: @Composable () -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
-            .padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
+            .padding(contentPadding),
     ) {
-        Text(
-            text = stringResource(R.string.stonechat_inbox_empty),
-            textAlign = TextAlign.Center,
-            style = ElementTheme.typography.fontBodyLgRegular,
-            color = ElementTheme.colors.textSecondary,
-        )
+        banner()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.stonechat_inbox_empty),
+                textAlign = TextAlign.Center,
+                style = ElementTheme.typography.fontBodyLgRegular,
+                color = ElementTheme.colors.textSecondary,
+            )
+        }
     }
 }
 
@@ -297,6 +348,8 @@ internal fun InboxViewPreview(@PreviewParameter(InboxStateProvider::class) state
         onRoomClick = {},
         onSettingsClick = {},
         onNewChatClick = {},
-        acceptDeclineInviteView = {},
+        onRequestsClick = {},
+        onSetUpRecoveryClick = {},
+        onConfirmRecoveryKeyClick = {},
     )
 }

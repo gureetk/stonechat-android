@@ -71,6 +71,7 @@ class InboxRowFactory(
             isDirect = info.isDirect,
             rawName = info.rawName,
             heroUserIds = info.heroes.map { it.userId }.toImmutableList(),
+            isFavorite = info.isFavorite,
         )
     }
 

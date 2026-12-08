@@ -8,41 +8,55 @@
 package ca.gureet.stonechat.features.inbox.impl
 
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxDataSource
+import ca.gureet.stonechat.features.inbox.impl.datasource.InboxFavouritesDataSource
+import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRequestsDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRowFactory
-import ca.gureet.stonechat.features.inbox.impl.model.InboxRowKind
+import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
+import ca.gureet.stonechat.features.inbox.impl.model.InboxHeaderItem
 import ca.gureet.stonechat.features.networks.api.ManualTag
 import ca.gureet.stonechat.features.networks.api.NetworkBadge
 import ca.gureet.stonechat.features.networks.api.OriginSource
 import ca.gureet.stonechat.features.networks.test.FakeBridgeRegistry
 import ca.gureet.stonechat.features.networks.test.FakeRoomOrigins
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.common.truth.Truth.assertThat
-import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteEvent
-import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
-import io.element.android.features.invite.api.acceptdecline.anAcceptDeclineInviteState
-import io.element.android.features.invite.api.toInviteData
+import io.element.android.features.invite.api.SeenInvitesStore
+import io.element.android.features.invite.test.InMemorySeenInvitesStore
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
+import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
+import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
+import io.element.android.libraries.fullscreenintent.api.aFullScreenIntentPermissionsState
 import io.element.android.libraries.indicator.api.IndicatorService
 import io.element.android.libraries.indicator.test.FakeIndicatorService
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.roomlist.RoomList
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
+import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID_2
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_USER_NAME
 import io.element.android.libraries.matrix.test.FakeMatrixClient
+import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
+import io.element.android.libraries.matrix.test.sync.FakeSyncService
+import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
+import io.element.android.libraries.push.api.battery.BatteryOptimizationState
+import io.element.android.libraries.push.api.battery.aBatteryOptimizationState
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
-import io.element.android.tests.testutils.lambda.assert
+import io.element.android.tests.testutils.consumeItemsUntilTimeout
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
@@ -107,37 +121,6 @@ class InboxPresenterTest {
         }
     }
 
-    @Test
-    fun `accept and decline go to the shared invite presenter, decline with confirmation and no block`() = runTest {
-        val eventSink = lambdaRecorder { _: AcceptDeclineInviteEvent -> }
-        val invite = aRoomSummary(roomId = A_ROOM_ID, currentUserMembership = CurrentUserMembership.INVITED, inviter = aRoomMember())
-        val roomList = FakeDynamicRoomList(
-            summaries = MutableStateFlow(listOf(invite)),
-            loadingState = MutableStateFlow(RoomList.LoadingState.Loaded(1)),
-        )
-        val presenter = createPresenter(
-            client = FakeMatrixClient(roomListService = FakeRoomListService(createRoomListLambda = { roomList })),
-            acceptDeclineInvitePresenter = { anAcceptDeclineInviteState(eventSink = eventSink) },
-        )
-        presenter.test {
-            val state = consumeItemsUntilPredicate { it.content is InboxContent.Rows }.last()
-            val row = (state.content as InboxContent.Rows).rows.single()
-            assertThat(row.kind).isEqualTo(InboxRowKind.INVITE)
-            val inviteData = requireNotNull(row.inviteData)
-            assertThat(inviteData).isEqualTo(invite.info.toInviteData())
-
-            state.eventSink(InboxEvent.AcceptInvite(inviteData))
-            state.eventSink(InboxEvent.DeclineInvite(inviteData))
-            assert(eventSink)
-                .isCalledExactly(2)
-                .withSequence(
-                    listOf(value(AcceptDeclineInviteEvent.AcceptInvite(inviteData))),
-                    listOf(value(AcceptDeclineInviteEvent.DeclineInvite(inviteData, blockUser = false, shouldConfirm = true))),
-                )
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `a visible range subscribes to the visible rooms`() = runTest {
@@ -170,13 +153,15 @@ class InboxPresenterTest {
     }
 
     @Test
-    fun `M7 - the list keeps its filter until a chip is used`() = runTest {
+    fun `M8a - the main list is joined chats and the grid joined favourites from the start`() = runTest {
         val roomList = FakeDynamicRoomList()
+        val favouritesList = FakeDynamicRoomList()
         val client = FakeMatrixClient(roomListService = FakeRoomListService(createRoomListLambda = { roomList }))
-        createPresenter(client).test {
+        createPresenter(client, favouritesRoomList = favouritesList).test {
             awaitItem()
             advanceTimeBy(2.seconds)
-            assertThat(roomList.currentFilter.value).isEqualTo(RoomListFilter.None)
+            assertThat(roomList.currentFilter.value).isEqualTo(RoomListFilter.all(RoomListFilter.Joined))
+            assertThat(favouritesList.currentFilter.value).isEqualTo(RoomListFilter.all(RoomListFilter.Joined, RoomListFilter.Favorite))
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -201,11 +186,12 @@ class InboxPresenterTest {
             state.eventSink(InboxEvent.SelectNetworkChip("whatsapp"))
             state = consumeItemsUntilPredicate { it.chips.selection.isAll }.last()
             advanceTimeBy(2.seconds)
-            assertThat(filters).containsExactly(
-                RoomListFilter.Unread,
-                RoomListFilter.all(RoomListFilter.Unread, RoomListFilter.Identifiers(listOf(A_ROOM_ID))),
-                RoomListFilter.Identifiers(listOf(A_ROOM_ID)),
-                RoomListFilter.all(),
+            // M8a: every filter keeps joined chats only (the first, for All, may be cancelled by the first chip).
+            assertThat(filters).containsAtLeast(
+                RoomListFilter.all(RoomListFilter.Joined, RoomListFilter.Unread),
+                RoomListFilter.all(RoomListFilter.Joined, RoomListFilter.Unread, RoomListFilter.Identifiers(listOf(A_ROOM_ID))),
+                RoomListFilter.all(RoomListFilter.Joined, RoomListFilter.Identifiers(listOf(A_ROOM_ID))),
+                RoomListFilter.all(RoomListFilter.Joined),
             ).inOrder()
 
             state.eventSink(InboxEvent.SelectNetworkChip("telegram"))
@@ -213,7 +199,7 @@ class InboxPresenterTest {
             state.eventSink(InboxEvent.SelectAllChip)
             consumeItemsUntilPredicate { it.chips.selection.isAll }
             advanceTimeBy(2.seconds)
-            assertThat(filters.last()).isEqualTo(RoomListFilter.all())
+            assertThat(filters.last()).isEqualTo(RoomListFilter.all(RoomListFilter.Joined))
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -230,9 +216,10 @@ class InboxPresenterTest {
             advanceTimeBy(100.milliseconds)
             origins.badges.value = mapOf(A_ROOM_ID to WHATSAPP, A_ROOM_ID_2 to WHATSAPP)
             advanceTimeBy(100.milliseconds)
-            assertThat(filters).hasSize(1)
+            assertThat(filters.count { it.hasIdentifiers() }).isEqualTo(1)
             advanceTimeBy(2.seconds)
-            assertThat(filters.last()).isEqualTo(RoomListFilter.Identifiers(listOf(A_ROOM_ID, A_ROOM_ID_2)))
+            assertThat(filters.last())
+                .isEqualTo(RoomListFilter.all(RoomListFilter.Joined, RoomListFilter.Identifiers(listOf(A_ROOM_ID, A_ROOM_ID_2))))
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -305,12 +292,114 @@ class InboxPresenterTest {
         }
     }
 
+    @Test
+    fun `M8a - the Requests row counts the invites, shows the dot while one is unseen, and goes with the last`() = runTest {
+        val requests = MutableStateFlow(
+            listOf(
+                aRoomSummary(roomId = A_ROOM_ID, currentUserMembership = CurrentUserMembership.INVITED, inviter = aRoomMember()),
+                aRoomSummary(roomId = A_ROOM_ID_2, currentUserMembership = CurrentUserMembership.INVITED, inviter = aRoomMember()),
+            )
+        )
+        val seen = InMemorySeenInvitesStore(initialRoomIds = setOf(A_ROOM_ID))
+        createPresenter(requestsRoomList = FakeDynamicRoomList(summaries = requests), seenInvitesStore = seen).test {
+            assertThat(awaitItem().requests).isNull()
+            var state = consumeItemsUntilPredicate { it.requests?.count == 2 }.last()
+            assertThat(state.requests).isEqualTo(InboxRequests(count = 2, hasUnseen = true))
+            assertThat(state.headerItems).containsExactly(InboxHeaderItem.REQUESTS, InboxHeaderItem.CHIPS).inOrder()
+            seen.markAsSeen(A_ROOM_ID_2)
+            state = consumeItemsUntilPredicate { it.requests?.hasUnseen == false }.last()
+            assertThat(state.requests?.count).isEqualTo(2)
+            requests.value = emptyList()
+            state = consumeItemsUntilPredicate { it.requests == null }.last()
+            assertThat(state.headerItems).containsExactly(InboxHeaderItem.CHIPS)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8a - favourites are in the state, and a favourite's sheet takes its name from the grid`() = runTest {
+        val favourites = FakeDynamicRoomList(
+            summaries = MutableStateFlow(listOf(aRoomSummary(roomId = A_ROOM_ID_2, name = "Family", isFavorite = true))),
+        )
+        createPresenter(favouritesRoomList = favourites).test {
+            var state = consumeItemsUntilPredicate { it.favourites.isNotEmpty() }.last()
+            assertThat(state.favourites.map { it.roomId }).containsExactly(A_ROOM_ID_2)
+            assertThat(state.headerItems).containsExactly(InboxHeaderItem.FAVOURITES, InboxHeaderItem.CHIPS).inOrder()
+            state.eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID_2))
+            state = consumeItemsUntilPredicate { it.rowMenu != null }.last()
+            assertThat(state.rowMenu?.name).isEqualTo("Family")
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8a - the offline banner shows while offline, cannot be dismissed, and goes when back online`() = runTest {
+        val syncService = FakeSyncService(initialSyncState = SyncState.Offline)
+        createPresenter(FakeMatrixClient(syncService = syncService)).test {
+            var state = consumeItemsUntilPredicate { it.banner == InboxBanner.OFFLINE }.last()
+            assertThat(state.headerItems.first()).isEqualTo(InboxHeaderItem.BANNER)
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.OFFLINE))
+            assertThat(consumeItemsUntilTimeout().all { it.banner == InboxBanner.OFFLINE }).isTrue()
+            syncService.emitSyncState(SyncState.Running)
+            state = consumeItemsUntilPredicate { it.banner == null }.last()
+            assertThat(state.headerItems).containsExactly(InboxHeaderItem.CHIPS)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8a - the recovery banners follow the recovery state, and dismissing hides them for the session`() = runTest {
+        val encryptionService = FakeEncryptionService()
+        createPresenter(FakeMatrixClient(encryptionService = encryptionService)).test {
+            assertThat(awaitItem().banner).isNull()
+            encryptionService.emitRecoveryState(RecoveryState.DISABLED)
+            consumeItemsUntilPredicate { it.banner == InboxBanner.SET_UP_RECOVERY }
+            encryptionService.emitRecoveryState(RecoveryState.INCOMPLETE)
+            val state = consumeItemsUntilPredicate { it.banner == InboxBanner.CONFIRM_RECOVERY_KEY }.last()
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.CONFIRM_RECOVERY_KEY))
+            consumeItemsUntilPredicate { it.banner == null }
+            encryptionService.emitRecoveryState(RecoveryState.DISABLED)
+            assertThat(consumeItemsUntilTimeout().none { it.banner != null }).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8a - the permission banners show in order and send their own events`() = runTest {
+        val fullScreenEvents = mutableListOf<FullScreenIntentPermissionsEvent>()
+        val batteryEvents = mutableListOf<BatteryOptimizationEvent>()
+        var showFullScreen by mutableStateOf(true)
+        createPresenter(
+            fullScreenIntentPermissionsPresenter = {
+                aFullScreenIntentPermissionsState(permissionGranted = false, shouldDisplay = showFullScreen, eventSink = { fullScreenEvents += it })
+            },
+            batteryOptimizationPresenter = { aBatteryOptimizationState(shouldDisplayBanner = true, eventSink = { batteryEvents += it }) },
+        ).test {
+            var state = consumeItemsUntilPredicate { it.banner == InboxBanner.FULL_SCREEN_INTENT }.last()
+            state.eventSink(InboxEvent.BannerAction(InboxBanner.FULL_SCREEN_INTENT))
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.FULL_SCREEN_INTENT))
+            assertThat(fullScreenEvents).containsExactly(FullScreenIntentPermissionsEvent.OpenSettings, FullScreenIntentPermissionsEvent.Dismiss).inOrder()
+            showFullScreen = false
+            state = consumeItemsUntilPredicate { it.banner == InboxBanner.BATTERY_OPTIMIZATION }.last()
+            state.eventSink(InboxEvent.BannerAction(InboxBanner.BATTERY_OPTIMIZATION))
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.BATTERY_OPTIMIZATION))
+            assertThat(batteryEvents)
+                .containsExactly(BatteryOptimizationEvent.RequestDisableOptimizations, BatteryOptimizationEvent.Dismiss)
+                .inOrder()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun TestScope.createPresenter(
         client: FakeMatrixClient = FakeMatrixClient(),
         indicatorService: IndicatorService = FakeIndicatorService(),
-        acceptDeclineInvitePresenter: Presenter<AcceptDeclineInviteState> = Presenter { anAcceptDeclineInviteState() },
         roomOrigins: FakeRoomOrigins = FakeRoomOrigins(),
         bridgeRegistry: FakeBridgeRegistry = FakeBridgeRegistry(),
+        requestsRoomList: FakeDynamicRoomList = FakeDynamicRoomList(),
+        favouritesRoomList: FakeDynamicRoomList = FakeDynamicRoomList(),
+        seenInvitesStore: SeenInvitesStore = InMemorySeenInvitesStore(),
+        fullScreenIntentPermissionsPresenter: Presenter<FullScreenIntentPermissionsState> = Presenter { aFullScreenIntentPermissionsState() },
+        batteryOptimizationPresenter: Presenter<BatteryOptimizationState> = Presenter { aBatteryOptimizationState() },
     ) = InboxPresenter(
         client = client,
         dataSource = InboxDataSource(
@@ -324,11 +413,32 @@ class InboxPresenterTest {
             bridgeRegistry = bridgeRegistry,
         ),
         indicatorService = indicatorService,
-        acceptDeclineInvitePresenter = acceptDeclineInvitePresenter,
         snackbarDispatcher = SnackbarDispatcher(),
         roomOrigins = roomOrigins,
+        requestsDataSource = InboxRequestsDataSource(
+            roomListService = FakeRoomListService(createRoomListLambda = { requestsRoomList }),
+            rowFactory = InboxRowFactory(dateFormatter = FakeDateFormatter(), roomLatestEventFormatter = FakeRoomLatestEventFormatter()),
+            dispatchers = testCoroutineDispatchers(),
+            sessionCoroutineScope = backgroundScope,
+            roomOrigins = roomOrigins,
+            bridgeRegistry = bridgeRegistry,
+        ),
+        favouritesDataSource = InboxFavouritesDataSource(
+            roomListService = FakeRoomListService(createRoomListLambda = { favouritesRoomList }),
+            rowFactory = InboxRowFactory(dateFormatter = FakeDateFormatter(), roomLatestEventFormatter = FakeRoomLatestEventFormatter()),
+            dispatchers = testCoroutineDispatchers(),
+            sessionCoroutineScope = backgroundScope,
+            roomOrigins = roomOrigins,
+            bridgeRegistry = bridgeRegistry,
+        ),
+        seenInvitesStore = seenInvitesStore,
+        fullScreenIntentPermissionsPresenter = fullScreenIntentPermissionsPresenter,
+        batteryOptimizationPresenter = batteryOptimizationPresenter,
     )
 }
+
+private fun RoomListFilter.hasIdentifiers(): Boolean =
+    this is RoomListFilter.Identifiers || (this is RoomListFilter.All && filters.any { it is RoomListFilter.Identifiers })
 
 private val WHATSAPP = NetworkBadge(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = null)
 private val TELEGRAM = NetworkBadge(networkId = "telegram", name = "Telegram", iconMxcUrl = null)

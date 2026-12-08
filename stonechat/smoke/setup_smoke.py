@@ -34,6 +34,9 @@ from rig_checks import RigFailure, full_sync, http, mask, prov, register, show  
 from rig_user import find_bridge, restart_bridge, sync_rooms  # noqa: E402
 
 EXPECTED_PORTALS = 3
+# M8a: a chat an ordinary rig user (not a bridge bot) invites the smoker to. The app never accepts it by itself, so it
+# stays in Requests until 08_requests declines it.
+REQUEST_CHAT = "Smoke request"
 
 
 def regex_escape(text):
@@ -95,6 +98,25 @@ def room_name(hs, token, room_id):
     return resp.get("name", "") if status == 200 and isinstance(resp, dict) else ""
 
 
+def make_request(hs, password, reg_token, invitee_id):
+    """M8a: registers the user "asker", who makes a room and invites the smoker to it. Returns the room's name."""
+    token, _ = register(hs, "asker", password, reg_token)
+    body = {"name": REQUEST_CHAT, "preset": "private_chat", "invite": [invitee_id]}
+    status, resp = http("POST", f"{hs}/_matrix/client/v3/createRoom", body, token)
+    if status != 200 or not isinstance(resp, dict) or "room_id" not in resp:
+        raise RigFailure(f"request room failed: HTTP {status}: {show(resp, 200)}")
+    say("asker invited smoker to a room (a request from an ordinary user)")
+    return REQUEST_CHAT
+
+
+def set_favourite(hs, token, user_id, room_id):
+    """M8a: tags a room m.favourite for the user, as the app's long-press sheet will (M8b)."""
+    path = f"/_matrix/client/v3/user/{urllib.parse.quote(user_id)}/rooms/{urllib.parse.quote(room_id)}/tags/m.favourite"
+    status, resp = http("PUT", f"{hs}{path}", {"order": 0.5}, token)
+    if status != 200:
+        raise RigFailure(f"favourite tag failed: HTTP {status}: {show(resp, 200)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--homeserver", default="http://localhost:8008")
@@ -139,6 +161,10 @@ def main():
     space_name = room_name(hs, tokens["smoker"], space)
     chat_names = [room_name(hs, tokens["smoker"], rid) for rid in chats]
     say(f"smoker joined the space (name: {space_name!r}) and {len(chats)} chats (names: {chat_names!r})")
+    # M8a: the first bridged chat is a favourite (the grid), and an ordinary user's invite waits in Requests.
+    set_favourite(hs, tokens["smoker"], ids["smoker"], chats[0])
+    say(f"smoker's favourite: {chat_names[0]!r}")
+    request_name = make_request(hs, password, reg_token, ids["smoker"])
     invitee_chat_names = []
     if args.with_invitee:
         _, inv = sync_rooms(hs, tokens["invitee"])
@@ -157,6 +183,8 @@ def main():
     ]
     for i, n in enumerate(chat_names, 1):
         lines.append(f"SMOKE_CHAT{i}={regex_escape(n)}")
+    lines.append(f"SMOKE_FAVOURITE_CHAT={regex_escape(chat_names[0])}")
+    lines.append(f"SMOKE_REQUEST_CHAT={regex_escape(request_name)}")
     if args.with_invitee:
         lines.append("SMOKE_INVITEE_USERNAME=invitee")
         # An invited user cannot read the space's state, but the test bridge names every login's space from the
