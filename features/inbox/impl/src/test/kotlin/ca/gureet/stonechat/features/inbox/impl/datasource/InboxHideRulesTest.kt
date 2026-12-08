@@ -70,10 +70,19 @@ class InboxHideRulesTest {
     @Test
     fun `an invite from the bot to a room with no name and only the bot is hidden`() {
         assertThat(hidden(row(1, kind = InboxRowKind.INVITE, isDirect = true, heroes = listOf(bot), inviter = bot))).isTrue()
-        // The same without isDirect set on the invite.
-        assertThat(hidden(row(2, kind = InboxRowKind.INVITE, inviter = bot))).isTrue()
         // Named after the bot itself.
-        assertThat(hidden(row(3, kind = InboxRowKind.INVITE, rawName = "WhatsApp bridge bot", inviter = bot, inviterName = "WhatsApp bridge bot"))).isTrue()
+        val namedAfterBot = row(3, kind = InboxRowKind.INVITE, heroes = listOf(bot), rawName = "WA bot", inviter = bot, inviterName = "WA bot")
+        assertThat(hidden(namedAfterBot)).isTrue()
+    }
+
+    @Test
+    fun `an unnamed invite from the bot whose members are not known as only the bot stays`() {
+        // Element's heroes are empty for every room that is not a direct chat with one other member: an unnamed group
+        // the bot invites the user back to (M4 keeps those), or a bridged direct chat with the bot and a contact.
+        assertThat(hidden(row(1, kind = InboxRowKind.INVITE, inviter = bot))).isFalse()
+        assertThat(hidden(row(2, kind = InboxRowKind.INVITE, isDirect = true, inviter = bot))).isFalse()
+        // A group whose heroes are the bot and a person.
+        assertThat(hidden(row(3, kind = InboxRowKind.INVITE, heroes = listOf(bot, friend), inviter = bot))).isFalse()
     }
 
     @Test

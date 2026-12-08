@@ -43,6 +43,7 @@ import ca.gureet.stonechat.features.inbox.impl.components.InboxRowMenuSheet
 import ca.gureet.stonechat.features.inbox.impl.components.InboxTopBar
 import ca.gureet.stonechat.features.inbox.impl.components.InviteRow
 import ca.gureet.stonechat.features.inbox.impl.components.PlaceholderRow
+import ca.gureet.stonechat.features.inbox.impl.model.INBOX_HEADER_ITEM_COUNT
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
 import ca.gureet.stonechat.features.inbox.impl.model.InboxListIndexes
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
@@ -135,7 +136,7 @@ private fun RowList(
             lazyListState.requestScrollToItem(0)
         }
     }
-    OnVisibleRowsChangeEffect(lazyListState) { visibleRange ->
+    OnVisibleRowsChangeEffect(lazyListState, rowCount = rows.size) { visibleRange ->
         eventSink(InboxEvent.UpdateVisibleRange(visibleRange))
     }
     LazyColumn(
@@ -182,15 +183,21 @@ private fun RowList(
 
 /**
  * Element's `OnVisibleRangeChangeEffect` takes the first visible item and the count, which goes wrong with a sticky
- * header: the pinned chips stay in the visible items at index 0. This one sends the rows' own indexes.
+ * header: the pinned chips stay in the visible items at index 0. This one sends the rows' own indexes, again whenever
+ * other rows come into the same range (a new chat at the top), so their network is asked for without a scroll.
  */
 @Composable
-private fun OnVisibleRowsChangeEffect(lazyListState: LazyListState, onChange: (IntRange) -> Unit) {
+private fun OnVisibleRowsChangeEffect(lazyListState: LazyListState, rowCount: Int, onChange: (IntRange) -> Unit) {
     val onChangeUpdated by rememberUpdatedState(onChange)
+    val rowCountUpdated by rememberUpdatedState(rowCount)
     LaunchedEffect(lazyListState) {
-        snapshotFlow { InboxListIndexes.rowRange(lazyListState.layoutInfo.visibleItemsInfo.map { it.index }) }
+        snapshotFlow {
+            val items = lazyListState.layoutInfo.visibleItemsInfo
+            val range = InboxListIndexes.rowRange(items.map { it.index }, rowCount = rowCountUpdated)
+            range to items.filter { it.index - INBOX_HEADER_ITEM_COUNT in range }.map { it.key }
+        }
             .distinctUntilChanged()
-            .collectLatest { onChangeUpdated(it) }
+            .collectLatest { (range, _) -> onChangeUpdated(range) }
     }
 }
 

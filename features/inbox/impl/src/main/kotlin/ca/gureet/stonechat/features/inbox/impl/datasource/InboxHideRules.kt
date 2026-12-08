@@ -36,16 +36,17 @@ object InboxHideRules {
     }
 
     /**
-     * An invite sent by a bridge bot, to a room with no name of its own (or the bot's name), where no one but a bot is
-     * known to be in it. This does not rely on `isDirect` being set on invites (the brief asked to check that; this rule
-     * holds either way), and it leaves bot invites to named chats alone: M4 keeps declined and left bridged chats as
-     * invites on purpose, and a bridged direct chat usually carries its contact's name or the contact as a hero.
+     * An invite sent by a bridge bot, to a room with no name of its own (or the bot's name), whose one known member is
+     * that bot. Element's heroes ([InboxRow.heroUserIds]) are empty for every room that is not a direct chat with one
+     * other member, so "every hero is a bot" would be true of any unnamed group invite: the rule needs exactly one hero,
+     * a bot. It leaves bot invites to named chats alone (M4 keeps declined and left bridged chats as invites on purpose),
+     * and invites whose members are not known yet show until they are.
      */
     private fun isBotOnlyInvite(row: InboxRow, botUserIds: Set<UserId>): Boolean {
         val sender = row.inviteSender ?: return false
         if (sender.userId !in botUserIds) return false
         if (row.isSpace) return false
-        if (!row.heroUserIds.all { it in botUserIds }) return false
+        if (row.heroUserIds.size != 1 || row.heroUserIds.single() !in botUserIds) return false
         val ownName = row.rawName
         return ownName.isNullOrBlank() || ownName == sender.displayName
     }

@@ -16,10 +16,11 @@ const val INBOX_HEADER_ITEM_COUNT = 1
 object InboxListIndexes {
     /**
      * The rows' own index range from the list's visible item indexes. Header items (the pinned chips stay visible at
-     * index 0) and the filter-empty line are left out. Empty when no row is visible.
+     * index 0) are left out, and so is anything after the [rowCount] rows (the filter-empty line, which shows only when
+     * there are no rows). Empty when no row is visible.
      */
-    fun rowRange(visibleItemIndexes: List<Int>, headerItemCount: Int = INBOX_HEADER_ITEM_COUNT): IntRange {
-        val rowIndexes = visibleItemIndexes.filter { it >= headerItemCount }
+    fun rowRange(visibleItemIndexes: List<Int>, rowCount: Int, headerItemCount: Int = INBOX_HEADER_ITEM_COUNT): IntRange {
+        val rowIndexes = visibleItemIndexes.filter { it >= headerItemCount && it - headerItemCount < rowCount }
         val first = rowIndexes.minOrNull() ?: return IntRange.EMPTY
         val last = rowIndexes.max()
         return (first - headerItemCount)..(last - headerItemCount)
