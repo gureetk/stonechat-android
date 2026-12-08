@@ -121,6 +121,22 @@ internal fun createProvisioningClient(
 )
 
 /**
+ * M7: the bridge info reader of [createRoomOrigins]: the session's own homeserver, the session's token read for each
+ * call, the bridge client (no logging interceptor, no redirects), cleartext only in debuggable builds.
+ */
+internal fun createHomeserverStateClient(
+    matrixClient: MatrixClient,
+    sessionStore: SessionStore,
+    bridgeHttpClient: OkHttpClient,
+    buildMeta: BuildMeta,
+) = HomeserverStateClient(
+    homeserverUrl = matrixClient.homeserverUrl,
+    tokens = SessionStoreAccessTokenProvider(sessionStore, matrixClient.sessionId),
+    httpClient = bridgeHttpClient,
+    allowCleartext = buildMeta.isDebuggable,
+)
+
+/**
  * M7: the session's [DefaultRoomOrigins]. Bridge info is read from the session's own homeserver with the session's bridge
  * HTTP client (no logging interceptor, no redirects), the token read for each call. Detected origins are a cache (cache
  * directory); manual tags are the user's data (files directory).
@@ -136,12 +152,7 @@ internal fun createRoomOrigins(
 ) = DefaultRoomOrigins(
     registry = registry,
     gateway = SdkBridgeRoomGateway(matrixClient),
-    reader = HomeserverStateClient(
-        homeserverUrl = matrixClient.homeserverUrl,
-        tokens = SessionStoreAccessTokenProvider(sessionStore, matrixClient.sessionId),
-        httpClient = bridgeHttpClient,
-        allowCleartext = buildMeta.isDebuggable,
-    ),
+    reader = createHomeserverStateClient(matrixClient, sessionStore, bridgeHttpClient, buildMeta),
     store = OriginStore(
         SmallJsonFile(File(matrixClient.sessionPaths.cacheDirectory, ORIGINS_FILE_NAME), OriginsFileDto.serializer(), dispatchers.io, ORIGINS_MAX_FILE_BYTES),
         saveScope = coroutineScope,

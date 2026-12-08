@@ -11,8 +11,10 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
+import ca.gureet.stonechat.features.networks.impl.origin.StateAnswer
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.core.aBuildMeta
@@ -23,11 +25,16 @@ import io.element.android.libraries.network.useragent.SimpleUserAgentProvider
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class BridgeRegistryFactoryTest {
     @Test
@@ -73,6 +80,29 @@ class BridgeRegistryFactoryTest {
             )
             assertThat(release.whoami(bridgeUrl)).isEqualTo(BridgeResult.Failure(BridgeError.RefusedRequest))
             assertThat(server.requestCount).isEqualTo(0)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `the bridge info reader asks the session's homeserver with the session's token, and a release build refuses cleartext`() = runBlocking<Unit> {
+        val server = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+            val store = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value, accessToken = "token")))
+            val matrixClient = FakeMatrixClient(sessionId = A_SESSION_ID, homeserverUrl = server.url("/").toString())
+            val room = RoomId("!room:example.org")
+            fun reader(debuggable: Boolean) =
+                createHomeserverStateClient(matrixClient, store, createBridgeHttpClient(OkHttpClient()), aBuildMeta(isDebuggable = debuggable))
+            withContext(Dispatchers.IO) {
+                assertThat(reader(debuggable = false).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
+                assertThat(server.requestCount).isEqualTo(0)
+                assertThat(reader(debuggable = true).bridgeInfoEvents(room)).isEqualTo(StateAnswer.Events(emptyList()))
+            }
+            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+            assertThat(request.requestUrl!!.encodedPath).isEqualTo("/_matrix/client/v3/rooms/!room:example.org/state")
+            assertThat(request.getHeader("Authorization")).isEqualTo("Bearer token")
         } finally {
             server.shutdown()
         }

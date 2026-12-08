@@ -20,6 +20,8 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 // Uses runBlocking rather than runTest: these tests wait on real sockets.
@@ -207,5 +209,34 @@ class HomeserverStateClientTest {
         assertThat(client(homeserver = server.url("/").toString() + "#frag").bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
         assertThat(client(homeserver = null).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
         assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `logs never hold the token, the room ID or the state`() = io {
+        val lines = Collections.synchronizedList(mutableListOf<String>())
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += message
+                t?.let { lines += it.toString() }
+            }
+        }
+        Timber.plant(tree)
+        try {
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"errcode":"M_UNKNOWN_TOKEN","error":"secret-token"}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(stateBody))
+            client().bridgeInfoEvents(room)
+            server.enqueue(MockResponse().setResponseCode(500).setBody(stateBody))
+            client().bridgeInfoEvents(room)
+            client(token = "secret-token\n").bridgeInfoEvents(room)
+            client(tokens = { error("secret-token") }).bridgeInfoEvents(room)
+        } finally {
+            Timber.uproot(tree)
+        }
+        assertThat(lines).isNotEmpty()
+        lines.forEach { line ->
+            assertThat(line).doesNotContain("secret-token")
+            assertThat(line).doesNotContain("abc")
+            assertThat(line).doesNotContain("whatsapp")
+        }
     }
 }
