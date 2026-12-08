@@ -1,6 +1,6 @@
 # M07 Inbox badges and chips
 
-Status: done, audit fixes in review (the owner's external audit, Neon, is fixed below; a second audit comes before merge; not merged)
+Status: done (the owner's audit, Neon, and two Fable 5.2 audits are fixed below; the owner approved the merge once CI is green)
 Date: 2026-12-08
 Branch and pull request: `m/07-inbox-badges-and-chips`, [pull request 11](https://github.com/gureetk/stonechat-android/pull/11)
 Upstream base: Element X v26.11.1, `stonechat` at `61e17fe` (M5 merged; M4 and M6 before it)
@@ -18,7 +18,7 @@ A long press on a chat row (not an invite) opens a small sheet titled with the c
 Where the badge comes from, strongest first:
 
 1. **The user's manual tag**, kept on the phone only (`stonechat-origin-manual.json` in the app's files).
-2. **The bridge space tree.** M3's registry now also walks spaces inside a login's bridge space when the network's bot created them, to four levels (a WhatsApp community, a Discord guild and its categories). A room found there is badged only when the bot created it too.
+2. **The bridge space tree**: the chats in a login's own bridge space (M3). The registry now also walks the spaces inside it that the network's bot created, to four levels (a WhatsApp community, a Discord guild and its categories), to find the bot's chat invites there and accept them. Since the second audits, the chats in those deeper spaces get their badge from their bridge info (item 3), not from the walk, because the walk's "the bot created it" can be forged (finding B1 below).
 3. **The room's bridge info** (`m.bridge`, or the legacy `uk.half-shot.bridge`), read over HTTP from the user's own homeserver with the user's token, for rooms on screen and the next 20, two at a time. Accepted only when the event's sender is its `bridgebot`, that bot is on the user's own server, **and that bot is the bot of a network the registry knows, whose network ID or bridge type is the event's `protocol.id`** (since the audit fixes; checked against the registry every time the badges are computed). Answers are cached (`stonechat-origins.json` in the cache folder): found for 90 days, none for 30, not readable for 1.
 4. Nothing: no badge.
 
@@ -96,6 +96,7 @@ Rig and smoke:
 - `stonechat/testrig/scripts/make_fixtures.py` (new). **The fixtures are hand-made**: their shapes are copied from mautrix-go's bridge info and the Discord rewrite's layout, not produced by a real bridge.
 - `stonechat/smoke/flows/07_chips.yaml`, `flows/lib/to_top.yaml`, `flows/lib/nowhere_in_list.yaml` (new); `03_home`, `04_open_chat`, `05_invitee_auto_join`, `run_on_emulator.sh` and the smoke README changed.
 - Workflows: `stonechat-build.yml` (the smoke job makes the fixtures), `stonechat-networks-rig.yml` (the rig job makes them).
+- Second audits: `BridgeRoomGateway` (`roomFacts`, `RoomFacts`), `SdkBridgeRoomGateway`, `DefaultBridgeRegistry` (no nested chat badges, room facts kept, one walk at a time, candidate cap), `BridgeRegistryStore` (`nested_rooms` dropped), `DefaultRoomOrigins` (pause), `HomeserverStateClient` and `BridgeHttp` (`Retry-After`), `BridgeInfo` (candidates per bot, `passesSenderRule`), `ManualTagStore` and `SmallJsonFile` (`.bak`), `RoomOrigins` (comment), both workflows, `make_fixtures.py`, `07_chips.yaml`. No Element file.
 
 Element files edited: none.
 
@@ -108,7 +109,7 @@ Element files edited: none.
 - **Empty state**: with any chip on, an empty list is the filter's ("No chats match this filter"), never M5's "No chats yet".
 - **Spaces get no badge** and are not in `roomsOf`, and neither is a room in a login space's list whose creators are known and are not the network's bot alone (round 3 showed an outsider's space claiming the bridge space as its parent got M3's badge; "alone" since the audit fixes). Unknown creators keep M3's badge, so nothing changes for a chat whose info has not loaded.
 - **Bridge type**: the registry keeps whoami's `beeper_bridge_type` (`Network.bridgeType`, saved as `bridge_type`) and the bridge info's `protocol.id` matches either it or `network_id` (Part 0.2 found they differ on the rig).
-- **Registry file**: version stays 1; new keys `nested_rooms`, `nested_spaces`, `not_badged_by_network` (was `not_badged` before the audit fixes, now ignored), `bridge_type` default to empty, so a file from M3 to M6 loads (tested).
+- **Registry file**: version stays 1; new keys `nested_spaces` (`nested_rooms`, written before the second audits, is no longer read or written), `not_badged_by_network` (was `not_badged` before the audit fixes, now ignored), `bridge_type` default to empty, so a file from M3 to M6 loads (tested).
 - **Nested accept**: a joined nested space counts in `spacesJoined`, not `invitesAccepted`. Children of a community the user is not in count as `chatsWaitingForInvite`; M4's starter still stops after its six timed retries (`StartupConfig.retryDelaysMs`), tested with 5,000 such chats.
 - **Hide rule for invites**: an invite is hidden when the inviter is a bridge bot, the room is not a space, its one hero is a bridge bot, and the room has no name of its own or the bot's name. Element's heroes are empty for any room that is not a direct chat with one other member, so this needs exactly one hero (audit finding 17; before the fix "every known hero" was true of any unnamed group). It leaves named bot invites (M4's declined and left chats) alone.
 - **Row sheet**: `InboxRowMenuContent` takes a list of `InboxRowMenuItem`s (Network, Detect again) so M8 can add items. "Detect again" shows for a chat with a badge or a tag (also for a tree badge, where it only clears a tag; harmless).
@@ -119,8 +120,16 @@ Element files edited: none.
 - **Size**: about 2,400 lines of production code against the brief's 1,800, mostly the origins (stores, client, worker) and the inbox composables. The audit fixes add about 300.
 - **Audit fixes, the trust rule (differs from the brief)**: the brief let bridge info from a bot the registry does not know label a room, so a bridge whose discovery failed could still give badges and a chip. On a server with other users, any of them can name themself as `bridgebot` in their own room (audit finding 12), so bridge info now labels a room only with a network the registry knows, when the event's `bridgebot` is that network's bot and `protocol.id` is its `network_id` or bridge type. A network the registry does not know gets no chip from bridge info (a manual tag still can). The match is made in `combineOrigins` every time the badges are computed, against the registry as it is then, so the cache holds no decision that depends on the registry.
 - **Audit fixes, the cache**: `stonechat-origins.json` is version 2 and keeps, per room, every event that passed the sender rule (sender is the named bot, on the user's server), at most 4, `m.bridge` first. A version 1 file is dropped and rebuilt (it held one event chosen with the registry of the moment). "None" means no event passed the sender rule, which does not depend on the registry.
-- **Audit fixes, creators**: a room or nested space is the bot's only when the bot is its only creator (`madeOnlyBy`). The SDK's creators are the `m.room.create` sender plus room version 12's `additional_creators`; the sender is always in them, so "only the bot" means the bot sent the create event. bridgev2 never sets `additional_creators` (mautrix-go read 2026-12-08: only its event types and power level code name them).
-- **Audit fixes, the worker**: requests wait for both stores to load; a room is never asked about twice at once; the pause follows only rooms that were asked about; after a 429 no slot sends before its wait is over (at least 1 s, at most 60 s), and 10 in a row stop the requests for the run (as 5 failures do). The cache file is written at most once every 2 s.
+- **Audit fixes, creators**: a room or nested space is the bot's only when the bot is its only creator (`madeOnlyBy`). The SDK's creators are the `m.room.create` sender plus room version 12's `additional_creators`. bridgev2 never sets `additional_creators` (mautrix-go read 2026-12-08: only its event types and power level code name them). **Corrected by the second audits (B1)**: this decision said the sender is always in the SDK's creators, so "only the bot" proves the bot sent the create event. That is wrong for a room first seen as an invite from another homeserver: the SDK keeps that server's unchecked create event, also after the join. So the creators now only choose where invites are looked for and take a badge away, never give one (decision "second audits, nested badges").
+- **Audit fixes, the worker**: requests wait for both stores to load; a room is never asked about twice at once; the pause follows only rooms that were asked about; after a 429 no slot sends before its wait is over (at least 1 s, at most 60 s), and 10 in a row pause the requests (as 5 failures do; since the second audits a pause, not a stop for the run, see below). The cache file is written at most once every 2 s.
+
+- **Second audits, nested badges (B1, owner chose "fix before merging")**: the report's smaller fix. Chats in nested spaces get no badge from the walk; their bridge info (read from the homeserver, tied to a registry network's bot) labels them as they come on screen. The walk still finds the bot's nested spaces, only to look for chat invites there, and an invite is accepted only from the network's bot. The cost is the brief's known gap for bridge-info rooms: a community's chats join the network chip as they are resolved, not all at once. Not chosen: confirming each nested chat's create event over `/state` (one request per chat, a new store); the smaller fix closes the hole with less new code. A unit test cannot show the attack (the fake gateway is what the registry trusts) and the rig has one homeserver; the tests show that no nested chat gets a badge from the walk, whatever its creators say.
+- **Second audits, login-space chats keep M3's badge**: the audits suggested one rule for both paths. Not taken: giving every chat its badge from bridge info would drop M3's badges for every direct chat until it is on screen. A top-level login space's list holds only the rooms its own `m.space.child` events list (which only the bot writes) and spaces that claim it as parent (which get no badge). The remaining case is open question 9.
+- **Second audits, pause instead of stop (differs from the brief)**: the brief asked that 5 failures in a row stop bridge info for the run. Both audits found a moment offline or an expired token would then end detection for days on a phone that keeps the app alive. Now 5 failures, or 10 rate limits, in a row pause every request for 5 minutes, doubling each time in a row up to an hour, reset by the first answer; "Detect again" ends a pause. Only a request that cannot be sent at all (no usable base URL or token) still stops for the run. A 429's `Retry-After` header (seconds) is read before the body's `retry_after_ms`.
+- **Second audits, candidates**: at most one bridge info event per bot and type, then at most 8 (was 4 in all), so a user naming themself as the bot in many state keys cannot push the real bot's event out.
+- **Second audits, the walk**: one SDK room info read per room for "is a space", creators and membership (was two), remembered for joined rooms (from the create event, which the SDK never replaces), at most 20,000; one walk at a time, so a slower walk never writes over a newer one; the SDK's space list bursts are conflated (each emission is the whole list); the membership pass looks at 10,000 candidates at most.
+- **Second audits, manual tags**: a tag file the app cannot use (unreadable, too large, another version) is renamed to `.bak` before the first write instead of being overwritten.
+- **Second audits, rig gate**: the step "Check that the rig test ran" had taken `tee`'s exit code since round 3 (no `pipefail`), so a skipped rig test passed. It now sets `pipefail`, and the rig job sets `RIG_REQUIRE_FIXTURES=1`, which fails the rig test when a fixture variable is missing instead of skipping the M7 checks. The build job's summary step sets `pipefail` too.
 
 ## Problems and open questions for the Director
 
@@ -132,6 +141,11 @@ Element files edited: none.
 6. **Discord**: no bridgev2 Discord release exists; nothing was run against it. When one does, check what `network` holds, whether the guild space hangs under the personal space, and how many requests a big server causes.
 7. **The admin room on Tuwunel** is a normal room and stays (decision 6 of the brief).
 8. **A network known only from bridge info** (a bridge whose discovery failed) no longer gets badges or a chip from bridge info (audit fixes, decision "the trust rule"). Its chats keep tree badges if the registry knew it before, and a manual tag still works. Worth a "badge from an unknown bridge" option for single-user servers? Not built.
+9. **A bridge space filed under a space of the user's own**: the SDK then gives its list as every room below it, so the chats of a space that claims it as parent keep M3's badge unless their creators show someone else made it, and an invite from another homeserver can forge those (B1). It needs the user to file the bridge space themselves plus every condition of B1. A fix is to confirm such rooms' create events over `/state`; not done.
+10. **Two bridges of one network** (two WhatsApp bridges): the nested walk and invite matching key the bot by network ID, so the second bridge's community invites are compared with the first bridge's bot and are not accepted. A function gap, not a trust one (both bots are registry bots). Key by bridge URL if this ever matters.
+11. **Hide rule on a real server**: the fixtures mark the bot's invite as direct (`m.direct` and `is_direct`), so the smoke test proves the hide rule on a room the test made direct. Check on H2 that a real bot invite has one hero; if not, it shows as a row (the safe side). Same as open question 1.
+12. **Refresh ladder**: a chat a bridge lists but never invites to keeps `needsAnotherRefresh` true, so each refresh series runs its bounded ladder (2 to 60 s). Unlikely with bridgev2; not changed.
+13. **Outside M7, noticed by an audit**: if the logged-in node tree is recreated, a second session graph may be built while the first one's coroutines keep running. Not verified, not changed.
 
 ## Owner's audit (Gemini Neon, 2026-12-08): fixes
 
@@ -168,13 +182,48 @@ The audit found no problem with scope, headers, the ledger (no Element file edit
 
 CI for the fixes: rounds 5 and 6 in "How it was verified", all green on `9ead4487`.
 
+## Second audits (Fable 5.2, 2026-12-08): fixes
+
+Two audits of `9ead4487`: one focused on the Neon fixes (`M07-audit-report-fable.md`: B1, S1 to S3, nits 1 to 5) and one independent (`M07-audit-report-fable-independent.md`: S1 to S3, L1 to L8, nits 1 to 10). Both confirmed blocker 12 closed and agree on B1. Rows that name the same problem are merged.
+
+| Finding | Severity | What | Outcome |
+|---|---|---|---|
+| B1 (indep. L4) | blocker | `madeOnlyBy` trusts creators that an invite from another homeserver can forge, kept by the SDK after the join: a stranger's room in a bot community could wear the badge | Fixed with the report's smaller fix (decision "second audits, nested badges"): nested chats get no badge from the walk, only from bridge info. Tests rewritten: no nested chat is badged by the walk whatever its creators; the rig test checks the community, invited and guild chats get their badge from bridge info (`OriginSource.BRIDGE_INFO`) and none from the registry. Old saved `nested_rooms` are ignored (test). Login-space path: decision "login-space chats keep M3's badge", open question 9. |
+| indep. S1 | should-fix | The rig gate cannot fail (`tee` without `pipefail`); missing fixtures skip the M7 checks silently | Fixed: `set -o pipefail` in both workflows' summary steps; `RIG_REQUIRE_FIXTURES=1` in the rig job makes a missing fixture variable fail the rig test. |
+| S1 (indep. S2) | should-fix | Five failures end bridge info for the whole run; "Detect again" then does nothing | Fixed: a pause of 5 minutes, doubling to an hour, reset by an answer; 10 rate limits pause the same way; "Detect again" ends a pause. Only "cannot be sent" still stops. Tests: pause and resume, growing pause, Detect again, 429 pause, not-sent stop. |
+| S2 (indep. S3) | should-fix | Two full room info reads per room per walk; bursts of space lists | Fixed: one read (`BridgeRoomGateway.roomFacts`), remembered for joined rooms; the space list flow is conflated. Tests: a joined room is read once across walks, an invited one each time; the SDK gateway reads once. Not measured on a real account. |
+| S3 | should-fix | The membership pass has no cap on candidates | Fixed: 10,000 at most, the rest logged and left for later. Test. |
+| nit 1 (indep. L3) | nit | Self-named events can push the real bot's event out of the 4 candidates | Fixed: one per bot and type, then 8. Test with ten self-named events. |
+| nit 2 | nit | Two bridges of one network share one bot entry | Not changed: open question 10. |
+| nit 3 | nit | `protocol.id` comment said it is `network_id` | Fixed: it is the bridge type, either is accepted. |
+| nit 4 | nit | `isTrustedBridgeInfo` is only half of the rule | Renamed `passesSenderRule`. |
+| nit 5 | nit | Cached texts from unknown bots | Kept, never shown; Handoff 10 says to take texts only from the candidate `labelOf` chose. |
+| indep. L1 | lower | "Automatic" can race with its own tag removal | Fixed: the skip reads the manual tags, not the combined sources that lag. No test: the existing single-threaded dispatcher cannot show the race. |
+| indep. L2 | lower | Two walks can overwrite each other | Fixed: one walk at a time (`walkMutex`). |
+| indep. L5 | lower | `Retry-After` ignored | Fixed: the header in seconds wins over the body. Test (seconds, a date, a negative value). |
+| indep. L6 | lower | An unusable manual tag file is overwritten | Fixed: renamed to `.bak` before the first write. Test. |
+| indep. L7 | lower | The hide rule depends on heroes for invites; the fixture marks the invite as direct | Not changed: open question 11 (H2). |
+| indep. L8 | lower | A chat that never gets an invite runs each refresh ladder to its cap | Not changed: bounded; open question 12. |
+| indep. nit 1 | nit | Smoke does not check the outsider chat under the chip | Added: `SMOKE_FIX_OUTSIDER_CHAT`, checked by `07_chips`. |
+| indep. nit 2 | nit | Smoke proof of nested accept is partial | The rig test is the proof, and the gate can now fail (S1). |
+| indep. nit 3 | nit | "Too large" remembered in memory only | Not changed: as the brief asked. |
+| indep. nit 4 | nit | The `protocol.id` match adds little | Kept as defence in depth; no known bridge sets another value. |
+| indep. nit 5 | nit | "Detect again" shows for tree badges | Not changed: already a decision ("Row sheet"). |
+| indep. nit 6 | nit | `SubcomposeAsyncImage` per row | Not changed: a performance nit for H2 to judge. |
+| indep. nit 7 | nit | Size estimate ignores JSON escaping | Not changed: the 5,000-room cap is the real limit. |
+| indep. nit 8 | nit | Requests can start before the registry's saved index loads | Not changed: at most a request or two at a cold start. |
+| indep. nit 9 | nit | The rig model takes parent claims from any joined room | Comment added in `HttpRoomGateway`. |
+| indep. nit 10 | nit | Outside M7: a second session graph | Open question 13. |
+
+The fixes add about 160 lines of production code net (244 added, 86 removed) and about 190 of tests.
+
 ## For the next hand test
 
 On a phone with a real account (H2), in order:
 
 1. Open the inbox. WhatsApp chats show a small WhatsApp badge at the avatar's bottom right; the icon is readable at 18 dp and the dark ring separates it from the avatar. Plain Matrix chats have none.
 2. The WhatsApp bridge's management room and the bot's direct chat are gone from the list.
-3. In a WhatsApp community: its chats show the badge. To check that it came from the community walk, tap the WhatsApp chip: the community's chats stay in the list.
+3. In a WhatsApp community: its chats show the badge once they have been on screen (it comes from their bridge info), and a long press says "Detected from the bridge". Tap the WhatsApp chip: the community chats that have been on screen stay in the list.
 4. Tap "Unread", then the WhatsApp chip: only unread WhatsApp chats. Tap "All": everything is back.
 5. Long-press a chat whose badge is wrong or missing: the sheet shows "Network" and its source. Choose WhatsApp: the badge appears, and the sheet now says "Set by you". Choose Automatic: it goes back to what was detected.
 6. Leave a bridged chat: it does not come back after a restart.
@@ -186,9 +235,9 @@ On a phone with a real account (H2), in order:
 2. The filter: `InboxFilters.roomListFilter(selection, networkRooms)` (`model/InboxChips.kt`). Favourites and search must use it, and `InboxHideRules.apply` (`datasource/InboxHideRules.kt`) for hiding.
 3. The row sheet: `components/InboxRowMenuSheet.kt`. Add items to `InboxRowMenuItem` and `InboxRowMenu.items()`; `InboxRowMenuContent` renders the list.
 4. `RoomOrigins` (`features/networks/api`): `badges`, `networks`, `sourceOf`, `manualTagOf`, `roomsOf`, `resolve`, `setManual`, `detectAgain`. Bound per session in `SessionRoomOrigins`; implementation `origin/DefaultRoomOrigins.kt`.
-5. Bridge info is read only by `HomeserverStateClient` (homeserver URL from the SDK, token per call, no redirects, 2 MiB cap). Trust rule in `origin/BridgeInfo.kt`: `isTrustedBridgeInfo` (sender is the named bot, own server) when the state is read, then `trustedNetworkOf` (the bot is a registry network's bot) whenever badges are computed. Never label a room from an event whose bot the registry does not know.
+5. Bridge info is read only by `HomeserverStateClient` (homeserver URL from the SDK, token per call, no redirects, 2 MiB cap). Trust rule in `origin/BridgeInfo.kt`: `passesSenderRule` (sender is the named bot, own server) when the state is read, then `trustedNetworkOf` (the bot is a registry network's bot) whenever badges are computed. Never label a room from an event whose bot the registry does not know.
 6. `protocol.id` is the bridge type; `Network.bridgeType` holds whoami's `beeper_bridge_type`.
 7. Test tags added: `stonechat-inbox-chips`, `stonechat-inbox-chip`, `stonechat-inbox-show-all`, `stonechat-inbox-row-menu-network`. The badge's content description is the network's name.
 8. Rig fixtures: `stonechat/testrig/scripts/make_fixtures.py` (`--mode smoke` or `rig`), run by both workflows. Smoke names come in as `SMOKE_FIX_*`, `SMOKE_NETWORK_NAME`, `SMOKE_BOT_NAME`.
 9. `advanceUntilIdle()` does not run background work with delays: tests of code running in `backgroundScope` advance the clock instead.
-10. Pull request 11 must not merge yet: the owner's audit (Gemini, "Neon", `antigravity/M07-audit-report-neon.md` in the project files) is fixed (section "Owner's audit" above), and the owner wants a second audit before merging. A room is the bot's only when the bot is its only creator (`madeOnlyBy` in `DefaultBridgeRegistry.kt`).
+10. Three audits ran before the merge (Neon, then two Fable 5.2 audits, `antigravity/M07-audit-report-*.md` in the project files); their findings are in the two audit sections above. Nested chats get no badge from the walk (B1): never give a badge from SDK creators, which an invite from another server can forge. Texts in cached bridge info from bots the registry does not know are kept but never shown: show `protocolName` or `groupName` only from the candidate `labelOf` chose.
