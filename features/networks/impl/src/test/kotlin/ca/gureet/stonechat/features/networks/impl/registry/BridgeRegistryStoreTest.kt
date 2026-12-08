@@ -56,6 +56,24 @@ class BridgeRegistryStoreTest {
     }
 
     @Test
+    fun `the nested index round trips, rooms not badged kept per network`() = runTest {
+        val nested = NestedIndex(
+            rooms = mapOf(room(3) to "whatsapp"),
+            spaces = mapOf(room(4) to "whatsapp"),
+            notBadged = mapOf("whatsapp" to setOf(room(4), room(5)), "signal" to setOf(room(6))),
+        )
+        store().save(snapshot.copy(nested = nested))
+        assertThat(store().load()!!.nested).isEqualTo(nested)
+    }
+
+    @Test
+    fun `a file over the size cap is not read`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"version":1,"networks":[],"hidden_room_ids":[],"pad":"""" + " ".repeat(REGISTRY_MAX_FILE_BYTES.toInt()) + "\"}")
+        assertThat(store().load()).isNull()
+    }
+
+    @Test
     fun `no file loads nothing`() = runTest {
         assertThat(store().load()).isNull()
     }

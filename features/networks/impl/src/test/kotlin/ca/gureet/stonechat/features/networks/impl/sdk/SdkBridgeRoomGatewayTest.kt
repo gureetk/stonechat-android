@@ -67,6 +67,25 @@ class SdkBridgeRoomGatewayTest {
     }
 
     @Test
+    fun `creators and the space flag come from the room info, unknown when there is none or no creator`() = runTest {
+        val client = FakeMatrixClient()
+        val gateway = SdkBridgeRoomGateway(client)
+        assertThat(gateway.creators(roomId)).isNull()
+        assertThat(gateway.isSpace(roomId)).isNull()
+        val bot = UserId("@bot:example.org")
+        val other = UserId("@other:example.org")
+        client.getRoomInfoLambda = { Result.success(aRoomInfo(id = it, roomCreators = listOf(bot, other), isSpace = true)) }
+        assertThat(gateway.creators(roomId)).containsExactly(bot, other)
+        assertThat(gateway.isSpace(roomId)).isTrue()
+        client.getRoomInfoLambda = { Result.success(aRoomInfo(id = it, roomCreators = emptyList(), isSpace = false)) }
+        assertThat(gateway.creators(roomId)).isNull()
+        assertThat(gateway.isSpace(roomId)).isFalse()
+        client.getRoomInfoLambda = { Result.failure(IllegalStateException("no")) }
+        assertThat(gateway.creators(roomId)).isNull()
+        assertThat(gateway.isSpace(roomId)).isNull()
+    }
+
+    @Test
     fun `joined rooms are passed through, and null on failure`() = runTest {
         assertThat(SdkBridgeRoomGateway(FakeMatrixClient(getJoinedRoomIdsResult = { Result.success(setOf(roomId)) })).joinedRoomIds())
             .containsExactly(roomId)

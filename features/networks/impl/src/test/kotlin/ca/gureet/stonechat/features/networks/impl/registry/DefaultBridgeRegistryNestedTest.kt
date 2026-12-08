@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.networks.impl.registry
 
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -192,8 +193,121 @@ class DefaultBridgeRegistryNestedTest {
         // room(2) is under s[1] (two spaces below the login space). room(4) is under s[3], the fourth and last space followed.
         assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
         assertThat(registry.networkFor(room(4))?.networkId).isEqualTo("whatsapp")
-        // s[4] is listed (and badged) but is a fifth level: its rooms are not walked.
+        // s[4] is a fifth level: it is not followed, so its rooms are not walked. As a space, it gets no badge either.
         assertThat(registry.networkFor(room(5))).isNull()
+        assertThat(registry.networkFor(s[4])).isNull()
+    }
+
+    @Test
+    fun `room version 12 additional creators naming the bot do not make a room the bot's`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        val evilSpace = RoomId("!evil-space:example.org")
+        val coCreated = setOf(outsider, A_BOT_USER_ID)
+        // The outsider created these and named the bot in additional_creators: the SDK lists both as creators.
+        joined(listOf(A_SPACE_ID, evilSpace, community, room(1), room(2), room(3)))
+        gateway.spaces += evilSpace
+        gateway.creatorsOf[evilSpace] = coCreated
+        gateway.creatorsOf[room(1)] = bot
+        botSpace(community, listOf(room(2)))
+        gateway.notSpaces += listOf(room(1), room(3), room(4))
+        gateway.creatorsOf[room(3)] = coCreated
+        gateway.creatorsOf[room(4)] = bot
+        gateway.memberships[room(4)] = RoomMembership.INVITED
+        val claimedChat = room(5)
+        gateway.notSpaces += claimedChat
+        gateway.creatorsOf[claimedChat] = coCreated
+        joined(listOf(claimedChat))
+        val registry = createRegistry()
+        gateway.filters.emit(
+            listOf(
+                SpaceRooms(A_SPACE_ID, listOf(evilSpace, community, claimedChat)),
+                SpaceRooms(evilSpace, listOf(room(1), room(4))),
+                SpaceRooms(community, listOf(room(2), room(3))),
+            )
+        )
+        runCurrent()
+        registry.refresh()
+        // The co-created space is not followed: its chat gets no badge, and the bot's invite in it is not accepted.
+        assertThat(registry.networkFor(evilSpace)).isNull()
+        assertThat(registry.networkFor(room(1))).isNull()
+        assertThat(gateway.joinCalls).doesNotContain(room(4))
+        // A co-created room in the bot's real community, and one claiming the bridge space, get no badge.
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.networkFor(room(3))).isNull()
+        assertThat(registry.networkFor(claimedChat)).isNull()
+        assertThat(madeOnlyBy(coCreated, A_BOT_USER_ID)).isFalse()
+        assertThat(madeOnlyBy(bot, A_BOT_USER_ID)).isTrue()
+        assertThat(madeOnlyBy(null, A_BOT_USER_ID)).isNull()
+    }
+
+    @Test
+    fun `a room one network rejects keeps the badge of the network whose bot made it`() = runTest {
+        val signalBot = UserId("@signalbot:example.org")
+        directory.discoverResult = DiscoveryResult.Found(listOf(A_BRIDGE_URL, ANOTHER_BRIDGE_URL))
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        directory.whoamiResults[ANOTHER_BRIDGE_URL] = BridgeResult.Success(
+            aWhoami(networkId = "signal", name = "Signal", bot = signalBot.value, logins = listOf(aLogin(id = "login-2", spaceRoomId = ANOTHER_SPACE_ID)))
+        )
+        val shared = room(9)
+        joined(listOf(A_SPACE_ID, ANOTHER_SPACE_ID, shared))
+        gateway.notSpaces += shared
+        gateway.creatorsOf[shared] = setOf(signalBot)
+        val registry = createRegistry()
+        // Both bridge spaces list it (one through a parent claim); only Signal's bot made it.
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(shared)), SpaceRooms(ANOTHER_SPACE_ID, listOf(shared))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(shared)?.networkId).isEqualTo("signal")
+        assertThat(registry.roomsOf("whatsapp")).doesNotContain(shared)
+    }
+
+    @Test
+    fun `a login space listed in a space list gets no badge`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(
+            aWhoami(logins = listOf(aLogin(), aLogin(id = "login-2", spaceRoomId = ANOTHER_SPACE_ID)))
+        )
+        joined(listOf(A_SPACE_ID, ANOTHER_SPACE_ID, room(1)))
+        gateway.notSpaces += room(1)
+        gateway.creatorsOf[room(1)] = bot
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(A_SPACE_ID, ANOTHER_SPACE_ID, room(1)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(room(1))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.networkFor(A_SPACE_ID)).isNull()
+        assertThat(registry.networkFor(ANOTHER_SPACE_ID)).isNull()
+    }
+
+    @Test
+    fun `a joined community the SDK has not listed yet asks for another refresh`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(listOf(A_SPACE_ID, community))
+        botSpace(community)
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community))))
+        runCurrent()
+        val first = registry.refresh()
+        assertThat(first.spacesWaitingForRooms).isEqualTo(1)
+        assertThat(first.needsAnotherRefresh).isTrue()
+
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, emptyList())))
+        runCurrent()
+        assertThat(registry.refreshMemberships().spacesWaitingForRooms).isEqualTo(0)
+    }
+
+    @Test
+    fun `the walk stops after a set number of rooms`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        val many = (1..MAX_NESTED_WALK_ROOMS + 50).map { RoomId("!many$it:example.org") }
+        joined(listOf(A_SPACE_ID, community))
+        botSpace(community, many)
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, many)))
+        runCurrent()
+        registry.refresh()
+        val badged = registry.roomsOf("whatsapp")
+        assertThat(badged.size).isAtMost(MAX_NESTED_WALK_ROOMS)
+        assertThat(badged.size).isAtLeast(MAX_NESTED_WALK_ROOMS - 10)
     }
 
     @Test

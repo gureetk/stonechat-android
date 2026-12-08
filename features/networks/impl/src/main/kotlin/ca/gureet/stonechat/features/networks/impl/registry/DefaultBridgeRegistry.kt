@@ -50,6 +50,18 @@ private const val TAG = "StonechatBridges"
 /** M7: nested spaces followed below a login's space (a WhatsApp community is 1, a Discord category in a server is 2). */
 internal const val MAX_NESTED_SPACE_DEPTH = 4
 
+/** Rooms one network's walk looks at, at most. A real community or server has a few hundred. */
+internal const val MAX_NESTED_WALK_ROOMS = 10_000
+
+/**
+ * True when [bot] is the room's only creator, false when the creators are known and are anyone else (or more), null
+ * when they are not known yet. The SDK's creators are the `m.room.create` sender and, in room version 12, the event's
+ * `additional_creators`, which the room's real creator can fill with any user. The sender is always among them, so
+ * "only the bot" means the bot sent the create event. bridgev2 never sets `additional_creators` (mautrix-go, read
+ * 2026-12-08: only its event types and power level code name them).
+ */
+internal fun madeOnlyBy(creators: Set<UserId>?, bot: UserId): Boolean? = creators?.let { it == setOf(bot) }
+
 /**
  * M7: rooms found below the bridges' personal spaces, inside spaces the network's bot created. [rooms] maps each such
  * room (the nested spaces too) to its network ID; [spaces] lists the nested spaces among them.
@@ -60,11 +72,12 @@ internal data class NestedIndex(
     /** Nested spaces the bots made, followed for chats and accepts. */
     val spaces: Map<RoomId, String> = emptyMap(),
     /**
-     * Rooms of the login spaces' lists that get no badge: every space (a container, not a chat), and every room whose
-     * creators are known and do not include the network's bot (someone else's room claiming the bridge space as its
-     * parent, which the SDK's space lists include).
+     * By network ID, rooms of that network's login spaces' lists that get no badge from it: every space (a container,
+     * not a chat), and every room whose creators are known and are not the network's bot alone (someone else's room
+     * claiming the bridge space as its parent, which the SDK's space lists include). Per network, so a room one
+     * network rejects keeps the badge of another network whose bot made it.
      */
-    val notBadged: Set<RoomId> = emptySet(),
+    val notBadged: Map<String, Set<RoomId>> = emptyMap(),
 )
 
 internal data class RegistryConfig(
@@ -412,8 +425,10 @@ internal class DefaultBridgeRegistry(
             return MembershipCounts(spacesJoined, spacesPending, joinedRoomsUnavailable = true)
         }
         val live = liveSpaceRooms
-        // A joined space the SDK has not listed yet in this run (just after a cold start): its invites wait.
-        val spacesWaitingForRooms = joinedSpaces.count { it !in live }
+        // A joined space the SDK has not listed yet in this run (just after a cold start, or a community just joined):
+        // its invites wait, and another pass is asked for.
+        val spacesWaitingForRooms = joinedSpaces.count { it !in live } +
+            nested.spaces.keys.count { it in joinedRooms && it !in live }
         // Each candidate room with the bots of the networks whose space lists it.
         val botsOfSpace = networks.flatMap { network -> network.logins.mapNotNull { it.spaceRoomId }.map { it to network.botUserId } }
             .groupBy({ it.first }, { it.second })
@@ -537,9 +552,10 @@ internal class DefaultBridgeRegistry(
         stateMutex.withLock {
             spaceRooms = spaceRooms + merged
             liveSpaceRooms = liveSpaceRooms + merged
-            rebuildIndex()
         }
-        updateNested()
+        // The index is rebuilt once the walk has seen the new rooms, so a new space or someone else's room listed in a
+        // bridge space never shows a badge in between.
+        updateNested(rebuild = true)
         scheduleSave()
     }
 
@@ -548,11 +564,14 @@ internal class DefaultBridgeRegistry(
      * outside [stateMutex], then replaces [nested] and the index in one step. A room whose creators are not known yet
      * is left out until a later call (the next space filter emission or membership pass).
      */
-    private suspend fun updateNested() {
+    private suspend fun updateNested(rebuild: Boolean = false) {
         val (networks, rooms) = stateMutex.withLock { networksState.value to spaceRooms }
         val index = computeNested(networks, rooms)
         stateMutex.withLock {
-            if (index == nested) return
+            if (index == nested) {
+                if (rebuild) rebuildIndex()
+                return
+            }
             nested = index
             rebuildIndex()
         }
@@ -563,16 +582,19 @@ internal class DefaultBridgeRegistry(
      * Decision 3 of the M7 brief: a nested space is followed only when the network's bot created it, because the SDK's
      * space graph also follows `m.space.parent` claims, which any room admin can make. The same check applies to every
      * room found below a nested space: bridgev2 creates its portals with the bot, so a room someone else created is not
-     * the bridge's, even when a space lists it. The walk stops at [MAX_NESTED_SPACE_DEPTH] and never visits a room twice.
+     * the bridge's, even when a space lists it. "Created by the bot" means the bot is the only creator ([madeOnlyBy]).
+     * The walk stops at [MAX_NESTED_SPACE_DEPTH] and after [MAX_NESTED_WALK_ROOMS] rooms, and never visits a room twice.
      */
     private suspend fun computeNested(networks: List<Network>, rooms: Map<RoomId, List<RoomId>>): NestedIndex {
         val nestedRooms = HashMap<RoomId, String>()
         val nestedSpaces = HashMap<RoomId, String>()
-        val notBadged = HashSet<RoomId>()
+        val notBadgedByNetwork = HashMap<String, MutableSet<RoomId>>()
         var unknown = 0
         var notByBot = 0
+        var capped = 0
         for (network in networks) {
             val bot = network.botUserId ?: continue
+            val notBadged = notBadgedByNetwork.getOrPut(network.networkId) { HashSet() }
             val loginSpaces = network.logins.mapNotNull { it.spaceRoomId }
             val visited = HashSet<RoomId>(loginSpaces)
             // The login spaces' direct chats are the M3 index's. Their child spaces are followed when the bot made them.
@@ -580,8 +602,12 @@ internal class DefaultBridgeRegistry(
             for (login in loginSpaces) {
                 for (child in rooms[login].orEmpty()) {
                     if (child in visited) continue
+                    if (visited.size >= MAX_NESTED_WALK_ROOMS) {
+                        capped++
+                        break
+                    }
                     val isSpace = gateway.isSpace(child) == true
-                    val byBot = gateway.creators(child)?.contains(bot)
+                    val byBot = madeOnlyBy(gateway.creators(child), bot)
                     if (!isSpace) {
                         // A chat in the login space keeps M3's badge, unless someone else made it (a parent claim).
                         if (byBot == false) {
@@ -607,8 +633,13 @@ internal class DefaultBridgeRegistry(
                 val next = mutableListOf<RoomId>()
                 for (space in frontier) {
                     for (room in rooms[space].orEmpty()) {
-                        if (!visited.add(room)) continue
-                        when (gateway.creators(room)?.contains(bot)) {
+                        if (room in visited) continue
+                        if (visited.size >= MAX_NESTED_WALK_ROOMS) {
+                            capped++
+                            break
+                        }
+                        visited += room
+                        when (madeOnlyBy(gateway.creators(room), bot)) {
                             true -> {
                                 if (gateway.isSpace(room) == true) {
                                     notBadged += room
@@ -632,7 +663,12 @@ internal class DefaultBridgeRegistry(
         if (notByBot > 0 || unknown > 0) {
             Timber.tag(TAG).d("nested spaces: ${nestedRooms.size} rooms kept, $notByBot not made by the bot, $unknown not known yet")
         }
-        return NestedIndex(rooms = nestedRooms, spaces = nestedSpaces, notBadged = notBadged)
+        if (capped > 0) Timber.tag(TAG).w("nested spaces: walk stopped at $MAX_NESTED_WALK_ROOMS rooms in $capped places")
+        return NestedIndex(
+            rooms = nestedRooms,
+            spaces = nestedSpaces,
+            notBadged = notBadgedByNetwork.filterValues { it.isNotEmpty() }.mapValues { (_, rooms) -> rooms.toSet() },
+        )
     }
 
     /**
@@ -659,20 +695,26 @@ internal class DefaultBridgeRegistry(
     private fun rebuildIndex() {
         val index = HashMap<RoomId, NetworkBadge>()
         val byNetworkId = HashMap<String, NetworkBadge>()
+        val loginSpaces = HashSet<RoomId>()
         for (network in networksState.value) {
             val badge = NetworkBadge(networkId = network.networkId, name = network.name, iconMxcUrl = network.iconMxcUrl)
             byNetworkId.putIfAbsent(network.networkId, badge)
+            // M7: spaces, and rooms someone other than this network's bot made, get no badge from this network.
+            val notBadged = nested.notBadged[network.networkId].orEmpty()
             for (login in network.logins) {
                 val space = login.spaceRoomId ?: continue
-                spaceRooms[space]?.forEach { index[it] = badge }
+                loginSpaces += space
+                spaceRooms[space]?.forEach { if (it !in notBadged) index[it] = badge }
             }
         }
         // M7: rooms inside the bot's nested spaces. A login space's own room keeps its badge.
         for ((room, networkId) in nested.rooms) {
             byNetworkId[networkId]?.let { index.putIfAbsent(room, it) }
         }
-        // M7: spaces, and rooms someone other than the bot made, get no badge.
-        nested.notBadged.forEach { index.remove(it) }
+        // Spaces are containers, never chats: a login space listed in a space (its own, or another login's) and every
+        // nested space go, whatever the walk found.
+        loginSpaces.forEach { index.remove(it) }
+        nested.spaces.keys.forEach { index.remove(it) }
         badgesState.value = index
     }
 
