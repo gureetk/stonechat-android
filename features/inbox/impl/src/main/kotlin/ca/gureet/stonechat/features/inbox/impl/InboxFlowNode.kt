@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.inbox.impl
 
 import android.os.Parcelable
+import ca.gureet.stonechat.features.inbox.impl.requests.RequestsNode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,16 +21,18 @@ import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.node.node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.navmodel.backstack.BackStack
+import com.bumble.appyx.navmodel.backstack.activeElement
+import com.bumble.appyx.navmodel.backstack.operation.push
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.home.api.HomeEntryPoint
-import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteView
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.appyx.launchMolecule
 import io.element.android.libraries.architecture.callback
+import io.element.android.libraries.architecture.createNode
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.designsystem.components.ProgressDialog
 import io.element.android.libraries.designsystem.utils.DelayedVisibility
@@ -60,7 +63,6 @@ class InboxFlowNode(
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
     private val presenter: InboxPresenter,
-    private val acceptDeclineInviteView: AcceptDeclineInviteView,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
 ) : BaseFlowNode<InboxFlowNode.NavTarget>(
     backstack = BackStack(
@@ -76,6 +78,10 @@ class InboxFlowNode(
     sealed interface NavTarget : Parcelable {
         @Parcelize
         data object Root : NavTarget
+
+        /** M8a: the invites. */
+        @Parcelize
+        data object Requests : NavTarget
     }
 
     private fun rootNode(buildContext: BuildContext): Node {
@@ -131,14 +137,14 @@ class InboxFlowNode(
                 onRoomClick = ::navigateToRoom,
                 onSettingsClick = callback::navigateToSettings,
                 onNewChatClick = callback::navigateToCreateRoom,
-                acceptDeclineInviteView = {
-                    acceptDeclineInviteView.Render(
-                        state = state.acceptDeclineInviteState,
-                        onAcceptInviteSuccess = ::navigateToRoom,
-                        onDeclineInviteSuccess = {},
-                        modifier = Modifier,
-                    )
+                onRequestsClick = {
+                    // A quick second tap must not stack a second Requests screen.
+                    if (backstack.elements.value.activeElement != NavTarget.Requests) {
+                        backstack.push(NavTarget.Requests)
+                    }
                 },
+                onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
+                onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
                 modifier = modifier,
             )
         }
@@ -152,6 +158,15 @@ class InboxFlowNode(
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
         return when (navTarget) {
             NavTarget.Root -> rootNode(buildContext)
+            NavTarget.Requests -> {
+                val requestsCallback = object : RequestsNode.Callback {
+                    // The room was just joined: open it by its ID, as Element's home does after an accept.
+                    override fun openRoom(roomId: RoomId) {
+                        callback.navigateToRoom(roomId = roomId, eventId = null, joinedRoom = null)
+                    }
+                }
+                createNode<RequestsNode>(buildContext, plugins = listOf(requestsCallback))
+            }
         }
     }
 }

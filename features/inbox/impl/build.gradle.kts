@@ -31,6 +31,9 @@ dependencies {
     implementation(projects.libraries.dateformatter.api)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.eventformatter.api)
+    // M8a: the banners read Element's full-screen-intent and battery presenters.
+    implementation(projects.libraries.fullscreenintent.api)
+    implementation(projects.libraries.push.api)
     implementation(projects.libraries.indicator.api)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)

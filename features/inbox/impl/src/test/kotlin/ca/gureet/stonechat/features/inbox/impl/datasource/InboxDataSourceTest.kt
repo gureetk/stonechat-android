@@ -17,6 +17,7 @@ import io.element.android.libraries.androidutils.system.DateTimeObserver
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -217,6 +218,24 @@ class InboxDataSourceTest {
         advanceTimeBy(1.seconds)
         // Rooms 2 to 5 shown, and 20 more after them (6 to 25).
         assertThat(origins.resolveCalls.single()).isEqualTo(roomIds.subList(2, 26))
+    }
+
+    @Test
+    fun `M8a - invites and knocked rooms are not rows of the main list`() = runTest {
+        val roomList = FakeDynamicRoomList(
+            summaries = MutableStateFlow(
+                listOf(
+                    aRoomSummary(roomId = A_ROOM_ID, currentUserMembership = CurrentUserMembership.INVITED),
+                    aRoomSummary(roomId = A_ROOM_ID_2),
+                    aRoomSummary(roomId = A_ROOM_ID_3, currentUserMembership = CurrentUserMembership.KNOCKED),
+                )
+            )
+        )
+        val dataSource = createDataSource(FakeRoomListService(createRoomListLambda = { roomList }))
+        dataSource.rows.test {
+            dataSource.launchIn(backgroundScope)
+            assertThat(awaitItem().map { it.roomId }).containsExactly(A_ROOM_ID_2)
+        }
     }
 
     @Test

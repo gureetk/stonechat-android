@@ -36,6 +36,25 @@ appId: ca.gureet.stonechat.debug
     visible:
       id: "stonechat-inbox-list"
     timeout: 90000
+# M8a: the header above the chips: the Requests row (the invite from the rig user "asker", which the app never
+# accepts by itself) and the favourites grid with the chat setup_smoke.py tagged m.favourite. Both are at the top.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-requests"
+    timeout: 90000
+- assertVisible: "Requests"
+- runFlow:
+    when:
+      true: ${SMOKE_FAVOURITE_CHAT != ''}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "stonechat-inbox-favourites"
+          timeout: 60000
+      - assertVisible:
+          id: "stonechat-inbox-favourite"
+      - assertVisible: ${SMOKE_FAVOURITE_CHAT}
+- takeScreenshot: build/maestro/034-InboxHeader
 # M7: the fixtures are newer than the bridged chats and can push them below the screen, so scroll to each.
 - runFlow:
     when:

@@ -51,4 +51,18 @@ object InboxFilters {
             else -> RoomListFilter.all()
         }
     }
+
+    /**
+     * M8a: the main list's filter: joined chats only (invites are on the Requests screen, and a knocked room leaves the
+     * list), narrowed by the chips. The filter composition function for every list that follows the chips.
+     */
+    fun mainListFilter(selection: InboxChipSelection, networkRooms: Set<RoomId>): RoomListFilter =
+        RoomListFilter.All(listOf(RoomListFilter.Joined) + parts(roomListFilter(selection, networkRooms)))
+
+    /** M8a: the favourites grid's filter: joined favourites, narrowed by the chips (brief decision 5). */
+    fun favouritesFilter(selection: InboxChipSelection, networkRooms: Set<RoomId>): RoomListFilter =
+        RoomListFilter.All(listOf(RoomListFilter.Joined, RoomListFilter.Favorite) + parts(roomListFilter(selection, networkRooms)))
+
+    // An All is flattened into the outer one, so "nothing selected" adds nothing.
+    private fun parts(filter: RoomListFilter): List<RoomListFilter> = (filter as? RoomListFilter.All)?.filters ?: listOf(filter)
 }

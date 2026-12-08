@@ -24,4 +24,20 @@
     <string name="stonechat_inbox_menu_automatic">Automatic</string>
     <string name="stonechat_inbox_menu_automatic_hint">Let Stonechat work it out</string>
     <string name="stonechat_inbox_menu_choice_none">None (a plain Matrix chat)</string>
+    <!-- M8a: Requests, the banners. -->
+    <string name="stonechat_inbox_requests">Requests</string>
+    <string name="stonechat_inbox_requests_new">New requests</string>
+    <string name="stonechat_inbox_requests_empty">No requests</string>
+    <string name="stonechat_inbox_banner_offline_title">Waiting for network</string>
+    <string name="stonechat_inbox_banner_offline_description">Your chats are still here. New messages arrive when you are back online.</string>
+    <string name="stonechat_inbox_banner_confirm_recovery_title">Confirm your recovery key</string>
+    <string name="stonechat_inbox_banner_confirm_recovery_description">Enter your recovery key to keep your message history on this device.</string>
+    <string name="stonechat_inbox_banner_set_up_recovery_title">Set up recovery</string>
+    <string name="stonechat_inbox_banner_set_up_recovery_description">Create a recovery key, so you can get your message history back if you lose all your devices.</string>
+    <string name="stonechat_inbox_banner_set_up_recovery_action">Set up recovery</string>
+    <string name="stonechat_inbox_banner_full_screen_title">See calls on the lock screen</string>
+    <string name="stonechat_inbox_banner_full_screen_description">Allow full-screen notifications, so an incoming call shows while your phone is locked.</string>
+    <string name="stonechat_inbox_banner_battery_title">Notifications not arriving?</string>
+    <string name="stonechat_inbox_banner_battery_description">Turn off battery optimisation for Stonechat, so notifications arrive on time.</string>
+    <string name="stonechat_inbox_banner_battery_action">Turn off optimisation</string>
 </resources>

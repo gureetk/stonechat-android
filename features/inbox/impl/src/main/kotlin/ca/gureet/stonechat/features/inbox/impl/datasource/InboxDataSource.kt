@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.inbox.impl.datasource
 
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
+import ca.gureet.stonechat.features.inbox.impl.model.InboxRowKind
 import ca.gureet.stonechat.features.networks.api.BridgeRegistry
 import ca.gureet.stonechat.features.networks.api.RoomOrigins
 import dev.zacsweers.metro.Inject
@@ -58,8 +59,8 @@ internal const val RESOLVE_LOOKAHEAD = 20
  * The inbox's one paged room list. A small copy of the paging logic of Element's `RoomListDataSource`, which lives in
  * an impl module the inbox cannot depend on.
  *
- * - One [io.element.android.libraries.matrix.api.roomlist.DynamicRoomList] (page size 20, all rooms, the SDK's
- *   default filter: no spaces, no left rooms, space invites kept). No other filter in M5.
+ * - One [io.element.android.libraries.matrix.api.roomlist.DynamicRoomList] (page size 20, all rooms). M8a: joined chats
+ *   only, narrowed by the chips (InboxFilters.mainListFilter, set by the presenter from the start).
  * - Rows are built off the main thread. A row whose [RoomSummary] is unchanged since the last emission is reused, so a
  *   new message rebuilds one row, not the page.
  * - Rows are rebuilt when notification settings change and when the date or time zone changes (the time texts).
@@ -112,14 +113,16 @@ class InboxDataSource(
             .onEach { summaries -> emitRows(summaries, reuseRows = true) }
             .launchIn(this)
         combine(cachedRowsFlow, roomOrigins.badges, bridgeRegistry.hiddenRoomIds, bridgeRegistry.botUserIds) { rows, badges, hidden, bots ->
-            InboxHideRules.apply(rows, badges, hidden, bots)
+            // M8a: joined chats only. The filter (InboxFilters.mainListFilter) does this; the check covers a first page
+            // that arrives before the filter is set. Invites are on the Requests screen.
+            InboxHideRules.apply(rows.filter { it.kind == InboxRowKind.CHAT }, badges, hidden, bots)
         }
             .flowOn(dispatchers.computation)
             .onEach { rowsFlow.emit(it) }
             .launchIn(this)
     }
 
-    /** M7: the filter of the chips (see InboxFilters). An empty [RoomListFilter.All] shows every room. */
+    /** M7: the filter of the chips. M8a: always InboxFilters.mainListFilter, which keeps joined chats only. */
     suspend fun updateFilter(filter: RoomListFilter) {
         roomList.updateFilter(filter)
     }

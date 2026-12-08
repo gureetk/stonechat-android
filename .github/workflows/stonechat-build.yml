@@ -206,7 +206,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NN=$(printf '%s' "$HEAD_REF" | sed -nE 's#^m/([0-9]+(\.[0-9]+)?)-.*#\1#p')
+          # M8a: a milestone split in two has a letter after its number (m/08a-slug, images in M08a).
+          NN=$(printf '%s' "$HEAD_REF" | sed -nE 's#^m/([0-9]+(\.[0-9]+)?[a-z]?)-.*#\1#p')
           if [ -z "$NN" ]; then echo "Not a milestone branch: nothing pushed."; exit 0; fi
           DIR="stonechat/build-log/img/M$NN"
           SRC="$PWD/images"
