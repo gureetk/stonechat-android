@@ -102,10 +102,10 @@ class InboxSearchPresenterTest {
             runCurrent()
             filters.clear()
             // Events only, no waiting for states in between: waiting could let the test's clock run ahead.
-            state.eventSink(InboxSearchEvent.UpdateQuery("b"))
+            state.queryState.edit { replace(0, length, "b") }
             runCurrent()
             advanceTimeBy(100.milliseconds)
-            state.eventSink(InboxSearchEvent.UpdateQuery("bo"))
+            state.queryState.edit { replace(0, length, "bo") }
             runCurrent()
             advanceTimeBy(150.milliseconds)
             // 250 ms after "b" but only 150 after "bo": nothing applied yet, and no results are shown for it.
@@ -125,7 +125,7 @@ class InboxSearchPresenterTest {
         val registry = FakeBridgeRegistry(botUserIds = setOf(bot), hiddenRoomIds = setOf(roomId(4)))
         createPresenter(FakeRoomListService(createRoomListLambda = { roomList }), roomOrigins = origins, bridgeRegistry = registry).test {
             awaitItem().eventSink(InboxSearchEvent.Open)
-            consumeItemsUntilPredicate { it.isActive }.last().eventSink(InboxSearchEvent.UpdateQuery("club"))
+            consumeItemsUntilPredicate { it.isActive }.last().queryState.edit { replace(0, length, "club") }
             advanceTimeBy(300.milliseconds)
             summaries.value = listOf(
                 aRoomSummary(roomId = roomId(1), name = "Book club"),
@@ -147,14 +147,22 @@ class InboxSearchPresenterTest {
     }
 
     @Test
-    fun `a query with no match is an empty result, and closing clears the query`() = runTest {
+    fun `a query with no match is an empty result, the clear button and closing clear the query`() = runTest {
         val summaries = MutableStateFlow<List<RoomSummary>>(emptyList())
         val roomList = FakeDynamicRoomList(summaries = summaries)
         createPresenter(FakeRoomListService(createRoomListLambda = { roomList })).test {
             awaitItem().eventSink(InboxSearchEvent.Open)
-            consumeItemsUntilPredicate { it.isActive }.last().eventSink(InboxSearchEvent.UpdateQuery("zzz"))
+            consumeItemsUntilPredicate { it.isActive }.last().queryState.edit { replace(0, length, "zzz") }
             advanceTimeBy(300.milliseconds)
             var state = consumeItemsUntilPredicate { it.results == InboxSearchResults.Rows(persistentListOf()) }.last()
+            // The clear button empties the field and keeps the search open.
+            state.eventSink(InboxSearchEvent.ClearQuery)
+            state = consumeItemsUntilPredicate { it.query.isEmpty() }.last()
+            assertThat(state.isActive).isTrue()
+            assertThat(state.queryState.text.toString()).isEmpty()
+            assertThat(state.results).isEqualTo(InboxSearchResults.Blank)
+            state.queryState.edit { replace(0, length, "zzz") }
+            state = consumeItemsUntilPredicate { it.query == "zzz" }.last()
             state.eventSink(InboxSearchEvent.Close)
             state = consumeItemsUntilPredicate { !it.isActive }.last()
             assertThat(state.query).isEmpty()

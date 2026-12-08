@@ -7,6 +7,8 @@
 
 package ca.gureet.stonechat.features.inbox.impl.search
 
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,27 +51,29 @@ class InboxSearchPresenter(
     @Composable
     override fun present(): InboxSearchState {
         var isActive by remember { mutableStateOf(false) }
-        var query by remember { mutableStateOf("") }
+        val queryState = rememberTextFieldState()
+        val query = queryState.text.toString()
 
         val results = if (isActive) activeResults(query) else InboxSearchResults.Blank
 
         fun handleEvent(event: InboxSearchEvent) {
             when (event) {
                 InboxSearchEvent.Open -> {
+                    queryState.clearText()
                     isActive = true
-                    query = ""
                 }
                 InboxSearchEvent.Close -> {
                     // The query first: a state between the two writes is then an open search with an empty query, never a closed one holding a query.
-                    query = ""
+                    queryState.clearText()
                     isActive = false
                 }
-                is InboxSearchEvent.UpdateQuery -> query = event.query
+                InboxSearchEvent.ClearQuery -> queryState.clearText()
             }
         }
 
         return InboxSearchState(
             isActive = isActive,
+            queryState = queryState,
             query = query,
             results = results,
             eventSink = ::handleEvent,

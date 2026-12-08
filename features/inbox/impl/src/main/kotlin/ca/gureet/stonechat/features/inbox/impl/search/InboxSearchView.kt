@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -128,19 +130,18 @@ private fun SearchPill(state: InboxSearchState, requestFocus: Boolean) {
             contentAlignment = Alignment.CenterStart,
         ) {
             BasicTextField(
-                value = state.query,
-                onValueChange = { state.eventSink(InboxSearchEvent.UpdateQuery(it)) },
+                state = state.queryState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
                     .semantics { contentDescription = searchLabel }
                     .stonechatInboxTestTag(StonechatInboxTestTag.SEARCH_FIELD),
-                singleLine = true,
                 textStyle = ElementTheme.typography.fontBodyLgRegular.copy(color = ElementTheme.colors.textPrimary),
-                cursorBrush = SolidColor(ElementTheme.colors.textActionAccent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                decorationBox = { innerTextField ->
-                    if (state.query.isEmpty()) {
+                lineLimits = TextFieldLineLimits.SingleLine,
+                cursorBrush = SolidColor(ElementTheme.colors.textActionAccent),
+                decorator = TextFieldDecorator { innerTextField ->
+                    if (state.queryState.text.isEmpty()) {
                         Text(
                             text = searchLabel,
                             maxLines = 1,
@@ -152,8 +153,8 @@ private fun SearchPill(state: InboxSearchState, requestFocus: Boolean) {
                 },
             )
         }
-        if (state.query.isNotEmpty()) {
-            IconButton(onClick = { state.eventSink(InboxSearchEvent.UpdateQuery("")) }) {
+        if (state.queryState.text.isNotEmpty()) {
+            IconButton(onClick = { state.eventSink(InboxSearchEvent.ClearQuery) }) {
                 Icon(
                     imageVector = CompoundIcons.Close(),
                     contentDescription = stringResource(CommonStrings.a11y_clear_search_field),

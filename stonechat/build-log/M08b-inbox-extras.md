@@ -1,6 +1,6 @@
 # M08b Inbox extras: search, row actions, swipe
 
-Status: done
+Status: in progress
 Date: 2026-12-08
 Branch and pull request: `m/08b-inbox-extras`, [pull request 13](https://github.com/gureetk/stonechat-android/pull/13)
 Upstream base: Element X v26.11.1 (Stonechat `stonechat` at `7ca7fc17`, M8a merged)
@@ -23,6 +23,8 @@ CI rounds on pull request 13 (workflow `stonechat-build.yml`):
 3. `132a4e38` (run 48137824228): APK built, all unit tests passed (inbox 91 of 91, networks 374 run, 5 skipped as before), previews rendered. Smoke: flows 01 to 08 passed; `09_search` failed: the fragment `setup_smoke.py` chose held a space ("l f") and Maestro's `inputText` typed it as " fl", which matches no chat. Fragments are now letters and digits only ("fh1" for the rig's first chat).
 
 4. `005bb41d` (run 48143017946): **all green.** APK built; unit tests inbox 91 of 91 and networks 374 (5 skipped, as before); previews rendered and published; smoke: every flow passed for both users (smoker 01, 02, 03, 04, 06, 07, 08, 09, 10; invitee 01, 02, 05). `02_firstrun` met the emulator's "isn't responding" dialog on its first try and passed on the script's one retry, as in earlier milestones' runs.
+
+5. `5765a83a` (run 48143017946, log-only change): APK, unit tests and previews green; smoke `09_search` failed again: "mws" arrived in the field as "wsm". The cause was the app, not Maestro: the field took its text from the presenter's state, which reaches the field a frame after a key, and in that frame the field put its cursor back before the first character. Round 3's " fl" was the same bug (round 4 passed by timing). The field's text now lives in a `TextFieldState` held by the presenter, as Element's own search does; the query is read from it, and `ClearQuery` replaces `UpdateQuery`.
 
 What the smoke screen dumps of round 4 show:
 
@@ -78,6 +80,7 @@ Element files edited: none. The ledger in `UPSTREAM.md` is unchanged.
 9. **Swipe threshold 40 % of the row** (Material's default is 25 %), so a slanted vertical scroll does not toggle a chat; the swipe's `onDismiss` lambda is remembered, because Material restarts its effect when the lambda changes and would otherwise run the action twice while the row has not yet snapped back. Material 1.5.0-rc01's non-deprecated API (`onDismiss`, no `confirmValueChange`).
 10. **Smoke waits on the text "Search"** where a flow must wait for either the inbox or a "isn't responding" dialog (`02`, `03`, `05`): Maestro's `visible` takes one text pattern or one id, not both, and the "Wait" handling needs the text. The flows then assert the tag `stonechat-inbox-search`.
 11. **`10_row_actions` proves the actions through the sheet itself**: after "Mark as unread" the sheet offers "Mark as read", after "Mute" it offers "Unmute" and the row carries "Muted". The highlight is a colour and does not show in a screen dump.
+12. **The search field's text is a `TextFieldState` owned by the presenter** (Element's `RoomListSearchPresenter` and `GlobalSearchPresenter` do the same), not a string sent back through events: see CI round 5.
 
 ## What leaving a bridged chat does on the bridge
 
@@ -104,7 +107,7 @@ Added to H2's list (after M7's and M8a's):
 
 ## Handoff
 
-1. Search: `search/` holds `InboxSearchPresenter` (presented by `InboxPresenter`, state at `InboxState.search`), `InboxSearchDataSource` (an `InboxSmallList`, created only while the search is open) and `InboxSearchView` (drawn by `InboxView` in place of the list while `search.isActive`). The filter is `InboxSearchDataSource.filterFor(query)`: `Joined` and `NormalizedMatchRoomName`, `None` while blank.
+1. Search: `search/` holds `InboxSearchPresenter` (presented by `InboxPresenter`, state at `InboxState.search`, the field's text in `queryState`), `InboxSearchDataSource` (an `InboxSmallList`, created only while the search is open) and `InboxSearchView` (drawn by `InboxView` in place of the list while `search.isActive`). The filter is `InboxSearchDataSource.filterFor(query)`: `Joined` and `NormalizedMatchRoomName`, `None` while blank.
 2. Row actions: `actions/InboxRoomActions` (read, unread, favourite, mute, unmute) and `InboxEvent.MarkAsRead`, `MarkAsUnread`, `SetFavourite`, `SetMuted`, `LeaveRoom`. `InboxPresenter.runAction` logs a failure and shows Element's generic error snackbar.
 3. The sheet's items come from `InboxRowMenu.items()` in `components/InboxRowMenuSheet.kt`, its events from `eventFor(item)`. `InboxRowMenu` takes its flags from the row in the main list, the grid or the search results.
 4. Leave is Element's whole flow: `leaveRoomPresenter` in `InboxPresenter`, `LeaveRoomRenderer` drawn through `InboxView`'s `leaveRoomView` slot, and the "choose new owners" step in `InboxFlowNode` (copied from `HomeFlowNode`).

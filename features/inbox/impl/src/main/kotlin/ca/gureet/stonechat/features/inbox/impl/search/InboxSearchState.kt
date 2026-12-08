@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.inbox.impl.search
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
 import kotlinx.collections.immutable.ImmutableList
@@ -14,6 +15,12 @@ import kotlinx.collections.immutable.ImmutableList
 /** M8b: the search overlay over the inbox. Closed, it shows nothing and runs no room list. */
 data class InboxSearchState(
     val isActive: Boolean,
+    /**
+     * The field's own text and cursor, owned by the presenter (as Element's search does). A query sent back through events
+     * would reach the field a frame late, and the field would put the cursor before the first character it had typed.
+     */
+    val queryState: TextFieldState,
+    /** The text of [queryState] at this state. */
     val query: String,
     val results: InboxSearchResults,
     val eventSink: (InboxSearchEvent) -> Unit,
@@ -38,5 +45,6 @@ sealed interface InboxSearchEvent {
     /** Back, or the back arrow. Clears the query. */
     data object Close : InboxSearchEvent
 
-    data class UpdateQuery(val query: String) : InboxSearchEvent
+    /** The field's clear button. */
+    data object ClearQuery : InboxSearchEvent
 }

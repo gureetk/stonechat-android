@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.inbox.impl.search
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import ca.gureet.stonechat.features.inbox.impl.previewRowsBadges
 import kotlinx.collections.immutable.persistentListOf
@@ -31,6 +32,7 @@ internal fun anInboxSearchState(
     results: InboxSearchResults = InboxSearchResults.Blank,
 ) = InboxSearchState(
     isActive = isActive,
+    queryState = TextFieldState(query),
     query = query,
     results = results,
     eventSink = {},

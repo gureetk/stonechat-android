@@ -497,7 +497,7 @@ class InboxPresenterTest {
             assertThat(state.search.isActive).isFalse()
             state.search.eventSink(InboxSearchEvent.Open)
             state = consumeItemsUntilPredicate { it.search.isActive }.last()
-            state.search.eventSink(InboxSearchEvent.UpdateQuery("club"))
+            state.search.queryState.edit { replace(0, length, "club") }
             advanceTimeBy(1.seconds)
             state = consumeItemsUntilPredicate { (it.search.results as? InboxSearchResults.Rows)?.rows?.isNotEmpty() == true }.last()
             state.eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID_2))
