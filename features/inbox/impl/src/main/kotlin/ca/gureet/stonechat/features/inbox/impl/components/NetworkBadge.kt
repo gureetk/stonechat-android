@@ -111,8 +111,8 @@ internal fun NetworkBadgeEnlargedPreview() = ElementPreview {
     Row(
         modifier = Modifier
             .background(ElementTheme.colors.bgSubtleSecondary)
-            .padding(24.dp),
-        horizontalArrangement = Arrangement.spacedBy(72.dp),
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         listOf(
             InboxNetwork(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = "mxc://example.org/whatsapp"),

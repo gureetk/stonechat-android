@@ -19,7 +19,6 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -54,6 +53,15 @@ class DefaultRoomOriginsTest {
         config = config,
         clock = { testScheduler.currentTime + 1_000_000 },
     ).also { runCurrent() }
+
+    /**
+     * The worker runs in backgroundScope, and advanceUntilIdle() does not wait for background work with delays (the pause
+     * between requests), so advance the clock by more than the longest wait instead.
+     */
+    private fun TestScope.settle() {
+        testScheduler.advanceTimeBy(70_000)
+        testScheduler.runCurrent()
+    }
 
     /** A joined chat of the user's server, as the bridges make them. */
     private fun bridgedRoom(n: Int, creator: String = "@whatsappbot:example.org"): RoomId {
@@ -145,7 +153,7 @@ class DefaultRoomOriginsTest {
         runCurrent()
 
         origins.resolve(listOf(chat, ghostMade, unknownCreators, otherServer, space, invited, treeLabelled, tagged))
-        advanceUntilIdle()
+        settle()
         assertThat(asked).containsExactly(chat, ghostMade, unknownCreators)
         assertThat(origins.skippedByCreatorsCount).isEqualTo(1)
         assertThat(origins.requestCount).isEqualTo(3)
@@ -160,9 +168,9 @@ class DefaultRoomOriginsTest {
         val none = bridgedRoom(2)
         answer = { if (it == none) StateAnswer.Events(emptyList()) else StateAnswer.Events(listOf(BridgeInfoFixtures.event())) }
         origins.resolve(listOf(found, none))
-        advanceUntilIdle()
+        settle()
         origins.resolve(listOf(found, none))
-        advanceUntilIdle()
+        settle()
         assertThat(asked).containsExactly(found, none)
         assertThat(store.check(none)?.info).isNull()
     }
@@ -173,7 +181,7 @@ class DefaultRoomOriginsTest {
         val spoof = bridgedRoom(1, creator = "@admin:example.org")
         answer = { StateAnswer.Events(listOf(BridgeInfoFixtures.event(sender = "@admin:example.org"))) }
         origins.resolve(listOf(spoof))
-        advanceUntilIdle()
+        settle()
         assertThat(asked).containsExactly(spoof)
         assertThat(origins.badges.value).doesNotContainKey(spoof)
         assertThat(store.check(spoof)).isNotNull()
@@ -184,13 +192,13 @@ class DefaultRoomOriginsTest {
         val origins = origins()
         val chat = bridgedRoom(1)
         origins.resolve(listOf(chat))
-        advanceUntilIdle()
+        settle()
         origins.setManual(chat, ManualTag.None)
         runCurrent()
         assertThat(origins.badges.value).doesNotContainKey(chat)
 
         origins.detectAgain(chat)
-        advanceUntilIdle()
+        settle()
         assertThat(origins.manualTagOf(chat)).isNull()
         assertThat(asked).containsExactly(chat, chat)
         assertThat(origins.sourceOf(chat)).isEqualTo(OriginSource.BRIDGE_INFO)
@@ -202,13 +210,13 @@ class DefaultRoomOriginsTest {
         answer = { StateAnswer.Failed(500) }
         val rooms = (1..8).map { bridgedRoom(it) }
         origins.resolve(rooms)
-        advanceUntilIdle()
+        settle()
         // Two run at once, so one more may be in flight when the fifth fails.
         assertThat(asked.size).isIn(5..6)
         rooms.forEach { assertThat(store.check(it)).isNull() }
         val before = asked.size
         origins.resolve(rooms)
-        advanceUntilIdle()
+        settle()
         assertThat(asked.size).isEqualTo(before)
     }
 
@@ -219,12 +227,12 @@ class DefaultRoomOriginsTest {
         val large = bridgedRoom(2)
         answer = { if (it == forbidden) StateAnswer.NotReadable else StateAnswer.TooLarge }
         origins.resolve(listOf(forbidden, large))
-        advanceUntilIdle()
+        settle()
         val check = store.check(forbidden)!!
         assertThat(check.expiresAtMs - check.checkedAtMs).isEqualTo(NOT_READABLE_TTL.inWholeMilliseconds)
         assertThat(store.check(large)).isNull()
         origins.resolve(listOf(forbidden, large))
-        advanceUntilIdle()
+        settle()
         assertThat(asked).containsExactly(forbidden, large)
     }
 
@@ -243,7 +251,7 @@ class DefaultRoomOriginsTest {
         testScheduler.advanceTimeBy(3_000)
         runCurrent()
         assertThat(asked).hasSize(1)
-        advanceUntilIdle()
+        settle()
         assertThat(asked).hasSize(2)
         assertThat(origins.sourceOf(chat)).isEqualTo(OriginSource.BRIDGE_INFO)
     }

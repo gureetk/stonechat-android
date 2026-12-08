@@ -104,13 +104,14 @@ internal fun previewNetworks() = persistentListOf(
     InboxChip(networkId = "telegram", name = "Telegram"),
 )
 
+// The long name comes second, so the row visibly runs off the screen's edge.
 private fun previewSixNetworks() = persistentListOf(
     InboxChip(networkId = "whatsapp", name = "WhatsApp"),
+    InboxChip(networkId = "longname", name = "A bridge with a long network name"),
     InboxChip(networkId = "signal", name = "Signal"),
     InboxChip(networkId = "telegram", name = "Telegram"),
     InboxChip(networkId = "discord", name = "Discord"),
     InboxChip(networkId = "slack", name = "Slack"),
-    InboxChip(networkId = "longname", name = "A bridge with a long network name"),
 )
 
 internal fun previewChips(

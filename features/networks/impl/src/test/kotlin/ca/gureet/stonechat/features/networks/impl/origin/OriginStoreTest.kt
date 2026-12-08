@@ -33,7 +33,7 @@ class OriginStoreTest {
         OriginStore(SmallJsonFile(file(), OriginsFileDto.serializer(), Dispatchers.IO, ORIGINS_MAX_FILE_BYTES), maxRooms, maxFileBytes)
 
     @Test
-    fun `a check is fresh until it expires`() = runBlocking {
+    fun `a check is fresh until it expires`() = runBlocking<Unit> {
         val store = aStore()
         store.put(room(1), OriginCheck(info, checkedAtMs = 1_000, expiresAtMs = 2_000))
         assertThat(store.isFresh(room(1), nowMs = 1_999)).isTrue()
@@ -44,7 +44,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `none results are kept but give no badge`() = runBlocking {
+    fun `none results are kept but give no badge`() = runBlocking<Unit> {
         val store = aStore()
         store.put(room(1), OriginCheck(null, 1, 2))
         assertThat(store.check(room(1))?.info).isNull()
@@ -52,7 +52,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `results survive a restart`() = runBlocking {
+    fun `results survive a restart`() = runBlocking<Unit> {
         aStore().apply {
             put(room(1), OriginCheck(info, 1, 2))
             put(room(2), OriginCheck(null, 3, 4))
@@ -64,7 +64,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `the oldest check goes first when the store is full`() = runBlocking {
+    fun `the oldest check goes first when the store is full`() = runBlocking<Unit> {
         val store = aStore(maxRooms = 3)
         (1..5).forEach { store.put(room(it), OriginCheck(null, it.toLong(), 10)) }
         assertThat(store.check(room(1))).isNull()
@@ -78,7 +78,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `the store stays under its byte cap`() = runBlocking {
+    fun `the store stays under its byte cap`() = runBlocking<Unit> {
         val store = aStore(maxFileBytes = 2_000)
         (1..50).forEach { store.put(room(it), OriginCheck(info, it.toLong(), 10)) }
         assertThat(file().length()).isLessThan(2_000L)
@@ -87,7 +87,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `a bad file or another version reads as empty`() = runBlocking {
+    fun `a bad file or another version reads as empty`() = runBlocking<Unit> {
         file().writeText("not json")
         assertThat(aStore().check(room(1))).isNull()
         file().writeText("""{"version":2,"rooms":[{"room":"!room1:example.org","checked":1,"expires":2}]}""")
@@ -97,7 +97,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `entries in the file are cleaned like the room's own event`() = runBlocking {
+    fun `entries in the file are cleaned like the room's own event`() = runBlocking<Unit> {
         file().writeText(
             """{"version":1,"rooms":[
               {"room":"!room1:example.org","checked":1,"expires":2,
@@ -113,7 +113,7 @@ class OriginStoreTest {
     }
 
     @Test
-    fun `forgetting a room removes its badge`() = runBlocking {
+    fun `forgetting a room removes its badge`() = runBlocking<Unit> {
         val store = aStore()
         store.put(room(1), OriginCheck(info, 1, 2))
         store.forget(room(1))

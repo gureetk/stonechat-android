@@ -236,9 +236,7 @@ def main():
     bridge = find_bridge(hs)
     token, user_id = login_or_register(hs, args.user, password, reg_token)
     server = user_id.split(":", 1)[1]
-    bot_id = f"@{bot_localpart}:{server}"
     user = Actor(hs, user_id, token)
-    bot = Actor(hs, bot_id, as_token, masquerade=True)
     outsider_token, outsider_id = login_or_register(hs, "outsider", password, reg_token)
     outsider = Actor(hs, outsider_id, outsider_token)
 
@@ -246,8 +244,10 @@ def main():
     network = who.get("network", {}) or {}
     network_id = network.get("network_id") or ""
     network_name = network.get("displayname") or network_id
-    if who.get("bridge_bot") and who["bridge_bot"] != bot_id:
-        raise RigFailure(f"the registration's bot {bot_id} is not the bridge's bot {who['bridge_bot']}")
+    # mautrix's registration has a random sender_localpart; the bot is a user in the appservice's namespace, named by
+    # whoami's bridge_bot. Pose as that user with the masquerade parameter.
+    bot_id = who.get("bridge_bot") or f"@{bot_localpart}:{server}"
+    bot = Actor(hs, bot_id, as_token, masquerade=True)
     if not network_id:
         raise RigFailure("the bridge's whoami has no network_id")
     say(f"network {network_id!r} ({network_name!r}), bot {bot_id}, user {user_id}")

@@ -108,11 +108,12 @@ jobs:
       - name: Summarise unit test results
         if: always()
         run: |
-          python3 -I stonechat/scripts/junit_summary.py features/networks >> "$GITHUB_STEP_SUMMARY"
+          # M7: networks and inbox print to the log too, with the first lines of each failure.
+          python3 -I stonechat/scripts/junit_summary.py features/networks --failures | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py libraries/compound >> "$GITHUB_STEP_SUMMARY"
           # M5: also print the inbox counts to the log, which a builder can read.
-          python3 -I stonechat/scripts/junit_summary.py features/inbox | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py features/inbox --failures | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
