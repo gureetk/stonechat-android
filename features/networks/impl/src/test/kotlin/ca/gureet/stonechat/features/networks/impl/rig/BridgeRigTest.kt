@@ -23,6 +23,7 @@ import ca.gureet.stonechat.features.networks.impl.origin.HomeserverStateClient
 import ca.gureet.stonechat.features.networks.impl.origin.StateAnswer
 import ca.gureet.stonechat.features.networks.impl.origin.chooseBridgeInfo
 import ca.gureet.stonechat.features.networks.impl.origin.combineOrigins
+import ca.gureet.stonechat.features.networks.impl.origin.labelOf
 import ca.gureet.stonechat.features.networks.impl.origin.parseBridgeInfoEvent
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.HttpBridgeDirectory
@@ -213,7 +214,7 @@ class BridgeRigTest {
             assertThat(gateway.joinCalls).doesNotContain(outsiderRoom)
             assertThat(registry.networkFor(outsiderRoom)).isNull()
             assertThat(registry.botUserIds.value.map { it.value }).contains(whoami.botUserId)
-            fixtures?.let { checkNested(it, registry, gateway, whoami.networkId!!) }
+            fixtures?.let { checkNested(it, registry, gateway, whoami.networkId) }
         } finally {
             scope.cancel()
         }
@@ -247,7 +248,7 @@ class BridgeRigTest {
         // The outsider's space claims the bridge space as its parent; it is not followed and its chat gets no badge.
         assertThat(registry.networkFor(fx.outsiderSpace)).isNull()
         assertThat(registry.networkFor(fx.outsiderChat)).isNull()
-        assertThat(rooms).containsNoneOf(fx.outsiderSpace, fx.outsiderChat, fx.spoof, fx.legacy, fx.plain)
+        assertThat(rooms).containsNoneOf(fx.outsiderSpace, fx.outsiderChat, fx.spoof, fx.selfNamed, fx.legacy, fx.plain)
     }
 
     @Test
@@ -258,36 +259,51 @@ class BridgeRigTest {
         val ownServer = bridgedUser.value.substringAfter(':')
         val reader = HomeserverStateClient(homeserver, { bridgedToken }, httpClient, allowCleartext = true)
         fun choose(answer: StateAnswer): BridgeInfoChoice? = (answer as? StateAnswer.Events)?.let { events ->
-            chooseBridgeInfo(events.events.mapNotNull(::parseBridgeInfoEvent), ownServer, setOf(fx.bot))
+            chooseBridgeInfo(events.events.mapNotNull(::parseBridgeInfoEvent), ownServer)
         }
-
-        val legacy = reader.bridgeInfoEvents(fx.legacy)
-        val legacyChoice = choose(legacy)
-        report("legacy chat: ${legacy.javaClass.simpleName}, ${(legacy as? StateAnswer.Events)?.events?.size} bridge info events, " +
-            "trusted ${legacyChoice?.info != null}, protocol ${legacyChoice?.info?.protocolId}, verified ${legacyChoice?.info?.verified}")
-        assertThat(legacyChoice?.info?.protocolId).isEqualTo(fx.protocolId)
-        assertThat(legacyChoice?.info?.verified).isTrue()
-        assertThat(legacyChoice?.info?.groupId).isNull()
-
         // The protocol ID is the bridge type, which can differ from whoami's network_id; it still names the network.
         val bridge = bridgeUrl()
         val network = (client(bridgedUser, bridgedToken).whoami(bridge) as BridgeResult.Success).value.toNetwork(bridge)
-        val origins = combineOrigins(emptyMap(), listOf(network), mapOf(fx.legacy to legacyChoice!!.info!!), emptyMap())
+        val networks = listOf(network)
+
+        val legacy = reader.bridgeInfoEvents(fx.legacy)
+        val legacyChoice = choose(legacy)
+        val legacyLabel = legacyChoice?.let { labelOf(it.candidates, ownServer, networks) }
+        report("legacy chat: ${legacy.javaClass.simpleName}, ${(legacy as? StateAnswer.Events)?.events?.size} bridge info events, " +
+            "candidates ${legacyChoice?.candidates?.size}, protocol ${legacyLabel?.first?.protocolId}, labelled ${legacyLabel?.second?.networkId}")
+        assertThat(legacyLabel?.first?.protocolId).isEqualTo(fx.protocolId)
+        assertThat(legacyLabel?.first?.bridgeBot).isEqualTo(fx.bot)
+        assertThat(legacyLabel?.first?.groupId).isNull()
+
+        val origins = combineOrigins(emptyMap(), networks, mapOf(fx.legacy to legacyChoice!!.candidates), emptyMap(), ownServer)
         report("protocol ${fx.protocolId}, network_id ${network.networkId}, bridge type ${network.bridgeType}: " +
             "the legacy chat's badge is ${origins.badges[fx.legacy]?.networkId}")
         assertThat(origins.badges[fx.legacy]?.networkId).isEqualTo(fx.networkId)
 
         val community = reader.bridgeInfoEvents(fx.communityChats.first())
-        val communityChoice = choose(community)
-        report("community chat: ${community.javaClass.simpleName}, network ${communityChoice?.info?.groupName}")
-        assertThat(communityChoice?.info?.protocolId).isEqualTo(fx.protocolId)
-        assertThat(communityChoice?.info?.groupName).isEqualTo("Fixture community")
+        val communityLabel = choose(community)?.let { labelOf(it.candidates, ownServer, networks) }
+        report("community chat: ${community.javaClass.simpleName}, network ${communityLabel?.first?.groupName}")
+        assertThat(communityLabel?.first?.protocolId).isEqualTo(fx.protocolId)
+        assertThat(communityLabel?.first?.groupName).isEqualTo("Fixture community")
 
         val spoof = reader.bridgeInfoEvents(fx.spoof)
         val spoofChoice = choose(spoof)
-        report("spoof chat: ${spoof.javaClass.simpleName}, trusted ${spoofChoice?.info != null}, untrusted ${spoofChoice?.untrusted}")
-        assertThat(spoofChoice?.info).isNull()
+        report("spoof chat: ${spoof.javaClass.simpleName}, candidates ${spoofChoice?.candidates?.size}, untrusted ${spoofChoice?.untrusted}")
+        assertThat(spoofChoice?.candidates).isEmpty()
         assertThat(spoofChoice?.untrusted).isEqualTo(1)
+
+        // M7 audit, finding 12: an ordinary user of the same server names themself as bridgebot. The first half of the
+        // trust rule passes (sender is the named bot, on the user's server); the registry match must refuse it.
+        val selfNamed = reader.bridgeInfoEvents(fx.selfNamed)
+        val selfChoice = choose(selfNamed)
+        val selfOrigins = combineOrigins(emptyMap(), networks, mapOf(fx.selfNamed to selfChoice!!.candidates), emptyMap(), ownServer)
+        report("self-named chat: ${selfNamed.javaClass.simpleName}, candidates ${selfChoice.candidates.size} " +
+            "(protocols ${selfChoice.candidates.map { it.protocolId }}), labelled ${labelOf(selfChoice.candidates, ownServer, networks) != null}, " +
+            "badge ${selfOrigins.badges[fx.selfNamed]?.networkId}, chips ${selfOrigins.networks.map { it.networkId }}")
+        assertThat(selfChoice.candidates.map { it.protocolId }).containsAtLeast(fx.protocolId, "fixture-fake")
+        assertThat(labelOf(selfChoice.candidates, ownServer, networks)).isNull()
+        assertThat(selfOrigins.badges).doesNotContainKey(fx.selfNamed)
+        assertThat(selfOrigins.networks.map { it.networkId }).doesNotContain("fixture-fake")
 
         val plain = reader.bridgeInfoEvents(fx.plain)
         report("plain chat: ${plain.javaClass.simpleName}, ${(plain as? StateAnswer.Events)?.events?.size} bridge info events")
@@ -314,6 +330,8 @@ private data class RigFixtures(
     val category: RoomId,
     val guildChat: RoomId,
     val spoof: RoomId,
+    /** M7 audit: an ordinary user's room whose bridge info names that user as bridgebot. */
+    val selfNamed: RoomId,
     val outsiderSpace: RoomId,
     val outsiderChat: RoomId,
     val legacy: RoomId,
@@ -337,6 +355,7 @@ private data class RigFixtures(
                 category = id("RIG_FIX_CATEGORY") ?: return null,
                 guildChat = id("RIG_FIX_GUILD_CHAT") ?: return null,
                 spoof = id("RIG_FIX_SPOOF") ?: return null,
+                selfNamed = id("RIG_FIX_SELF_NAMED") ?: return null,
                 outsiderSpace = id("RIG_FIX_OUTSIDER_SPACE") ?: return null,
                 outsiderChat = id("RIG_FIX_OUTSIDER_CHAT") ?: return null,
                 legacy = id("RIG_FIX_LEGACY") ?: return null,

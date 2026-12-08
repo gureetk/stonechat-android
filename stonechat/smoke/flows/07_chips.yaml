@@ -67,6 +67,11 @@ appId: ca.gureet.stonechat.debug
     file: lib/nowhere_in_list.yaml
     env:
       HIDDEN: ${SMOKE_FIX_SPOOF_CHAT}
+# A local user who names themself as the bridge bot and claims the bridge's protocol gets no badge (M7 audit, finding 12).
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_SELF_NAMED_CHAT}
 # Unread on top of the network, then Unread alone, then All brings the plain chat back.
 - tapOn: "Unread"
 - takeScreenshot: build/maestro/071-NetworkAndUnread
@@ -76,6 +81,13 @@ appId: ca.gureet.stonechat.debug
 - scrollUntilVisible:
     element:
       text: ${SMOKE_FIX_PLAIN_CHAT}
+    direction: DOWN
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+# The self-named chat is in the list under All, so its absence above is the badge's, not a missing room.
+- scrollUntilVisible:
+    element:
+      text: ${SMOKE_FIX_SELF_NAMED_CHAT}
     direction: DOWN
     timeout: 60000
 - runFlow: lib/to_top.yaml

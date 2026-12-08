@@ -84,6 +84,8 @@ appId: ca.gureet.stonechat.debug
           timeout: 60000
       # The spoof claims WhatsApp; no chip may come of it.
       - assertNotVisible: "WhatsApp"
+      # A local user who names themself as the bridge bot claims a network of its own; no chip may come of it either.
+      - assertNotVisible: ${SMOKE_FIX_FAKE_NETWORK}
       - takeScreenshot: build/maestro/032-InboxChips
       - scrollUntilVisible:
           element:

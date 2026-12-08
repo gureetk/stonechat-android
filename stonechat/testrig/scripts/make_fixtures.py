@@ -21,6 +21,9 @@ For the user given by --user (already logged in to the test bridge, so it has a 
 4. "Fixture spoof chat", made by an ordinary user, whose bridge info names the real bot and claims WhatsApp. It must
    get no badge. "Fixture outsider space", made by the same user, claims the personal space as its parent and holds
    "Fixture outsider chat": the registry must not follow it.
+4b. "Fixture self-named chat" (M7 audit, finding 12), made by the same ordinary user of the user's own server, whose
+   bridge info names that user as `bridgebot` (so sender and bot match, on the right server): one event claims the
+   bridge's own protocol, another a new network, "Fixture fake network". It must get no badge, and no chip may come of it.
 5. Two direct rooms with the bot and no name: one left as an invite, one joined (and listed in m.direct).
 6. "Fixture legacy chat", made by the bot outside every space, with only the legacy `uk.half-shot.bridge` event:
    only the bridge info reader can label it.
@@ -61,6 +64,8 @@ GUILD_CHAT = "Fixture guild chat"
 SPOOF_CHAT = "Fixture spoof chat"
 OUTSIDER_SPACE = "Fixture outsider space"
 OUTSIDER_CHAT = "Fixture outsider chat"
+SELF_NAMED_CHAT = "Fixture self-named chat"
+FAKE_NETWORK = "Fixture fake network"
 LEGACY_CHAT = "Fixture legacy chat"
 PLAIN_CHAT = "Fixture plain chat"
 
@@ -316,6 +321,17 @@ def main():
     outsider_chat = create_room(outsider, server, OUTSIDER_CHAT, parent=outsider_space, invite=[user_id])
     other_joins += [(spoof, SPOOF_CHAT), (outsider_space, OUTSIDER_SPACE), (outsider_chat, OUTSIDER_CHAT)]
 
+    # 4b. A local user who names themself as the bridge bot: the sender is the named bot, on the user's own server.
+    # One event claims the bridge's own protocol (its badge), the other a network of its own (a new chip).
+    self_claims_bridge = bridge_info(outsider_id, protocol, SELF_NAMED_CHAT)
+    self_claims_new = bridge_info(outsider_id, {"id": "fixture-fake", "displayname": FAKE_NETWORK}, SELF_NAMED_CHAT)
+    self_named = create_room(outsider, server, SELF_NAMED_CHAT, invite=[user_id], info_events=[
+        (BRIDGE_TYPE, "fixture/self-a", self_claims_bridge),
+        (LEGACY_TYPE, "fixture/self-a", self_claims_bridge),
+        (BRIDGE_TYPE, "fixture/self-b", self_claims_new),
+    ])
+    other_joins.append((self_named, SELF_NAMED_CHAT))
+
     # 5. Direct rooms with the bot: one invite, one joined.
     bot_dm_invite = create_room(bot, server, None, invite=[user_id], is_direct=True)
     bot_dm = create_room(bot, server, None, invite=[user_id], is_direct=True)
@@ -354,7 +370,7 @@ def main():
     say(f"fixtures made for {user_id} ({args.mode}): joined {len(wanted & joined)}, invited {len(wanted & pending)}; "
         f"invited communities also for {args.also_invite or 'nobody else'}; the bot's name is {bot_name!r}")
     say(f"names: {[COMMUNITY, *COMMUNITY_CHATS, INVITED_COMMUNITY, INVITED_CHAT, GUILD, CATEGORY, GUILD_CHAT]} (tree), "
-        f"{[SPOOF_CHAT, OUTSIDER_SPACE, OUTSIDER_CHAT, LEGACY_CHAT, PLAIN_CHAT]} (others)")
+        f"{[SPOOF_CHAT, OUTSIDER_SPACE, OUTSIDER_CHAT, SELF_NAMED_CHAT, LEGACY_CHAT, PLAIN_CHAT]} (others)")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     if args.mode == "smoke":
@@ -366,6 +382,8 @@ def main():
             "SMOKE_FIX_GUILD_CHAT": GUILD_CHAT,
             "SMOKE_FIX_LEGACY_CHAT": LEGACY_CHAT,
             "SMOKE_FIX_SPOOF_CHAT": SPOOF_CHAT,
+            "SMOKE_FIX_SELF_NAMED_CHAT": SELF_NAMED_CHAT,
+            "SMOKE_FIX_FAKE_NETWORK": FAKE_NETWORK,
             "SMOKE_FIX_PLAIN_CHAT": PLAIN_CHAT,
             "SMOKE_BOT_NAME": regex_escape(bot_name),
         }
@@ -382,6 +400,7 @@ def main():
             "RIG_FIX_CATEGORY": category,
             "RIG_FIX_GUILD_CHAT": guild_chat,
             "RIG_FIX_SPOOF": spoof,
+            "RIG_FIX_SELF_NAMED": self_named,
             "RIG_FIX_OUTSIDER_SPACE": outsider_space,
             "RIG_FIX_OUTSIDER_CHAT": outsider_chat,
             "RIG_FIX_LEGACY": legacy,
