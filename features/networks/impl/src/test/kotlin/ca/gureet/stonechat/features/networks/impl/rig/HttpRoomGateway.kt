@@ -114,6 +114,8 @@ internal class HttpRoomGateway(
         val joined = memberships.filterValues { it == RoomMembership.JOINED }.keys
         val joinedSpaces = joined.filter { isSpace[it] == true }.toSet()
         // Edges parent -> child between rooms the user has joined: the space's child events, and the child's parent claims.
+        // The SDK takes parent claims from joined spaces only; this model takes them from any joined room, which is
+        // looser, the safe side for a test of what the registry refuses.
         val children = HashMap<RoomId, MutableSet<RoomId>>()
         for ((space, kids) in childEdges) if (space in joinedSpaces) kids.forEach { children.getOrPut(space) { linkedSetOf() } += it }
         for ((room, parents) in parentClaims) parents.filter { it in joinedSpaces }.forEach { children.getOrPut(it) { linkedSetOf() } += room }

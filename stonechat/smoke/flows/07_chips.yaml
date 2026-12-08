@@ -72,6 +72,11 @@ appId: ca.gureet.stonechat.debug
     file: lib/nowhere_in_list.yaml
     env:
       HIDDEN: ${SMOKE_FIX_SELF_NAMED_CHAT}
+# The outsider's chat, in a space that claims the bridge space as its parent, is not the network's either.
+- runFlow:
+    file: lib/nowhere_in_list.yaml
+    env:
+      HIDDEN: ${SMOKE_FIX_OUTSIDER_CHAT}
 # Unread on top of the network, then Unread alone, then All brings the plain chat back.
 - tapOn: "Unread"
 - takeScreenshot: build/maestro/071-NetworkAndUnread

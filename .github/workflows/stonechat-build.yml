@@ -108,7 +108,9 @@ jobs:
       - name: Summarise unit test results
         if: always()
         run: |
-          # M7: networks and inbox print to the log too, with the first lines of each failure.
+          # M7: networks and inbox print to the log too, with the first lines of each failure. pipefail keeps the
+          # script's exit code through tee.
+          set -o pipefail
           python3 -I stonechat/scripts/junit_summary.py features/networks --failures | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py libraries/compound >> "$GITHUB_STEP_SUMMARY"

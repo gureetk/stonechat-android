@@ -383,6 +383,7 @@ def main():
             "SMOKE_FIX_LEGACY_CHAT": LEGACY_CHAT,
             "SMOKE_FIX_SPOOF_CHAT": SPOOF_CHAT,
             "SMOKE_FIX_SELF_NAMED_CHAT": SELF_NAMED_CHAT,
+            "SMOKE_FIX_OUTSIDER_CHAT": OUTSIDER_CHAT,
             "SMOKE_FIX_FAKE_NETWORK": FAKE_NETWORK,
             "SMOKE_FIX_PLAIN_CHAT": PLAIN_CHAT,
             "SMOKE_BOT_NAME": regex_escape(bot_name),

@@ -9,6 +9,7 @@ package ca.gureet.stonechat.features.networks.impl.rig
 
 import ca.gureet.stonechat.features.networks.api.BridgeReachability
 import ca.gureet.stonechat.features.networks.api.DiscoveryOutcome
+import ca.gureet.stonechat.features.networks.api.OriginSource
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
@@ -31,6 +32,7 @@ import ca.gureet.stonechat.features.networks.impl.registry.RegistryConfig
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.toNetwork
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +72,10 @@ class BridgeRigTest {
     fun setUp() {
         val names = listOf("RIG_HOMESERVER", "RIG_USER_ID", "RIG_USER_TOKEN", "RIG_FRESH_USER_ID", "RIG_FRESH_USER_TOKEN", "RIG_OUTSIDER_ROOM_ID")
         assumeTrue("rig environment not set", names.all { !env[it].isNullOrBlank() })
+        // In the rig job the fixtures are made first: a missing or renamed key must fail, not skip the M7 checks.
+        if (env["RIG_REQUIRE_FIXTURES"] == "1") {
+            assertWithMessage("RIG_REQUIRE_FIXTURES is set, but a RIG_FIX_ variable is missing").that(fixtures).isNotNull()
+        }
     }
 
     // Shared like in production: the client only calls bridges this test's discovery has listed.
@@ -222,7 +228,8 @@ class BridgeRigTest {
 
     /**
      * M7 Part 1 on the rig: the community, the invited community and the guild > category > chat chain the bot made are
-     * joined and badged; the outsider's space that claims the bridge space as its parent is not followed.
+     * joined; their chats get the badge from bridge info, not from the walk (second M7 audit, B1); the outsider's space
+     * that claims the bridge space as its parent is not followed.
      */
     private suspend fun checkNested(fx: RigFixtures, registry: DefaultBridgeRegistry, gateway: HttpRoomGateway, networkId: String) {
         gateway.poll()
@@ -235,13 +242,25 @@ class BridgeRigTest {
 
         val rooms = registry.roomsOf(networkId)
         val nestedChats = fx.communityChats + fx.invitedChat + fx.guildChat
-        report("nested: ${nestedChats.count { it in rooms }} of ${nestedChats.size} chats badged, " +
+        // What the inbox does for a row: read the room's bridge info from the homeserver and combine it with the registry.
+        val ownServer = bridgedUser.value.substringAfter(':')
+        val reader = HomeserverStateClient(homeserver, { bridgedToken }, httpClient, allowCleartext = true)
+        val found = nestedChats.associateWith { room ->
+            (reader.bridgeInfoEvents(room) as? StateAnswer.Events)
+                ?.let { chooseBridgeInfo(it.events.mapNotNull(::parseBridgeInfoEvent), ownServer).candidates }
+                .orEmpty()
+        }
+        val origins = combineOrigins(registry.roomBadges.value, registry.networks.value, found, emptyMap(), ownServer)
+        report("nested: ${nestedChats.count { it in rooms }} of ${nestedChats.size} chats badged by the walk, " +
+            "${nestedChats.count { origins.badges[it]?.networkId == networkId }} by bridge info, " +
             "joined ${(fx.treeRooms).count { gateway.membership(it) == RoomMembership.JOINED }} of ${fx.treeRooms.size} tree rooms; " +
             "outsider space ${gateway.membership(fx.outsiderSpace)}, its chat badged ${registry.networkFor(fx.outsiderChat) != null}")
         fx.treeRooms.forEach { assertThat(gateway.membership(it)).isEqualTo(RoomMembership.JOINED) }
         nestedChats.forEach {
-            assertThat(registry.networkFor(it)?.networkId).isEqualTo(networkId)
-            assertThat(rooms).contains(it)
+            assertThat(registry.networkFor(it)).isNull()
+            assertThat(rooms).doesNotContain(it)
+            assertThat(origins.badges[it]?.networkId).isEqualTo(networkId)
+            assertThat(origins.sources[it]).isEqualTo(OriginSource.BRIDGE_INFO)
         }
         // The spaces themselves are not chats of the network.
         assertThat(rooms).containsNoneOf(fx.community, fx.invitedCommunity, fx.guild, fx.category)
