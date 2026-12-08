@@ -1,6 +1,6 @@
 # M08b Inbox extras: search, row actions, swipe
 
-Status: in progress
+Status: done
 Date: 2026-12-08
 Branch and pull request: `m/08b-inbox-extras`, [pull request 13](https://github.com/gureetk/stonechat-android/pull/13)
 Upstream base: Element X v26.11.1 (Stonechat `stonechat` at `7ca7fc17`, M8a merged)
@@ -26,7 +26,9 @@ CI rounds on pull request 13 (workflow `stonechat-build.yml`):
 
 5. `5765a83a` (run 48143017946, log-only change): APK, unit tests and previews green; smoke `09_search` failed again: "mws" arrived in the field as "wsm". The cause was the app, not Maestro: the field took its text from the presenter's state, which reaches the field a frame after a key, and in that frame the field put its cursor back before the first character. Round 3's " fl" was the same bug (round 4 passed by timing). The field's text now lives in a `TextFieldState` held by the presenter, as Element's own search does; the query is read from it, and `ClearQuery` replaces `UpdateQuery`.
 
-What the smoke screen dumps of round 4 show:
+6. `e38ee3b6` (run 48155059631): **all green.** APK built; unit tests inbox 91 of 91 (the clear button now tested too) and networks 374 (5 skipped); previews rendered; smoke: every flow passed for both users, `09_search` typing "p3b" and finding the first bridged chat. `02_firstrun` again passed on its retry after the emulator's "isn't responding" dialog.
+
+What the smoke screen dumps of round 4 show (round 6 passed the same steps):
 
 - `09_search`: the search opened with its hint and without the inbox list; typing "vmu" (part of the first bridged chat's name) showed the results list holding that chat and not the second bridged chat; back closed the search and the inbox list was there again with the pill.
 - `10_row_actions` on the second bridged chat: the sheet opened with its read item; "Mark as unread" closed it and the sheet then offered "Mark as read"; "Mute" closed it and the row then carried "Muted"; the sheet then offered "Unmute"; the Network item opened M7's choice ("Automatic"), and back closed both.
