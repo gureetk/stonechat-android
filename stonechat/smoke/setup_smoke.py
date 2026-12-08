@@ -99,19 +99,20 @@ def room_name(hs, token, room_id):
 
 
 def search_fragment(names):
-    """M8b: the shortest part (3 characters or more, no space at either end) of the first name that no other name holds,
-    ignoring case, for 09_search to type. The full name when every part is shared; '' when the first chat has no name."""
+    """M8b: the shortest part (3 characters or more, letters and digits only) of the first name that no other name holds,
+    ignoring case, for 09_search to type. Maestro's inputText does not type spaces reliably (CI: "l f" arrived as
+    " fl"), so a part never holds one. '' (the flow then skips the results) when the first chat has no such part."""
     if not names or not names[0]:
         return ""
     first, others = names[0], [n.casefold() for n in names[1:] if n]
     for length in range(3, len(first) + 1):
         for start in range(0, len(first) - length + 1):
             part = first[start:start + length]
-            if part != part.strip():
+            if not part.isalnum():
                 continue
             if not any(part.casefold() in other for other in others):
                 return part
-    return first
+    return ""
 
 
 def make_request(hs, password, reg_token, invitee_id):

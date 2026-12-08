@@ -16,7 +16,18 @@ Brief: `briefs/M08-inbox-extras.md`, Parts 5 to 8. M8a (Requests, favourites, ba
 
 ## How it was verified
 
-CI rounds are recorded below as they finish.
+CI rounds on pull request 13 (workflow `stonechat-build.yml`):
+
+1. `29abb418` (run 48135371727): the fdroid debug APK built; the inbox unit tests did not compile (two backtick test names held ";", which Kotlin forbids on the JVM).
+2. `76dddd14` (run 48136562583): APK built; inbox unit tests 91 run, 3 failed: a test still expected M7's two-item sheet, the fake room list service builds its `allRooms` list when constructed (counted as a search list), and closing the search emitted one state that was closed but still held the query (two writes; the query is now cleared first). Previews rendered and published. Smoke cancelled by the next push.
+3. `132a4e38` (run 48137824228): APK built, all unit tests passed (inbox 91 of 91, networks 374 run, 5 skipped as before), previews rendered. Smoke: flows 01 to 08 passed; `09_search` failed: the fragment `setup_smoke.py` chose held a space ("l f") and Maestro's `inputText` typed it as " fl", which matches no chat. Fragments are now letters and digits only ("fh1" for the rig's first chat).
+
+Previews (Paparazzi, `previews` job, committed under `stonechat/build-log/img/M08b/`, Night only as M7 and M8a):
+
+- `stonechat_InboxSearchView_Night_0`: results for "o" (rows with badges, a muted row); `_1`: "No chats match"; `_2`: the hint before any query.
+- `stonechat_InboxRowMenuSheet_Night_3` (read chat: "Mark as unread", Favourite off, Mute, Network, Detect again, "Leave room"), `_4` (unread favourite: "Mark as read", "Favourited" on), `_5` (muted direct chat: "Unmute", "Leave conversation").
+- `stonechat_SwipeToReadRow_Night_0`: the swipe's background for an unread row ("Read") and a read row ("Unread").
+- `stonechat_InboxView_Night_1` (empty account, unchanged), `_2` (the search pill in the top bar), `_10` (filter empty, unchanged), `_11` (the sheet over the list).
 
 Not verified: anything on a phone (H2).
 
