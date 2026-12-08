@@ -29,10 +29,12 @@ appId: ca.gureet.stonechat.debug
 - extendedWaitUntil:
     visible: ${SMOKE_NETWORK_NAME}
     timeout: 60000
-# M8a: the favourites grid above the chips carries the same network name on its badges: tap the chip itself.
+# M8a: the favourites grid above the chips carries the same network name on its badges: tap the chip itself (the
+# chip's node has the tag, its text is a child node in the dump).
 - tapOn:
     id: "stonechat-inbox-chip"
-    text: ${SMOKE_NETWORK_NAME}
+    containsChild:
+      text: ${SMOKE_NETWORK_NAME}
 - runFlow:
     when:
       true: ${SMOKE_CHAT1 != ''}
@@ -83,15 +85,18 @@ appId: ca.gureet.stonechat.debug
 # Unread on top of the network, then Unread alone, then All brings the plain chat back.
 - tapOn:
     id: "stonechat-inbox-chip"
-    text: "Unread"
+    containsChild:
+      text: "Unread"
 - takeScreenshot: build/maestro/071-NetworkAndUnread
 - tapOn:
     id: "stonechat-inbox-chip"
-    text: ${SMOKE_NETWORK_NAME}
+    containsChild:
+      text: ${SMOKE_NETWORK_NAME}
 - takeScreenshot: build/maestro/072-Unread
 - tapOn:
     id: "stonechat-inbox-chip"
-    text: "All"
+    containsChild:
+      text: "All"
 - scrollUntilVisible:
     element:
       text: ${SMOKE_FIX_PLAIN_CHAT}
