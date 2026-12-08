@@ -2,25 +2,84 @@
 
 Status: in progress
 Date: 2026-12-08
-Branch and pull request: `m/08b-inbox-extras`, pull request to follow
+Branch and pull request: `m/08b-inbox-extras`, [pull request 13](https://github.com/gureetk/stonechat-android/pull/13)
 Upstream base: Element X v26.11.1 (Stonechat `stonechat` at `7ca7fc17`, M8a merged)
 
 Brief: `briefs/M08-inbox-extras.md`, Parts 5 to 8. M8a (Requests, favourites, banners) is merged.
 
 ## Result
 
-Work in progress: search, the long-press sheet's actions, swipe to mark read or unread, the empty states and the smoke flows.
+- **Search.** The pill at the top no longer says "Chats": it is a search field (a search icon and the hint "Search"), with the avatar button at its right end as before. Tapping it replaces the list with the search: the same pill, now with a back arrow, the text field (focused, with the cursor) and a clear button. Typing finds joined chats by name (case and accents ignored), 200 ms after the last key. Results are the inbox's own chat rows, with their network badges and unread state; bridge bot rooms stay hidden and invites never show (they are in Requests). Tap opens the chat, long press opens the row's sheet. Before any query a hint line shows ("Type part of a chat's name"); a query with no match says "No chats match". Back (or the arrow) closes the search and clears the query.
+- **The long-press sheet** has, in order: Mark as read or Mark as unread (Element's rule: "read" while the chat has new content), Favourite (Element's switch: "Favourite" or "Favourited"), Mute or Unmute, Network and Detect again (M7), Leave ("Leave conversation" for a direct chat, "Leave room" otherwise), as in Element's room list menu without Settings and Report. Each item but the favourite switch closes the sheet, then acts; a failure shows Element's "Sorry, an error occurred" snackbar. Leave opens Element's own confirmation dialogs (and, for the last owner of a room, Element's "choose new owners" screen first). The sheet works the same from a row, a favourite in the grid and a search result.
+- **Swipe.** Dragging a chat row from start to end past 40 % of its width marks it read (when it has new content) or unread (otherwise), the same call as the sheet's item, and the row snaps back. The swipe uncovers the action's icon and "Read" or "Unread" on the accent colour. There is no swipe to the left (kept free for archive), none on search results, the grid or invites.
+- **Empty states.** The filter-empty state (M7, "No chats match this filter" with "Show all") is unchanged; the search's "No chats match" is a separate string. The empty account's line stays as M5 left it (M9).
 
 ## How it was verified
 
-Nothing has run yet.
+CI rounds are recorded below as they finish.
+
+Not verified: anything on a phone (H2).
 
 ## Changes
 
+New files in `features/inbox/impl` (`ca.gureet.stonechat.features.inbox.impl`):
+
+- `actions/InboxRoomActions.kt`: mark as read (Element's `DefaultMarkRoomAsRead` steps), mark as unread, favourite, mute, unmute (with the room's own encryption and direct flags).
+- `actions/InboxSwipe.kt`: the swipe's event, the sheet's read item's.
+- `search/`: `InboxSearchDataSource` (on `InboxSmallList`, page size 30, at most 90 rows), `InboxSearchPresenter`, `InboxSearchState` (with `InboxSearchResults` and `InboxSearchEvent`), `InboxSearchView`, `InboxSearchStateProvider`.
+- `components/SwipeToReadRow.kt` (Material's `SwipeToDismissBox` and the uncovered background).
+- Tests: `actions/InboxRoomActionsTest.kt`, `search/InboxSearchPresenterTest.kt`, `components/InboxRowMenuItemsTest.kt`; additions to `InboxPresenterTest` and `InboxRowFactoryTest`.
+
+Changed:
+
+- `InboxPresenter`, `InboxState`, `InboxEvent`: the search state, Element's leave state, the actions' events (`MarkAsRead`, `MarkAsUnread`, `SetFavourite`, `SetMuted`, `LeaveRoom`). `InboxRowMenu` carries `hasNewContent`, `isFavorite`, `isMuted`, `isDm`, taken from the chat's row (main list, grid or search results) on every change.
+- `InboxView`: the search replaces the list while open; chat rows are wrapped in the swipe; Element's leave dialogs drawn from the node.
+- `InboxFlowNode`: Element's `LeaveRoomRenderer` and the "choose new owners" step (`ChangeRoomMemberRolesEntryPoint`), as in `HomeFlowNode`.
+- `components/InboxTopBar.kt`: the search field in the pill (`InboxPill` is shared with the search).
+- `components/InboxRowMenuSheet.kt`: the new items, their events (`eventFor`), three new preview states.
+- `model/InboxRow.kt`, `datasource/InboxRowFactory.kt`: `hasNewContent` (Element's rule, already in `InboxUnreadRules`).
+- `build.gradle.kts`: `features.leaveroom.api`, `features.rolesandpermissions.api`, `libraries.preferences.api` (Element modules, no new external dependency); tests: `libraries.preferences.test`, `libraries.push.test`.
+- Strings `stonechat_inbox_menu_mark_unread`, `stonechat_inbox_search_hint`, `stonechat_inbox_search_empty`, `stonechat_inbox_swipe_read`, `stonechat_inbox_swipe_unread`. Element's common strings for the rest ("Search", "Mark as read", "Favourite", "Mute", "Leave room").
+- Test tags `stonechat-inbox-search`, `-search-field`, `-search-results`, `-search-hint`, `-search-empty`, `stonechat-inbox-row-menu-read`, `-favourite`, `-mute`, `-leave`.
+- Smoke: `02_firstrun`, `03_home` and `05_invitee_auto_join` wait for the pill instead of "Chats"; new `09_search` and `10_row_actions`; `setup_smoke.py` writes `SMOKE_SEARCH_FRAGMENT`; `run_on_emulator.sh` runs the two new flows; README table updated.
+
+Element files edited: none. The ledger in `UPSTREAM.md` is unchanged.
+
 ## Decisions
+
+1. **A blank query shows a hint line**, not recent chats (the brief left the choice open): the inbox's own list is right behind the search, and a hint costs no fourth list while nothing is typed. The search's list filters on `RoomListFilter.None` until there is a query.
+2. **The search replaces the list rather than covering it.** Drawn over the list, the hidden rows would stay in the accessibility tree and in the smoke test's screen dumps (so `09_search` could not prove a chat absent). The list's scroll position is kept: its state lives above the switch.
+3. **The pill holds a search icon and the hint; the text field itself lives in the open search**, in the same pill at the same place. A text field in the closed pill would pop the keyboard over the inbox on any stray tap.
+4. **The search's list exists only while the search is open** (created in the presenter's composition, ended with it), so a real account runs at most four lists only while searching.
+5. **Search results are capped at 90** (three pages of 30, loaded as pages fill). A name search that matches more needs more letters. Results' networks are asked for (`RoomOrigins.resolve`), the first 30, as the inbox does for its visible rows; results do not subscribe to room updates the way the inbox's visible rows do.
+6. **The favourite item keeps the sheet open**, as Element's switch does; every other item closes it first (the brief's "each action closes the sheet first" is followed for the others).
+7. **Unmute reads the room's encryption and direct flags from the room's info at the moment of the call** (`RoomDetailsPresenter` does the same with `room.isDm()`), not from the row.
+8. **Leave reuses Element's whole leave flow**, including the last-owner case: `InboxFlowNode` pushes Element's "choose new owners" screen and leaves without asking again after it, exactly as `HomeFlowNode` does. Leave's label follows the room ("Leave conversation" for a direct chat).
+9. **Swipe threshold 40 % of the row** (Material's default is 25 %), so a slanted vertical scroll does not toggle a chat; the swipe's `onDismiss` lambda is remembered, because Material restarts its effect when the lambda changes and would otherwise run the action twice while the row has not yet snapped back. Material 1.5.0-rc01's non-deprecated API (`onDismiss`, no `confirmValueChange`).
+10. **Smoke waits on the text "Search"** where a flow must wait for either the inbox or a "isn't responding" dialog (`02`, `03`, `05`): Maestro's `visible` takes one text pattern or one id, not both, and the "Wait" handling needs the text. The flows then assert the tag `stonechat-inbox-search`.
+11. **`10_row_actions` proves the actions through the sheet itself**: after "Mark as unread" the sheet offers "Mark as read", after "Mute" it offers "Unmute" and the row carries "Muted". The highlight is a colour and does not show in a screen dump.
+
+## What leaving a bridged chat does on the bridge
+
+Read in mautrix-go (`bridgev2/portal.go`, `handleMatrixMembership`) and mautrix-whatsapp (`pkg/connector/handlematrix.go`, `HandleMatrixMembership`), main branches, 2026-12-08:
+
+- bridgev2 drops a user's own leave unless the bridge's config sets `bridge.bridge_matrix_leave: true`. **The default is `false`** (`bridgev2/matrix/mxmain/example-config.yaml`: "Should leaving Matrix rooms be bridged as leaving groups on the remote network?"). With the default, leaving only takes the room out of the user's portal cache: nothing happens on WhatsApp, and the chat comes back as an invite at the next message (which M4 relies on and never accepts again).
+- With `bridge_matrix_leave: true`, the network connector's `HandleMatrixMembership` runs. mautrix-whatsapp then removes the user from the WhatsApp group (`UpdateGroupParticipants` with "remove" on the user's own JID, which is leaving the group), unfollows a channel (newsletter), and does nothing for a direct chat.
+- The test rig's bridge does not set the option.
 
 ## Problems and open questions for the Director
 
+- **Leaving a bridged group can leave the real group** on a server whose bridge sets `bridge_matrix_leave: true`. Element's dialog does not say so. The owner's server config decides; if it is on, the dialog should warn (a later milestone; Element's dialog is unchanged here, as the brief says).
+- Search results do not subscribe to their rooms' updates (`subscribeToVisibleRooms`) as the inbox's visible rows do, so a result's preview may be a little stale while the search is open. The results do follow the room list's own updates.
+- The swipe's start edge meets the system back gesture on phones with gesture navigation: a swipe that starts at the very edge is taken by the system. Check on H2.
+
 ## For the next hand test
+
+Added to H2's list (after M7's and M8a's):
+
+1. Tap the pill: the search opens with the keyboard; type part of a chat's name: matching chats show with their badges; back closes it and the list is where it was.
+2. Long press a chat: Mark as read or unread, Favourite (the switch, and the grid follows), Mute (the row shows the muted mark) and Unmute, Network, Leave (Element's dialog).
+3. Swipe a chat from left to right: it turns unread (or read), and the row snaps back. A short drag or a vertical scroll does nothing.
+4. Leave a bridged chat: what happens in WhatsApp (or the bridged app) depends on the server's `bridge_matrix_leave`; note it.
 
 ## Handoff
