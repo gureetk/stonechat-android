@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.login.StonechatWelcomeScaffold
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.login.impl.R
@@ -112,13 +113,16 @@ fun OnBoardingView(
             onBackClick = onBackClick,
         )
     } else {
-        AddFirstAccountScaffold(
+        // STONECHAT: M9, Stonechat's own welcome screen for the first account. AddFirstAccountScaffold stays, unused.
+        StonechatWelcomeScaffold(
             modifier = modifier,
             state = state,
             loginView = loginView,
-            buttons = buttons,
             onBackClick = onBackClick,
             onDeveloperSettingsClick = onDeveloperSettingsClick,
+            onSignIn = onSignIn,
+            onCreateAccount = onCreateAccount,
+            onReportProblem = onReportProblem,
         )
     }
 }

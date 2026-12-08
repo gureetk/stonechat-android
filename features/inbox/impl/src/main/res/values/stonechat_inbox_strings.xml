@@ -8,6 +8,10 @@
 <resources>
     <string name="stonechat_inbox_new_chat">New chat</string>
     <string name="stonechat_inbox_empty">No chats yet</string>
+    <!-- M9: the empty inbox. -->
+    <string name="stonechat_inbox_empty_body">Connect a network and your chats from it will appear here.</string>
+    <string name="stonechat_inbox_connect_network">Connect a network</string>
+    <string name="stonechat_inbox_start_matrix_chat">Start a Matrix chat</string>
     <!-- M7: chips, the empty filter and the long-press sheet. -->
     <string name="stonechat_inbox_chip_all">All</string>
     <string name="stonechat_inbox_chip_unread">Unread</string>

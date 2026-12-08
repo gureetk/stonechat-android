@@ -37,6 +37,8 @@ dependencies {
     // M8a: the banners read Element's full-screen-intent and battery presenters.
     implementation(projects.libraries.fullscreenintent.api)
     implementation(projects.libraries.push.api)
+    // M9: the coral pill button of the empty inbox.
+    implementation(projects.libraries.stonechatui)
     implementation(projects.libraries.indicator.api)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)

@@ -145,8 +145,10 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `app/src/main/res/values/themes.xml` | Dark parent theme (`Theme.Material3.Dark.NoActionBar`), so a phone in light mode shows no white at start. | M6 |
 | `app/src/main/kotlin/io/element/android/x/ElementXApplication.kt` | `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` early in `onCreate`. | M6 |
 | `appconfig/src/main/kotlin/io/element/android/appconfig/NotificationConfig.kt` | Notification accent colour is coral `#FFFF8A73`. | M6 |
+| `features/login/impl/src/main/kotlin/io/element/android/features/login/impl/screens/onboarding/OnBoardingView.kt` | The first account's welcome screen is Stonechat's (`StonechatWelcomeScaffold`); Element's `AddFirstAccountScaffold` stays, unused. One call and one import. New file `features/login/impl/src/main/kotlin/ca/gureet/stonechat/features/login/StonechatWelcomeScaffold.kt`. | M9 |
+| `features/login/impl/build.gradle.kts` | Depends on `libraries:stonechatui`. | M9 |
 
-M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows.
+M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows. M9 edited the two login files above; the rest is in the new module `libraries/stonechatui`, `features/networks`, `features/inbox` and the smoke flows.
 
 ## Emulator smoke test
 

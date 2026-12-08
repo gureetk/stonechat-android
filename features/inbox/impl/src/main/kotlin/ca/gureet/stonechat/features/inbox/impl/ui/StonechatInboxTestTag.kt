@@ -36,6 +36,8 @@ object StonechatInboxTestTag {
     const val FAVOURITE = "stonechat-inbox-favourite"
     const val REQUESTS_LIST = "stonechat-requests-list"
     const val REQUESTS_EMPTY = "stonechat-requests-empty"
+    const val EMPTY_CONNECT = "stonechat-inbox-empty-connect"
+    const val EMPTY_NEW_CHAT = "stonechat-inbox-empty-new-chat"
 
     // M8b.
     /** The pill's search field on the inbox; tapping it opens the search. */

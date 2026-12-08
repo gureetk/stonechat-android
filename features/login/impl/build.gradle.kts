@@ -64,6 +64,8 @@ dependencies {
     implementation(projects.features.preferences.api)
     implementation(projects.features.rageshake.api)
     implementation(projects.libraries.core)
+    // STONECHAT: M9, the welcome screen's view.
+    implementation(projects.libraries.stonechatui)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)

@@ -75,4 +75,17 @@
     <string name="screen_stonechat_login_reconnect_lost_body">Stonechat was closed while you were signing in again. Go back to Networks and tap Sign in again on the account.</string>
     <string name="screen_stonechat_login_no_flow_title">No way to sign in yet</string>
     <string name="screen_stonechat_login_no_flow_body">This network offers no way to sign in that Stonechat supports yet.</string>
+
+    <!-- M9: "Choose your networks". -->
+    <string name="screen_stonechat_picker_title">Choose your networks</string>
+    <string name="screen_stonechat_picker_intro">Your server can connect these. Start with the ones you use most. You can add more later in Settings.</string>
+    <string name="screen_stonechat_picker_footer">Each network signs in through the bridge on your own server.</string>
+    <string name="screen_stonechat_picker_skip">Skip for now</string>
+    <string name="screen_stonechat_picker_done">Done</string>
+    <string name="screen_stonechat_picker_connected">%1$s, connected</string>
+    <string name="screen_stonechat_picker_sign_in_again">Signed out</string>
+    <string name="screen_stonechat_picker_none_title">No networks found on your server</string>
+    <string name="screen_stonechat_picker_none_body">Your server does not list any bridge. You can add one by its address in Settings.</string>
+    <string name="screen_stonechat_picker_could_not_ask_title">Couldn\'t reach your server</string>
+    <string name="screen_stonechat_picker_could_not_ask_body">Check your connection and try again.</string>
 </resources>
