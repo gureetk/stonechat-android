@@ -428,7 +428,7 @@ class InboxPresenterTest {
     }
 
     @Test
-    fun `M8b - mark as unread and mute close the sheet and act on the room; the favourite switch leaves it open`() = runTest {
+    fun `M8b - mark as unread and mute close the sheet and act on the room, the favourite switch leaves it open`() = runTest {
         val favouriteCalls = mutableListOf<Boolean>()
         val room = FakeBaseRoom(setIsFavoriteResult = { favouriteCalls += it; Result.success(Unit) })
         val client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, room) }

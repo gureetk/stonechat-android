@@ -60,7 +60,7 @@ class InboxSearchPresenterTest {
     }
 
     @Test
-    fun `closed, the search runs no room list; opened, it shows the hint and its own list of 30 matches nothing`() = runTest {
+    fun `closed, the search runs no room list, opened it shows the hint and its own list of 30 matches nothing`() = runTest {
         var created = 0
         var pageSize = 0
         val roomList = FakeDynamicRoomList()
