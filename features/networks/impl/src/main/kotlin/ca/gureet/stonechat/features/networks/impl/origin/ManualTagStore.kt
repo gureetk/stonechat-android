@@ -22,7 +22,12 @@ import kotlinx.serialization.Serializable
 internal const val MANUAL_TAGS_FILE_NAME = "stonechat-origin-manual.json"
 internal const val MANUAL_TAGS_FILE_VERSION = 1
 internal const val MANUAL_TAGS_MAX = 2_000
-internal const val MANUAL_TAGS_MAX_FILE_BYTES = 512L * 1024L
+/**
+ * Read cap of the file. [MANUAL_TAGS_MAX] tags at their largest (a 255-character room ID, a 512-character icon URL, a
+ * 32-character name and network ID at 4 bytes a character, the keys and punctuation) are about 2.2 MiB, so a full file
+ * always reads back: a file over the cap would read as empty, and the next write would lose every tag.
+ */
+internal const val MANUAL_TAGS_MAX_FILE_BYTES = 3L * 1024L * 1024L
 
 /**
  * A manual tag with the network's name and icon as they were when the user picked it, so the badge can still be drawn
@@ -75,14 +80,15 @@ internal class ManualTagStore(
     private suspend fun <T> locked(block: () -> T): T = mutex.withLock {
         if (!loaded) {
             loaded = true
-            file?.read()?.takeIf { it.version == MANUAL_TAGS_FILE_VERSION }?.tags?.forEach { dto ->
+            // The newest tags are last in the file; at most maxTags of them are kept.
+            file?.read()?.takeIf { it.version == MANUAL_TAGS_FILE_VERSION }?.tags?.takeLast(maxTags)?.forEach { dto ->
                 val roomId = dto.roomId.toRoomIdOrNull() ?: return@forEach
                 val tag = when {
                     dto.none -> ManualTag.None
-                    !dto.networkId.isNullOrEmpty() -> ManualTag.Network(cleanBridgeText(dto.networkId))
-                    else -> return@forEach
+                    else -> dto.networkId?.let(::cleanBridgeText)?.takeIf { it.isNotEmpty() }?.let { ManualTag.Network(it) } ?: return@forEach
                 }
-                entries[roomId] = ManualEntry(tag, dto.name?.let(::cleanBridgeText), dto.icon?.let(::cleanIconUrl))
+                val name = dto.name?.let(::cleanBridgeText)?.takeIf { it.isNotEmpty() }
+                entries[roomId] = ManualEntry(tag, name, dto.icon?.let(::cleanIconUrl))
             }
             state.value = entries.toMap()
         }

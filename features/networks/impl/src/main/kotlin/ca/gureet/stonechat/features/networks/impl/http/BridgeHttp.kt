@@ -72,7 +72,7 @@ internal data class HttpAnswer(val code: Int, val body: String) {
 /**
  * Runs the call and reads the whole body on OkHttp's own thread, never on the caller's: the caller may be
  * on the main thread (the session scope is). The call is cancelled when the coroutine is cancelled, also while
- * the body is being read. A body longer than [maxBytes] fails with an [IOException].
+ * the body is being read. A body longer than [maxBytes] fails with an [AnswerTooLargeException].
  */
 internal suspend fun Call.awaitAnswer(maxBytes: Long = MAX_ANSWER_BYTES): HttpAnswer = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
@@ -95,8 +95,11 @@ internal suspend fun Call.awaitAnswer(maxBytes: Long = MAX_ANSWER_BYTES): HttpAn
 
 internal const val MAX_ANSWER_BYTES = 1024L * 1024L
 
+/** The answer's body was longer than the caller's limit. Thrown by [awaitAnswer]. */
+internal class AnswerTooLargeException(maxBytes: Long) : IOException("answer longer than $maxBytes bytes")
+
 private fun readAnswer(response: Response, maxBytes: Long): HttpAnswer {
     val source = response.body.source()
-    if (source.request(maxBytes + 1)) throw IOException("answer longer than $maxBytes bytes")
+    if (source.request(maxBytes + 1)) throw AnswerTooLargeException(maxBytes)
     return HttpAnswer(response.code, source.buffer.readUtf8())
 }

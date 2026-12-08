@@ -144,6 +144,8 @@ internal fun createRoomOrigins(
     ),
     store = OriginStore(
         SmallJsonFile(File(matrixClient.sessionPaths.cacheDirectory, ORIGINS_FILE_NAME), OriginsFileDto.serializer(), dispatchers.io, ORIGINS_MAX_FILE_BYTES),
+        saveScope = coroutineScope,
+        saveContext = dispatchers.io,
     ),
     manual = ManualTagStore(
         SmallJsonFile(

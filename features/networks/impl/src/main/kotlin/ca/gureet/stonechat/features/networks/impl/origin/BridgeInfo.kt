@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.networks.impl.origin
 
+import ca.gureet.stonechat.features.networks.api.Network
 import ca.gureet.stonechat.features.networks.impl.client.toUserIdOrNull
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +19,9 @@ internal const val LEGACY_BRIDGE_INFO_TYPE = "uk.half-shot.bridge"
 
 internal const val MAX_BRIDGE_TEXT_LENGTH = 32
 internal const val MAX_ICON_URL_LENGTH = 512
+
+/** Bridge info events kept for one room (one per bridge and type, at most). */
+internal const val MAX_BRIDGE_INFO_CANDIDATES = 4
 
 /**
  * What a room's bridge info event says, after [parseBridgeInfoEvent] cleaned it. Shapes read in mautrix-go
@@ -36,8 +40,6 @@ internal data class BridgeInfo(
     val bridgeBot: UserId,
     /** The event's sender. */
     val sender: UserId,
-    /** True when [bridgeBot] is the bot of a bridge the registry knows (one that answered with the user's token). */
-    val verified: Boolean = false,
 )
 
 /** One bridge info state event as read from the room's state, before the trust rule. */
@@ -78,11 +80,13 @@ internal fun parseBridgeInfoEvent(event: JsonObject): BridgeInfoEvent? {
 }
 
 /**
- * The trust rule (M7 brief, decision 5). Anyone with the power to send state in a room can write a bridge info event
- * that names any bot, so an event is believed only when:
+ * The first half of the trust rule (M7 brief, decision 5), checked when the room's state is read. Anyone with the power
+ * to send state in a room can write a bridge info event that names any bot, so an event is kept only when:
  * (a) its sender is the bot it names (`content.bridgebot`): only that bot, or the homeserver admin, can send as it,
- * (b) that bot is on the user's own server [ownServerName]: the user's server only runs its own bridges' bots,
+ * (b) that bot is on the user's own server [ownServerName],
  * (c) `protocol.id` is not empty (already enforced by [parseBridgeInfoEvent]).
+ * This alone is not enough: on a server with other users, any of them can name themself as `bridgebot` in their own
+ * room. [trustedNetworkOf] adds the second half.
  */
 internal fun isTrustedBridgeInfo(info: BridgeInfo, ownServerName: String?): Boolean {
     if (ownServerName.isNullOrEmpty()) return false
@@ -91,10 +95,36 @@ internal fun isTrustedBridgeInfo(info: BridgeInfo, ownServerName: String?): Bool
     return info.protocolId.isNotEmpty()
 }
 
+/**
+ * The whole trust rule, checked against the registry's networks as they are now, every time the badges are computed
+ * (so a registry that loads or refreshes later still counts, and a cached answer is checked again). An event labels a
+ * room only when it passes [isTrustedBridgeInfo] and its `bridgebot` is the bot of a network in [networks] (a bridge
+ * the user's homeserver lists and that answered with the user's token), and its `protocol.id` is that network's
+ * `network_id` or bridge type. Returns that network, or null: a bot the registry does not know labels nothing.
+ */
+internal fun trustedNetworkOf(info: BridgeInfo, ownServerName: String?, networks: List<Network>): Network? {
+    if (!isTrustedBridgeInfo(info, ownServerName)) return null
+    return networks.firstOrNull { network ->
+        network.botUserId == info.bridgeBot && (info.protocolId == network.networkId || info.protocolId == network.bridgeType)
+    }
+}
+
+/** The first of a room's [candidates] (in the order [chooseBridgeInfo] gave) that labels it, with its network. */
+internal fun labelOf(candidates: List<BridgeInfo>, ownServerName: String?, networks: List<Network>): Pair<BridgeInfo, Network>? {
+    for (info in candidates) {
+        val network = trustedNetworkOf(info, ownServerName, networks) ?: continue
+        return info to network
+    }
+    return null
+}
+
 /** What [chooseBridgeInfo] found in a room's state. */
 internal data class BridgeInfoChoice(
-    /** The event to believe, or null when no event passed the trust rule. */
-    val info: BridgeInfo?,
+    /**
+     * The events that passed [isTrustedBridgeInfo], best first: [BRIDGE_INFO_TYPE] before [LEGACY_BRIDGE_INFO_TYPE], then
+     * by state key, the same content kept once, at most [MAX_BRIDGE_INFO_CANDIDATES]. Empty when none passed.
+     */
+    val candidates: List<BridgeInfo>,
     /** Events that failed the trust rule. Counted for the log, never logged themselves. */
     val untrusted: Int,
     /** True when several state keys held a trusted event (more than one bridge claims the room). */
@@ -102,28 +132,25 @@ internal data class BridgeInfoChoice(
 )
 
 /**
- * Picks one bridge info from a room's bridge info events. [BRIDGE_INFO_TYPE] wins over [LEGACY_BRIDGE_INFO_TYPE] (the
- * legacy type is read only when the room has no trusted event of the new type). Among several trusted events of one
- * type, the one whose bot is in [knownBots] wins, else the first by state key. The result is marked verified when its
- * bot is in [knownBots].
+ * Keeps the events of a room that pass [isTrustedBridgeInfo], in order of preference. Which one labels the room is
+ * decided later by [labelOf], against the registry as it is then: an event whose bot the registry does not know is
+ * skipped there, so it can neither take a known network's badge nor hide a known bot's legacy event.
  */
-internal fun chooseBridgeInfo(events: List<BridgeInfoEvent>, ownServerName: String?, knownBots: Set<UserId>): BridgeInfoChoice {
+internal fun chooseBridgeInfo(events: List<BridgeInfoEvent>, ownServerName: String?): BridgeInfoChoice {
     val trusted = events.filter { isTrustedBridgeInfo(it.info, ownServerName) }
-    val untrusted = events.size - trusted.size
-    val ofType = trusted.filter { it.type == BRIDGE_INFO_TYPE }.ifEmpty { trusted.filter { it.type == LEGACY_BRIDGE_INFO_TYPE } }
-    if (ofType.isEmpty()) return BridgeInfoChoice(info = null, untrusted = untrusted, severalTrusted = false)
-    val sorted = ofType.sortedBy { it.stateKey }
-    val chosen = sorted.firstOrNull { it.info.bridgeBot in knownBots } ?: sorted.first()
+    val ordered = trusted.filter { it.type == BRIDGE_INFO_TYPE }.sortedBy { it.stateKey } +
+        trusted.filter { it.type == LEGACY_BRIDGE_INFO_TYPE }.sortedBy { it.stateKey }
     return BridgeInfoChoice(
-        info = chosen.info.copy(verified = chosen.info.bridgeBot in knownBots),
-        untrusted = untrusted,
-        severalTrusted = sorted.map { it.stateKey }.distinct().size > 1,
+        candidates = ordered.map { it.info }.distinct().take(MAX_BRIDGE_INFO_CANDIDATES),
+        untrusted = events.size - trusted.size,
+        severalTrusted = trusted.map { it.stateKey }.distinct().size > 1,
     )
 }
 
 /**
  * Cuts a bridge's text to [MAX_BRIDGE_TEXT_LENGTH] characters (code points), with control, format (which includes the
  * bidirectional controls such as U+202E) and unpaired surrogate characters removed, and spaces trimmed at both ends.
+ * Spaces include the no-break ones (U+00A0, U+2007, U+202F), so a text of only spaces is empty.
  */
 internal fun cleanBridgeText(text: String): String {
     val out = StringBuilder()
@@ -137,18 +164,29 @@ internal fun cleanBridgeText(text: String): String {
             Character.UNASSIGNED.toInt(), Character.PRIVATE_USE.toInt(),
             Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt() -> continue
         }
-        if (count == 0 && Character.isWhitespace(codePoint)) continue
+        if (count == 0 && isSpace(codePoint)) continue
         out.appendCodePoint(codePoint)
         count++
     }
-    return out.toString().trimEnd()
+    return out.toString().trimEnd { isSpace(it.code) }
 }
+
+private fun isSpace(codePoint: Int): Boolean = Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)
 
 /** An `mxc://` URL of at most [MAX_ICON_URL_LENGTH] characters with no whitespace or control characters, else null. */
 internal fun cleanIconUrl(url: String): String? {
     if (!url.startsWith("mxc://") || url.length > MAX_ICON_URL_LENGTH) return null
     if (url.length <= "mxc://".length) return null
-    if (url.any { it.isWhitespace() || it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }) return null
+    // By code point, so a format character outside the basic plane (U+E0001) is seen too.
+    var i = 0
+    while (i < url.length) {
+        val codePoint = url.codePointAt(i)
+        i += Character.charCount(codePoint)
+        if (isSpace(codePoint) || Character.isISOControl(codePoint)) return null
+        when (Character.getType(codePoint)) {
+            Character.FORMAT.toInt(), Character.SURROGATE.toInt(), Character.UNASSIGNED.toInt(), Character.PRIVATE_USE.toInt() -> return null
+        }
+    }
     return url
 }
 

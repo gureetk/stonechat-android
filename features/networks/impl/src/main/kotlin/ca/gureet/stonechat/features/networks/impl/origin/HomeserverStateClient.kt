@@ -8,7 +8,10 @@
 package ca.gureet.stonechat.features.networks.impl.origin
 
 import ca.gureet.stonechat.features.networks.impl.client.AccessTokenProvider
+import ca.gureet.stonechat.features.networks.impl.discovery.isUnsafePathSegment
+import ca.gureet.stonechat.features.networks.impl.http.AnswerTooLargeException
 import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -45,8 +48,11 @@ internal sealed interface StateAnswer {
     /** Network error, timeout, 5xx, any other status or an answer that is not a JSON array. */
     data class Failed(val status: Int?) : StateAnswer
 
-    /** Nothing was sent: no token, or a homeserver URL the client refuses. */
+    /** Nothing was sent: no usable token, or a homeserver URL the client refuses. Stops the requests for this run. */
     data object NotSent : StateAnswer
+
+    /** Nothing was sent for this room: its ID is not a room ID that can go into the URL. Other rooms are not affected. */
+    data object Refused : StateAnswer
 }
 
 /** Reads a room's bridge info. [HomeserverStateClient] in the app, a fake in tests. */
@@ -63,8 +69,11 @@ internal fun interface BridgeInfoReader {
  * - [httpClient] comes from `createBridgeHttpClient`: no logging interceptor, no redirects (the token never follows
  *   one), no cookies, no cache, 15 second timeouts.
  * - `https` only, unless [allowCleartext] (debug builds, for the test rig). A URL with user info, a query or a fragment
- *   is refused. The token is read for each call from [tokens], so a rotated token is used at once.
- * - The room ID is one encoded path segment. The answer is read up to [maxAnswerBytes]; over that, [StateAnswer.TooLarge].
+ *   is refused. The token is read for each call from [tokens], so a rotated token is used at once; after a 401
+ *   `M_UNKNOWN_TOKEN` it is read again and the call made once more. A blank token, or one that cannot be read or is not
+ *   a valid header value, sends nothing ([StateAnswer.NotSent]) and is never logged.
+ * - The room ID must be a valid room ID (checked here, because `RoomId` checks only in debug builds) and not a dot
+ *   segment; it is one encoded path segment. The answer is read up to [maxAnswerBytes]; over that, [StateAnswer.TooLarge].
  * - Only events of the two bridge info types are returned. Nothing about the room or the answer is logged except the
  *   status code.
  */
@@ -81,32 +90,51 @@ internal class HomeserverStateClient(
 
     override suspend fun bridgeInfoEvents(roomId: RoomId): StateAnswer {
         val base = baseUrl ?: return StateAnswer.NotSent
-        val token = tokens.accessToken()?.takeIf { it.isNotEmpty() } ?: return StateAnswer.NotSent
+        if (!MatrixPatterns.isRoomId(roomId.value) || isUnsafePathSegment(roomId.value)) return StateAnswer.Refused
         val url = base.newBuilder()
             .addPathSegments("_matrix/client/v3/rooms")
             .addPathSegment(roomId.value)
             .addPathSegment("state")
             .build()
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
-            .build()
-        val answer = try {
-            httpClient.newCall(request).awaitAnswer(maxBytes = maxAnswerBytes)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            // awaitAnswer throws an IOException naming the limit when the answer is too long.
-            return if (e.message?.startsWith("answer longer than") == true) StateAnswer.TooLarge else StateAnswer.Failed(status = null)
-        }
-        Timber.tag(TAG).d("room state: HTTP ${answer.code}")
-        return when (answer.code) {
-            200 -> parseEvents(answer.body)
-            403, 404 -> StateAnswer.NotReadable
-            429 -> StateAnswer.RateLimited(retryAfterMs(answer.body))
-            else -> StateAnswer.Failed(status = answer.code)
+        var retriedToken = false
+        while (true) {
+            val request = try {
+                val token = tokens.accessToken()
+                if (token.isNullOrBlank()) return StateAnswer.NotSent
+                Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/json")
+                    .build()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // A token that cannot be read, or that is not a valid header value. Never log the token or the message.
+                Timber.tag(TAG).w("room state: no usable token (${e.javaClass.simpleName})")
+                return StateAnswer.NotSent
+            }
+            val answer = try {
+                httpClient.newCall(request).awaitAnswer(maxBytes = maxAnswerBytes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AnswerTooLargeException) {
+                return StateAnswer.TooLarge
+            } catch (e: IOException) {
+                return StateAnswer.Failed(status = null)
+            }
+            Timber.tag(TAG).d("room state: HTTP ${answer.code}")
+            if (answer.code == 401 && !retriedToken && errcode(answer.body) == "M_UNKNOWN_TOKEN") {
+                // The token may have rotated since it was read. Read it again and try once more.
+                retriedToken = true
+                continue
+            }
+            return when (answer.code) {
+                200 -> parseEvents(answer.body)
+                403, 404 -> StateAnswer.NotReadable
+                429 -> StateAnswer.RateLimited(retryAfterMs(answer.body))
+                else -> StateAnswer.Failed(status = answer.code)
+            }
         }
     }
 
@@ -123,6 +151,12 @@ internal class HomeserverStateClient(
             }
         }
         return StateAnswer.Events(events)
+    }
+
+    private fun errcode(body: String): String? = try {
+        ((json.parseToJsonElement(body) as? JsonObject)?.get("errcode") as? JsonPrimitive)?.takeIf { it.isString }?.content
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        null
     }
 
     private fun retryAfterMs(body: String): Long? = try {

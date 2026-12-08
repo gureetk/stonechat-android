@@ -18,6 +18,7 @@ import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.sync.Semaphore
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -42,7 +44,11 @@ internal data class OriginsConfig(
     /** Failed requests in a row after which no more are made until the app restarts. */
     val maxFailuresInRow: Int = 5,
     val defaultRateLimitWaitMs: Long = 5_000,
+    /** Shortest wait after a 429, also when the server asks for none. */
+    val minRateLimitWaitMs: Long = 1_000,
     val maxRateLimitWaitMs: Long = 60_000,
+    /** 429 answers in a row after which no more requests are made until the app restarts. */
+    val maxRateLimitsInRow: Int = 10,
     /** Rooms kept waiting from one [RoomOrigins.resolve] call. */
     val maxQueued: Int = 200,
 )
@@ -58,35 +64,29 @@ internal data class Origins(
 
 /**
  * Combines the sources, strongest first (M7 brief, decision 2): the manual tag, the tree ([tree], the registry's
- * badges), the bridge info ([found]), nothing. A manual "none" removes the room. A network the registry knows keeps the
- * registry's name and icon, which came from a bridge that answered with the user's token.
+ * badges), the bridge info ([found]), nothing. A manual "none" removes the room. Bridge info labels a room only with a
+ * network of [registryNetworks], and only when its bot is that network's bot ([labelOf], checked here every time, so a
+ * registry that loads late still counts and a cached answer is checked again). A network's badge is the registry's
+ * name and icon, which came from a bridge that answered with the user's token, never the event's.
  */
 internal fun combineOrigins(
     tree: Map<RoomId, NetworkBadge>,
     registryNetworks: List<Network>,
-    found: Map<RoomId, BridgeInfo>,
+    found: Map<RoomId, List<BridgeInfo>>,
     manual: Map<RoomId, ManualEntry>,
+    ownServerName: String?,
 ): Origins {
     val known = LinkedHashMap<String, NetworkBadge>()
     registryNetworks.forEach { known.putIfAbsent(it.networkId, NetworkBadge(it.networkId, it.name, it.iconMxcUrl)) }
-    // bridgev2 writes the bridge type (`beeper.com/dummy`, `whatsapp`) as `protocol.id`, and whoami's `network_id` can
-    // differ from it (`dummy` on the rig). A protocol ID that is a registry network's bridge type means that network.
-    val byBridgeType = HashMap<String, String>()
-    registryNetworks.forEach { network -> network.bridgeType?.let { byBridgeType.putIfAbsent(it, network.networkId) } }
-    fun networkIdOf(protocolId: String): String = if (protocolId in known) protocolId else byBridgeType[protocolId] ?: protocolId
-    val fromInfo = HashMap<String, NetworkBadge>()
-    found.values.forEach { info ->
-        val id = networkIdOf(info.protocolId)
-        fromInfo.putIfAbsent(id, NetworkBadge(id, info.protocolName ?: info.protocolId, info.protocolIconMxc))
-    }
     fun badgeOf(networkId: String, fallbackName: String? = null, fallbackIcon: String? = null): NetworkBadge =
-        known[networkId] ?: fromInfo[networkId] ?: NetworkBadge(networkId, fallbackName ?: networkId, fallbackIcon)
+        known[networkId] ?: NetworkBadge(networkId, fallbackName ?: networkId, fallbackIcon)
 
     val badges = HashMap<RoomId, NetworkBadge>()
     val sources = HashMap<RoomId, OriginSource>()
     var disagreements = 0
-    for ((roomId, info) in found) {
-        badges[roomId] = badgeOf(networkIdOf(info.protocolId))
+    for ((roomId, candidates) in found) {
+        val (_, network) = labelOf(candidates, ownServerName, registryNetworks) ?: continue
+        badges[roomId] = badgeOf(network.networkId)
         sources[roomId] = OriginSource.BRIDGE_INFO
     }
     for ((roomId, badge) in tree) {
@@ -117,13 +117,30 @@ internal fun combineOrigins(
     return Origins(badges = badges, sources = sources, networks = withLogin + others, disagreements = disagreements)
 }
 
+/** What one [DefaultRoomOrigins.checkRoom] did. */
+internal enum class CheckOutcome {
+    /** No request was made: the room needs none, or cannot be asked about. */
+    SKIPPED,
+
+    /** A request was made and answered for good (or failed). */
+    ASKED,
+
+    /** A request was made and answered 429: the room goes back to the front of the queue. */
+    RATE_LIMITED,
+}
+
 /**
  * [RoomOrigins] over the registry, the bridge info cache ([store]), the manual tags ([manual]) and the homeserver
  * ([reader]). Requests happen only through [resolve], for joined rooms that are not spaces, are not labelled yet, and
  * have a creator on the user's own server (bridged rooms are made by the bot or a ghost there; a room made only by users
- * of other servers is skipped without a request; unknown creators are asked). At most [OriginsConfig.concurrency] at a
- * time with a pause after each; after [OriginsConfig.maxFailuresInRow] failures in a row, no more for this run.
- * Logs counts and status codes only, never room IDs, names or event contents.
+ * of other servers is skipped without a request; unknown creators are asked). The creators check only saves requests:
+ * it is not part of the trust rule, and room version 12's `additional_creators` lets a room claim any creator.
+ *
+ * Nothing is asked before both stores have loaded. At most [OriginsConfig.concurrency] requests at a time, never two for
+ * the same room, with a pause after each request (none after a room that needed no request). A 429 pauses every slot
+ * until its wait is over; after [OriginsConfig.maxRateLimitsInRow] of them in a row, or [OriginsConfig.maxFailuresInRow]
+ * failures in a row, no more requests for this run. Logs counts and status codes only, never room IDs, names or event
+ * contents.
  */
 internal class DefaultRoomOrigins(
     private val registry: BridgeRegistry,
@@ -147,7 +164,14 @@ internal class DefaultRoomOrigins(
     private val queueLock = Any()
     private val queue = ArrayDeque<RoomId>()
 
-    /** Rooms whose answer was too large in this run: not asked again until the app restarts. */
+    /** Rooms being checked now. Guarded by [queueLock]. */
+    private val inFlight = HashSet<RoomId>()
+
+    /** No request is sent before this time ([clock]), after a 429. */
+    private val rateLimitedUntilMs = AtomicLong(0)
+    private val rateLimitsInRow = AtomicInteger(0)
+
+    /** Rooms whose answer was too large, or whose ID cannot be asked about, in this run: not asked again until the app restarts. */
     private val tooLarge = HashSet<RoomId>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val workerStarted = AtomicBoolean(false)
@@ -166,22 +190,26 @@ internal class DefaultRoomOrigins(
     /** Rooms skipped in this run because no creator is on the user's server. */
     val skippedByCreatorsCount: Int get() = skippedByCreators.get()
 
+    /** Both stores loaded. The worker waits for it, so a manual tag is known before its room could be asked about. */
+    private val loadJob: Job = scope.launch(workContext) {
+        store.load()
+        manual.load()
+    }
+
     init {
-        scope.launch(workContext) {
-            store.load()
-            manual.load()
-        }
         scope.launch(workContext) {
             var lastDisagreements = 0
             combine(registry.roomBadges, registry.networks, store.foundInfo, manual.tags) { tree, networks, found, tags ->
-                combineOrigins(tree, networks, found, tags)
+                combineOrigins(tree, networks, found, tags, ownServerName)
             }.collect { origins ->
                 originsState.value = origins
                 badgesState.value = origins.badges
                 networksState.value = origins.networks
                 if (origins.disagreements != lastDisagreements) {
                     lastDisagreements = origins.disagreements
-                    if (origins.disagreements > 0) Timber.tag(TAG).i("${origins.disagreements} rooms where the tree and the bridge info disagree (the tree wins)")
+                    if (origins.disagreements > 0) {
+                        Timber.tag(TAG).i("${origins.disagreements} rooms where the tree and the bridge info disagree (the tree wins)")
+                    }
                 }
             }
         }
@@ -205,7 +233,8 @@ internal class DefaultRoomOrigins(
         if (wanted.isEmpty()) return
         synchronized(queueLock) {
             queue.clear()
-            queue.addAll(wanted)
+            // A room being asked about now is not queued again: its answer is on the way.
+            queue.addAll(wanted.filter { it !in inFlight })
         }
         startWorker()
         wake.trySend(Unit)
@@ -237,29 +266,47 @@ internal class DefaultRoomOrigins(
     private fun startWorker() {
         if (!workerStarted.compareAndSet(false, true)) return
         scope.launch(workContext) {
+            loadJob.join()
             val permits = Semaphore(config.concurrency)
             while (true) {
-                val next = synchronized(queueLock) { queue.removeFirstOrNull() }
+                val next = synchronized(queueLock) {
+                    var room = queue.removeFirstOrNull()
+                    while (room != null && room in inFlight) room = queue.removeFirstOrNull()
+                    room?.also { inFlight += it }
+                }
                 if (next == null) {
                     logCounts()
                     wake.receive()
                     continue
                 }
                 if (stopped.get()) {
-                    synchronized(queueLock) { queue.clear() }
+                    synchronized(queueLock) {
+                        inFlight -= next
+                        queue.clear()
+                    }
                     continue
                 }
                 permits.acquire()
                 launch {
+                    var outcome = CheckOutcome.ASKED
                     try {
-                        checkRoom(next)
+                        outcome = checkRoom(next)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                         Timber.tag(TAG).e("bridge info check failed: ${e.javaClass.simpleName}")
                     } finally {
-                        delay(config.pauseMs)
-                        permits.release()
+                        synchronized(queueLock) {
+                            inFlight -= next
+                            if (outcome == CheckOutcome.RATE_LIMITED && next !in queue) queue.addFirst(next)
+                        }
+                        if (outcome == CheckOutcome.RATE_LIMITED) wake.trySend(Unit)
+                        try {
+                            // A room that needed no request costs no pause: scrolling past known rooms stays quick.
+                            if (outcome != CheckOutcome.SKIPPED) delay(config.pauseMs)
+                        } finally {
+                            permits.release()
+                        }
                     }
                 }
             }
@@ -274,41 +321,55 @@ internal class DefaultRoomOrigins(
         roomId in manual.tags.value || origins.sources[roomId] == OriginSource.TREE || origins.sources[roomId] == OriginSource.MANUAL
 
     /** Asks about one room, unless a cheaper answer exists. */
-    private suspend fun checkRoom(roomId: RoomId) {
-        if (stopped.get()) return
-        if (isLabelledElsewhere(roomId, originsState.value)) return
-        if (synchronized(queueLock) { roomId in tooLarge }) return
-        val now = clock()
-        if (store.isFresh(roomId, now)) return
-        if (gateway.membership(roomId) != RoomMembership.JOINED) return
-        if (gateway.isSpace(roomId) != false) return
+    private suspend fun checkRoom(roomId: RoomId): CheckOutcome {
+        if (stopped.get()) return CheckOutcome.SKIPPED
+        if (isLabelledElsewhere(roomId, originsState.value)) return CheckOutcome.SKIPPED
+        if (synchronized(queueLock) { roomId in tooLarge }) return CheckOutcome.SKIPPED
+        if (store.isFresh(roomId, clock())) return CheckOutcome.SKIPPED
+        if (gateway.membership(roomId) != RoomMembership.JOINED) return CheckOutcome.SKIPPED
+        if (gateway.isSpace(roomId) != false) return CheckOutcome.SKIPPED
+        // Saves requests only (see the class comment); the trust rule does not rely on it.
         val creators = gateway.creators(roomId)
         if (creators != null && ownServerName != null && creators.none { it.domainName == ownServerName }) {
             skippedByCreators.incrementAndGet()
-            return
+            return CheckOutcome.SKIPPED
         }
+        // After a 429 every slot waits, not only the one that got it.
+        while (true) {
+            val wait = rateLimitedUntilMs.get() - clock()
+            if (wait <= 0) break
+            delay(wait)
+        }
+        if (stopped.get()) return CheckOutcome.SKIPPED
         requests.incrementAndGet()
-        when (val answer = reader.bridgeInfoEvents(roomId)) {
+        val answer = reader.bridgeInfoEvents(roomId)
+        if (answer !is StateAnswer.RateLimited) rateLimitsInRow.set(0)
+        val now = clock()
+        when (answer) {
             is StateAnswer.Events -> {
                 failuresInRow.set(0)
                 val parsed = answer.events.mapNotNull(::parseBridgeInfoEvent)
-                val choice = chooseBridgeInfo(parsed, ownServerName, registry.botUserIds.value)
+                val choice = chooseBridgeInfo(parsed, ownServerName)
                 if (choice.untrusted > 0) Timber.tag(TAG).i("${choice.untrusted} bridge info events failed the trust rule")
                 if (choice.severalTrusted) Timber.tag(TAG).i("a room has bridge info from several bridges")
-                val ttl = if (choice.info != null) FOUND_TTL else NONE_TTL
-                if (choice.info != null) foundCount.incrementAndGet() else noneCount.incrementAndGet()
-                store.put(roomId, OriginCheck(choice.info, now, now + ttl.inWholeMilliseconds))
+                val found = choice.candidates.isNotEmpty()
+                val ttl = if (found) FOUND_TTL else NONE_TTL
+                if (found) foundCount.incrementAndGet() else noneCount.incrementAndGet()
+                store.put(roomId, OriginCheck(choice.candidates, now, now + ttl.inWholeMilliseconds))
             }
             StateAnswer.NotReadable -> {
                 failuresInRow.set(0)
                 noneCount.incrementAndGet()
-                store.put(roomId, OriginCheck(null, now, now + NOT_READABLE_TTL.inWholeMilliseconds))
+                store.put(roomId, OriginCheck(emptyList(), now, now + NOT_READABLE_TTL.inWholeMilliseconds))
             }
             is StateAnswer.RateLimited -> {
-                // Wait as asked, then go on with this room first. The wait holds this request's slot.
-                delay((answer.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(0, config.maxRateLimitWaitMs))
-                synchronized(queueLock) { if (roomId !in queue) queue.addFirst(roomId) }
-                wake.trySend(Unit)
+                val wait = (answer.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(config.minRateLimitWaitMs, config.maxRateLimitWaitMs)
+                rateLimitedUntilMs.accumulateAndGet(now + wait) { a, b -> maxOf(a, b) }
+                if (rateLimitsInRow.incrementAndGet() >= config.maxRateLimitsInRow) {
+                    stop()
+                    return CheckOutcome.ASKED
+                }
+                return CheckOutcome.RATE_LIMITED
             }
             StateAnswer.TooLarge -> {
                 synchronized(queueLock) { tooLarge += roomId }
@@ -318,7 +379,14 @@ internal class DefaultRoomOrigins(
                 if (failuresInRow.incrementAndGet() >= config.maxFailuresInRow) stop()
             }
             StateAnswer.NotSent -> stop()
+            // Not a room ID that can go into the URL. Nothing was sent; the room is left alone for this run.
+            StateAnswer.Refused -> {
+                requests.decrementAndGet()
+                synchronized(queueLock) { tooLarge += roomId }
+                return CheckOutcome.SKIPPED
+            }
         }
+        return CheckOutcome.ASKED
     }
 
     private fun stop() {
@@ -334,6 +402,8 @@ internal class DefaultRoomOrigins(
         val counts = made to skippedByCreators.get()
         if (counts == lastLoggedCounts) return
         lastLoggedCounts = counts
-        Timber.tag(TAG).d("bridge info: $made requests, ${foundCount.get()} found, ${noneCount.get()} none, ${skippedByCreators.get()} skipped by creators")
+        Timber.tag(TAG).d(
+            "bridge info: $made requests, ${foundCount.get()} found, ${noneCount.get()} none, ${skippedByCreators.get()} skipped by creators"
+        )
     }
 }

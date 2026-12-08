@@ -10,6 +10,7 @@ package ca.gureet.stonechat.features.networks.impl.origin
 import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoFixtures.BOT
 import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoFixtures.OWN_SERVER
 import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoFixtures.event
+import ca.gureet.stonechat.features.networks.test.aNetwork
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.serialization.json.Json
@@ -122,30 +123,102 @@ class BridgeInfoTest {
         assertThat(parseBridgeInfoEvent(event(protocolIcon = "https://example.org/x.png"))!!.info.protocolIconMxc).isNull()
     }
 
+    private val whatsapp = aNetwork(networkId = "whatsapp", botUserId = bot)
+    private val dummyBot = "@dummybot:example.org"
+    private val dummy = aNetwork(bridgeUrl = "https://bridges.example.org/dummy", networkId = "dummy", name = "Dummy", botUserId = UserId(dummyBot))
+        .copy(bridgeType = "beeper.com/dummy")
+    private val networks = listOf(whatsapp, dummy)
+
     @Test
-    fun `m bridge wins over the legacy type, and a known bot wins among state keys`() {
+    fun `candidates put m bridge before the legacy type, then go by state key, each content once`() {
         val legacy = parseBridgeInfoEvent(event(type = LEGACY_BRIDGE_INFO_TYPE, protocolId = "legacy"))!!
         val current = parseBridgeInfoEvent(event(protocolId = "whatsapp"))!!
-        assertThat(chooseBridgeInfo(listOf(legacy, current), OWN_SERVER, emptySet()).info?.protocolId).isEqualTo("whatsapp")
-        assertThat(chooseBridgeInfo(listOf(legacy), OWN_SERVER, emptySet()).info?.protocolId).isEqualTo("legacy")
-
+        val sameAsCurrent = parseBridgeInfoEvent(event(type = LEGACY_BRIDGE_INFO_TYPE, protocolId = "whatsapp"))!!
         val other = parseBridgeInfoEvent(
             event(stateKey = "a-first", sender = "@signalbot:example.org", bridgeBot = "@signalbot:example.org", protocolId = "signal")
         )!!
-        val unknownBots = chooseBridgeInfo(listOf(current, other), OWN_SERVER, emptySet())
-        assertThat(unknownBots.info?.protocolId).isEqualTo("signal")
-        assertThat(unknownBots.info?.verified).isFalse()
-        assertThat(unknownBots.severalTrusted).isTrue()
-        val knownBot = chooseBridgeInfo(listOf(current, other), OWN_SERVER, setOf(bot))
-        assertThat(knownBot.info?.protocolId).isEqualTo("whatsapp")
-        assertThat(knownBot.info?.verified).isTrue()
+        val choice = chooseBridgeInfo(listOf(legacy, sameAsCurrent, current, other), OWN_SERVER)
+        assertThat(choice.candidates.map { it.protocolId }).containsExactly("signal", "whatsapp", "legacy").inOrder()
+        assertThat(choice.severalTrusted).isTrue()
+        assertThat(choice.untrusted).isEqualTo(0)
+        // At most MAX_BRIDGE_INFO_CANDIDATES.
+        val many = (1..10).map { parseBridgeInfoEvent(event(stateKey = "k$it", protocolId = "p$it"))!! }
+        assertThat(chooseBridgeInfo(many, OWN_SERVER).candidates).hasSize(MAX_BRIDGE_INFO_CANDIDATES)
     }
 
     @Test
-    fun `only untrusted events give no info, and are counted`() {
+    fun `only untrusted events give no candidate, and are counted`() {
         val spoof = parseBridgeInfoEvent(event(sender = "@admin:example.org"))!!
-        val choice = chooseBridgeInfo(listOf(spoof), OWN_SERVER, setOf(bot))
-        assertThat(choice.info).isNull()
+        val choice = chooseBridgeInfo(listOf(spoof), OWN_SERVER)
+        assertThat(choice.candidates).isEmpty()
         assertThat(choice.untrusted).isEqualTo(1)
+    }
+
+    @Test
+    fun `the bot of a registry network labels the room with that network, by network ID or bridge type`() {
+        val info = parseBridgeInfoEvent(event())!!.info
+        assertThat(trustedNetworkOf(info, OWN_SERVER, networks)).isEqualTo(whatsapp)
+        val dummyInfo = parseBridgeInfoEvent(event(sender = dummyBot, bridgeBot = dummyBot, protocolId = "beeper.com/dummy"))!!.info
+        assertThat(trustedNetworkOf(dummyInfo, OWN_SERVER, networks)).isEqualTo(dummy)
+        // Without the registry (not loaded yet), nothing is labelled.
+        assertThat(trustedNetworkOf(info, OWN_SERVER, emptyList())).isNull()
+    }
+
+    @Test
+    fun `a local user who names themself as bridgebot labels nothing, whatever protocol they claim`() {
+        // Sender and bot match and are on the user's own server: the first half of the rule passes...
+        val claimsWhatsapp = parseBridgeInfoEvent(event(sender = "@mallory:example.org", bridgeBot = "@mallory:example.org"))!!.info
+        assertThat(isTrustedBridgeInfo(claimsWhatsapp, OWN_SERVER)).isTrue()
+        // ...but mallory is no network's bot: no known network's badge, and no network of their own.
+        assertThat(trustedNetworkOf(claimsWhatsapp, OWN_SERVER, networks)).isNull()
+        val claimsNew = parseBridgeInfoEvent(
+            event(sender = "@mallory:example.org", bridgeBot = "@mallory:example.org", protocolId = "fake", protocolName = "WhatsApp")
+        )!!.info
+        assertThat(trustedNetworkOf(claimsNew, OWN_SERVER, networks)).isNull()
+    }
+
+    @Test
+    fun `a network's bot claiming another network's protocol labels nothing`() {
+        val info = parseBridgeInfoEvent(event(protocolId = "beeper.com/dummy"))!!.info
+        assertThat(trustedNetworkOf(info, OWN_SERVER, networks)).isNull()
+    }
+
+    @Test
+    fun `the registry check never skips the first half of the rule`() {
+        // A cached or tampered entry whose sender is not its bot, or whose bot is on another server, labels nothing.
+        val spoof = parseBridgeInfoEvent(event(sender = "@admin:example.org"))!!.info
+        assertThat(trustedNetworkOf(spoof, OWN_SERVER, networks)).isNull()
+        val remoteBot = UserId("@whatsappbot:other.example")
+        val remote = parseBridgeInfoEvent(event(sender = remoteBot.value, bridgeBot = remoteBot.value))!!.info
+        assertThat(trustedNetworkOf(remote, OWN_SERVER, listOf(whatsapp.copy(botUserId = remoteBot)))).isNull()
+    }
+
+    @Test
+    fun `an unknown bot's m bridge does not hide a known bot's legacy event`() {
+        val mallory = parseBridgeInfoEvent(event(sender = "@mallory:example.org", bridgeBot = "@mallory:example.org", protocolId = "fake"))!!
+        val real = parseBridgeInfoEvent(event(type = LEGACY_BRIDGE_INFO_TYPE, stateKey = "z-last"))!!
+        val candidates = chooseBridgeInfo(listOf(mallory, real), OWN_SERVER).candidates
+        assertThat(candidates.first().protocolId).isEqualTo("fake")
+        val label = labelOf(candidates, OWN_SERVER, networks)
+        assertThat(label?.first).isEqualTo(real.info)
+        assertThat(label?.second).isEqualTo(whatsapp)
+    }
+
+    @Test
+    fun `no-break and other space characters are trimmed, so a text of only those is empty`() {
+        assertThat(cleanBridgeText("\u00A0\u2007\u202F")).isEmpty()
+        assertThat(cleanBridgeText("\u00A0WhatsApp\u202F\u2007")).isEqualTo("WhatsApp")
+        assertThat(cleanBridgeText("\u3000WhatsApp\u3000")).isEqualTo("WhatsApp")
+        assertThat(parseBridgeInfoEvent(event(protocolId = "\u00A0\u00A0"))).isNull()
+        assertThat(parseBridgeInfoEvent(event(protocolName = "\u00A0"))!!.info.protocolName).isNull()
+    }
+
+    @Test
+    fun `an icon URL is checked by code point`() {
+        // U+E0001 (LANGUAGE TAG) is a format character outside the basic plane: two chars in a String.
+        assertThat(cleanIconUrl("mxc://example.org/a" + String(Character.toChars(0xE0001)))).isNull()
+        assertThat(cleanIconUrl("mxc://example.org/a\u200Db")).isNull()
+        assertThat(cleanIconUrl("mxc://example.org/a\u00A0b")).isNull()
+        assertThat(cleanIconUrl("mxc://example.org/a\uD800")).isNull()
     }
 }
