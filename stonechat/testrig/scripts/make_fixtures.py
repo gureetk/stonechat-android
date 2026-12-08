@@ -322,13 +322,13 @@ def main():
     other_joins += [(spoof, SPOOF_CHAT), (outsider_space, OUTSIDER_SPACE), (outsider_chat, OUTSIDER_CHAT)]
 
     # 4b. A local user who names themself as the bridge bot: the sender is the named bot, on the user's own server.
-    # One event claims the bridge's own protocol (its badge), the other a network of its own (a new chip).
+    # One event claims the bridge's own protocol (its badge), the other a network of its own (a new chip). The app keeps
+    # one event per bot and type, so they use one type each, and both reach the trust rule.
     self_claims_bridge = bridge_info(outsider_id, protocol, SELF_NAMED_CHAT)
     self_claims_new = bridge_info(outsider_id, {"id": "fixture-fake", "displayname": FAKE_NETWORK}, SELF_NAMED_CHAT)
     self_named = create_room(outsider, server, SELF_NAMED_CHAT, invite=[user_id], info_events=[
         (BRIDGE_TYPE, "fixture/self-a", self_claims_bridge),
-        (LEGACY_TYPE, "fixture/self-a", self_claims_bridge),
-        (BRIDGE_TYPE, "fixture/self-b", self_claims_new),
+        (LEGACY_TYPE, "fixture/self-b", self_claims_new),
     ])
     other_joins.append((self_named, SELF_NAMED_CHAT))
 
