@@ -24,15 +24,18 @@ appId: ca.gureet.stonechat.debug
 - repeat:
     times: 5
     while:
-      notVisible: "Chats"
+      notVisible:
+        id: "stonechat-inbox-search"
     commands:
       - tapOn:
           text: "Wait"
           optional: true
+      # M8b: "Search" is the pill's hint (the word "Chats" is gone); a text is needed here to wait for either screen.
       - extendedWaitUntil:
-          visible: "Chats|.*isn't responding.*"
+          visible: "Search|.*isn't responding.*"
           timeout: 120000
-- assertVisible: "Chats"
+- assertVisible:
+    id: "stonechat-inbox-search"
 - takeScreenshot: build/maestro/050-InviteeInbox
 # M8a: invites are no longer rows; they are counted in the Requests row at the top until the app has accepted them.
 # The row may be up too briefly to catch, so seeing it is optional (the screenshot and dump record it when it is).

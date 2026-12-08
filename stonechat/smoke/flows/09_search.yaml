@@ -1,0 +1,59 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M8b, as smoker: the pill's field (tag stonechat-inbox-search) opens the search, which replaces the list. Typing a part
+# of the first bridged chat's name (SMOKE_SEARCH_FRAGMENT, chosen by setup_smoke.py so no other bridged chat's name holds
+# it) shows that chat and not the second one. Back closes the search and the list is there again.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 60000
+- tapOn:
+    id: "stonechat-inbox-search"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-search-field"
+    timeout: 20000
+# The hint before any query; the inbox's list is not drawn while the search is open.
+- assertVisible:
+    id: "stonechat-inbox-search-hint"
+- assertNotVisible:
+    id: "stonechat-inbox-list"
+- takeScreenshot: build/maestro/090-SearchOpen
+- runFlow:
+    when:
+      true: ${SMOKE_SEARCH_FRAGMENT != ''}
+    commands:
+      - inputText: ${SMOKE_SEARCH_FRAGMENT}
+      - extendedWaitUntil:
+          visible:
+            id: "stonechat-inbox-search-results"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: ${SMOKE_CHAT1}
+          timeout: 30000
+      - runFlow:
+          when:
+            true: ${SMOKE_CHAT2 != ''}
+          commands:
+            - assertNotVisible: ${SMOKE_CHAT2}
+      - takeScreenshot: build/maestro/091-SearchResults
+# Back closes the keyboard first, then the search.
+- hideKeyboard
+- back
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 30000
+- assertNotVisible:
+    id: "stonechat-inbox-search-field"
+- assertVisible:
+    id: "stonechat-inbox-search"
+- takeScreenshot: build/maestro/092-SearchClosed

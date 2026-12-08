@@ -1,0 +1,95 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M8b, as smoker: a long press on the second bridged chat (not the favourite, whose name the grid repeats) opens its
+# sheet. "Mark as unread" (after "Mark as read" when the chat has unread messages) closes it; opened again, the sheet
+# offers "Mark as read", so the unread flag took effect. "Mute" closes it; the row then shows the muted mark (description
+# "Muted") and the sheet offers "Unmute". Last, the Network item opens the network choice. Texts are Element's common
+# strings and Stonechat's own (features/inbox/impl/src/main/res/values/stonechat_inbox_strings.xml).
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${SMOKE_CHAT2 != ''}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ${SMOKE_CHAT2}
+          direction: DOWN
+          timeout: 60000
+      - longPressOn: ${SMOKE_CHAT2}
+      - extendedWaitUntil:
+          visible:
+            id: "stonechat-inbox-row-menu-read"
+          timeout: 20000
+      - takeScreenshot: build/maestro/100-Sheet
+      # A chat with unread messages offers "Mark as read" first: use it, then open the sheet again.
+      - runFlow:
+          when:
+            visible: "Mark as read"
+          commands:
+            - tapOn: "Mark as read"
+            - extendedWaitUntil:
+                notVisible:
+                  id: "stonechat-inbox-row-menu-read"
+                timeout: 20000
+            - longPressOn: ${SMOKE_CHAT2}
+            - extendedWaitUntil:
+                visible: "Mark as unread"
+                timeout: 30000
+      - tapOn: "Mark as unread"
+      - extendedWaitUntil:
+          notVisible:
+            id: "stonechat-inbox-row-menu-read"
+          timeout: 20000
+      - longPressOn: ${SMOKE_CHAT2}
+      - extendedWaitUntil:
+          visible: "Mark as read"
+          timeout: 30000
+      - takeScreenshot: build/maestro/101-MarkedUnread
+      - tapOn: "Mute"
+      - extendedWaitUntil:
+          notVisible:
+            id: "stonechat-inbox-row-menu-read"
+          timeout: 20000
+      # The row's node merges its icons' descriptions, so match "Muted" inside a longer description.
+      - extendedWaitUntil:
+          visible:
+            text: ".*Muted.*"
+          timeout: 30000
+      - takeScreenshot: build/maestro/102-Muted
+      - longPressOn: ${SMOKE_CHAT2}
+      - extendedWaitUntil:
+          visible: "Unmute"
+          timeout: 30000
+      - tapOn:
+          id: "stonechat-inbox-row-menu-network"
+      - extendedWaitUntil:
+          visible: "Automatic"
+          timeout: 20000
+      - takeScreenshot: build/maestro/103-NetworkChoice
+      # Back closes the choice, then the sheet. Never more: one more back would leave the app.
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - runFlow:
+          when:
+            visible:
+              id: "stonechat-inbox-row-menu-network"
+          commands:
+            - back
+      - extendedWaitUntil:
+          notVisible:
+            id: "stonechat-inbox-row-menu-network"
+          timeout: 20000
+      - assertVisible:
+          id: "stonechat-inbox-list"
