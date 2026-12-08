@@ -69,9 +69,15 @@ internal fun combineOrigins(
 ): Origins {
     val known = LinkedHashMap<String, NetworkBadge>()
     registryNetworks.forEach { known.putIfAbsent(it.networkId, NetworkBadge(it.networkId, it.name, it.iconMxcUrl)) }
+    // bridgev2 writes the bridge type (`beeper.com/dummy`, `whatsapp`) as `protocol.id`, and whoami's `network_id` can
+    // differ from it (`dummy` on the rig). A protocol ID that is a registry network's bridge type means that network.
+    val byBridgeType = HashMap<String, String>()
+    registryNetworks.forEach { network -> network.bridgeType?.let { byBridgeType.putIfAbsent(it, network.networkId) } }
+    fun networkIdOf(protocolId: String): String = if (protocolId in known) protocolId else byBridgeType[protocolId] ?: protocolId
     val fromInfo = HashMap<String, NetworkBadge>()
     found.values.forEach { info ->
-        fromInfo.putIfAbsent(info.protocolId, NetworkBadge(info.protocolId, info.protocolName ?: info.protocolId, info.protocolIconMxc))
+        val id = networkIdOf(info.protocolId)
+        fromInfo.putIfAbsent(id, NetworkBadge(id, info.protocolName ?: info.protocolId, info.protocolIconMxc))
     }
     fun badgeOf(networkId: String, fallbackName: String? = null, fallbackIcon: String? = null): NetworkBadge =
         known[networkId] ?: fromInfo[networkId] ?: NetworkBadge(networkId, fallbackName ?: networkId, fallbackIcon)
@@ -80,7 +86,7 @@ internal fun combineOrigins(
     val sources = HashMap<RoomId, OriginSource>()
     var disagreements = 0
     for ((roomId, info) in found) {
-        badges[roomId] = badgeOf(info.protocolId)
+        badges[roomId] = badgeOf(networkIdOf(info.protocolId))
         sources[roomId] = OriginSource.BRIDGE_INFO
     }
     for ((roomId, badge) in tree) {

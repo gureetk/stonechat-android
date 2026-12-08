@@ -122,6 +122,7 @@ internal data class RegistryFileDto(
     // M7. Version 1 is kept: a file without these keys (M3, M4) reads them as empty, and an older app ignores them.
     @SerialName("nested_rooms") val nestedRooms: Map<String, String> = emptyMap(),
     @SerialName("nested_spaces") val nestedSpaces: Map<String, String> = emptyMap(),
+    @SerialName("not_badged") val notBadged: List<String> = emptyList(),
 )
 
 @Serializable
@@ -131,6 +132,7 @@ internal data class NetworkFileDto(
     val name: String,
     @SerialName("icon") val iconMxcUrl: String? = null,
     @SerialName("network_url") val networkUrl: String? = null,
+    @SerialName("bridge_type") val bridgeType: String? = null,
     @SerialName("bot") val botUserId: String? = null,
     @SerialName("command_prefix") val commandPrefix: String? = null,
     @SerialName("management_room") val managementRoomId: String? = null,
@@ -176,6 +178,7 @@ private fun RegistrySnapshot.toDto() = RegistryFileDto(
     spaceRooms = spaceRooms.entries.associate { (space, rooms) -> space.value to rooms.map { it.value } },
     nestedRooms = nested.rooms.entries.associate { (room, networkId) -> room.value to networkId },
     nestedSpaces = nested.spaces.entries.associate { (space, networkId) -> space.value to networkId },
+    notBadged = nested.notBadged.map { it.value },
 )
 
 private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapshot(
@@ -190,6 +193,7 @@ private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapsh
     nested = NestedIndex(
         rooms = nestedRooms.entries.mapNotNull { (room, networkId) -> room.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
         spaces = nestedSpaces.entries.mapNotNull { (space, networkId) -> space.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
+        notBadged = notBadged.mapNotNull { it.toRoomIdOrNull() }.toSet(),
     ),
 )
 
@@ -212,6 +216,7 @@ private fun Network.toDto() = NetworkFileDto(
     name = name,
     iconMxcUrl = iconMxcUrl,
     networkUrl = networkUrl,
+    bridgeType = bridgeType,
     botUserId = botUserId?.value,
     commandPrefix = commandPrefix,
     managementRoomId = managementRoomId?.value,
@@ -247,6 +252,7 @@ private fun NetworkFileDto.toNetwork() = Network(
     iconMxcUrl = iconMxcUrl,
     networkUrl = networkUrl,
     botUserId = botUserId?.toUserIdOrNull(),
+    bridgeType = bridgeType,
     commandPrefix = commandPrefix,
     managementRoomId = managementRoomId?.toRoomIdOrNull(),
     loginFlows = loginFlows.map { flow ->

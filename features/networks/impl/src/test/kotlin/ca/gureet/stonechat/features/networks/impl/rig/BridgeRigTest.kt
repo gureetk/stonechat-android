@@ -22,11 +22,13 @@ import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoChoice
 import ca.gureet.stonechat.features.networks.impl.origin.HomeserverStateClient
 import ca.gureet.stonechat.features.networks.impl.origin.StateAnswer
 import ca.gureet.stonechat.features.networks.impl.origin.chooseBridgeInfo
+import ca.gureet.stonechat.features.networks.impl.origin.combineOrigins
 import ca.gureet.stonechat.features.networks.impl.origin.parseBridgeInfoEvent
 import ca.gureet.stonechat.features.networks.impl.registry.DefaultBridgeRegistry
 import ca.gureet.stonechat.features.networks.impl.registry.HttpBridgeDirectory
 import ca.gureet.stonechat.features.networks.impl.registry.RegistryConfig
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
+import ca.gureet.stonechat.features.networks.impl.registry.toNetwork
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -263,14 +265,22 @@ class BridgeRigTest {
         val legacyChoice = choose(legacy)
         report("legacy chat: ${legacy.javaClass.simpleName}, ${(legacy as? StateAnswer.Events)?.events?.size} bridge info events, " +
             "trusted ${legacyChoice?.info != null}, protocol ${legacyChoice?.info?.protocolId}, verified ${legacyChoice?.info?.verified}")
-        assertThat(legacyChoice?.info?.protocolId).isEqualTo(fx.networkId)
+        assertThat(legacyChoice?.info?.protocolId).isEqualTo(fx.protocolId)
         assertThat(legacyChoice?.info?.verified).isTrue()
         assertThat(legacyChoice?.info?.groupId).isNull()
+
+        // The protocol ID is the bridge type, which can differ from whoami's network_id; it still names the network.
+        val bridge = bridgeUrl()
+        val network = (client(bridgedUser, bridgedToken).whoami(bridge) as BridgeResult.Success).value.toNetwork(bridge)
+        val origins = combineOrigins(emptyMap(), listOf(network), mapOf(fx.legacy to legacyChoice!!.info!!), emptyMap())
+        report("protocol ${fx.protocolId}, network_id ${network.networkId}, bridge type ${network.bridgeType}: " +
+            "the legacy chat's badge is ${origins.badges[fx.legacy]?.networkId}")
+        assertThat(origins.badges[fx.legacy]?.networkId).isEqualTo(fx.networkId)
 
         val community = reader.bridgeInfoEvents(fx.communityChats.first())
         val communityChoice = choose(community)
         report("community chat: ${community.javaClass.simpleName}, network ${communityChoice?.info?.groupName}")
-        assertThat(communityChoice?.info?.protocolId).isEqualTo(fx.networkId)
+        assertThat(communityChoice?.info?.protocolId).isEqualTo(fx.protocolId)
         assertThat(communityChoice?.info?.groupName).isEqualTo("Fixture community")
 
         val spoof = reader.bridgeInfoEvents(fx.spoof)
@@ -293,6 +303,8 @@ class BridgeRigTest {
 /** M7: room IDs written by make_fixtures.py --mode rig. */
 private data class RigFixtures(
     val networkId: String,
+    /** `protocol.id` of the bridge's own chats, copied into the fixtures. */
+    val protocolId: String,
     val bot: UserId,
     val community: RoomId,
     val communityChats: List<RoomId>,
@@ -315,6 +327,7 @@ private data class RigFixtures(
             fun id(name: String) = env[name]?.takeIf { it.isNotBlank() }?.let(::RoomId)
             return RigFixtures(
                 networkId = env["RIG_NETWORK_ID"]?.takeIf { it.isNotBlank() } ?: return null,
+                protocolId = env["RIG_FIX_PROTOCOL_ID"]?.takeIf { it.isNotBlank() } ?: return null,
                 bot = env["RIG_BOT_USER_ID"]?.takeIf { it.isNotBlank() }?.let(::UserId) ?: return null,
                 community = id("RIG_FIX_COMMUNITY") ?: return null,
                 communityChats = env["RIG_FIX_COMMUNITY_CHATS"]?.split(',')?.filter { it.isNotBlank() }?.map(::RoomId) ?: return null,

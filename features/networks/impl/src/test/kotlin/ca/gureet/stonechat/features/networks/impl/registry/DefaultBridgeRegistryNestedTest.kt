@@ -76,7 +76,7 @@ class DefaultBridgeRegistryNestedTest {
         registry.refresh()
         assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
         assertThat(registry.networkFor(room(3))?.networkId).isEqualTo("whatsapp")
-        assertThat(registry.roomsOf("whatsapp")).containsExactly(room(1), community, room(2), room(3))
+        assertThat(registry.roomsOf("whatsapp")).containsExactly(room(1), room(2), room(3))
     }
 
     @Test
@@ -94,6 +94,25 @@ class DefaultBridgeRegistryNestedTest {
         registry.refresh()
         assertThat(registry.networkFor(room(5))).isNull()
         assertThat(registry.roomsOf("whatsapp")).doesNotContain(room(5))
+        // The spoofing space itself gets no badge either.
+        assertThat(registry.networkFor(spoof)).isNull()
+    }
+
+    @Test
+    fun `a chat someone else made that claims the bridge space as its parent gets no badge`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        val claimed = room(7)
+        joined(listOf(A_SPACE_ID, claimed, room(1), room(8)))
+        gateway.notSpaces += listOf(claimed, room(1), room(8))
+        gateway.creatorsOf[claimed] = setOf(outsider)
+        gateway.creatorsOf[room(1)] = bot
+        // room(8): creators not known yet. It keeps M3's badge.
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1), claimed, room(8)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(claimed)).isNull()
+        assertThat(registry.roomsOf("whatsapp")).containsExactly(room(1), room(8))
     }
 
     @Test
@@ -143,7 +162,7 @@ class DefaultBridgeRegistryNestedTest {
         )
         runCurrent()
         registry.refresh()
-        assertThat(registry.roomsOf("whatsapp")).containsExactly(community, category, room(2))
+        assertThat(registry.roomsOf("whatsapp")).containsExactly(room(2))
     }
 
     @Test
@@ -282,7 +301,7 @@ class DefaultBridgeRegistryNestedTest {
         val cold = DefaultBridgeRegistry(directory = directory, gateway = coldGateway, store = store, scope = backgroundScope)
         settle()
         assertThat(cold.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
-        assertThat(cold.roomsOf("whatsapp")).containsExactly(community, room(2))
+        assertThat(cold.roomsOf("whatsapp")).containsExactly(room(2))
     }
 
     @Test

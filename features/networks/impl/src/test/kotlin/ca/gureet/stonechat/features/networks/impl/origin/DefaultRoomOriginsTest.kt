@@ -257,6 +257,20 @@ class DefaultRoomOriginsTest {
     }
 
     @Test
+    fun `a protocol ID equal to a network's bridge type means that network`() {
+        // The rig's dummybridge: whoami's network_id is "dummy", the bridge info's protocol.id is "beeper.com/dummy".
+        val result = combineOrigins(
+            tree = emptyMap(),
+            registryNetworks = listOf(aNetwork(networkId = "dummy", name = "Dummy").copy(bridgeType = "beeper.com/dummy")),
+            found = mapOf(room(1) to info("beeper.com/dummy", "Dummy bridge"), room(2) to info("telegram", "Telegram")),
+            manual = emptyMap(),
+        )
+        assertThat(result.badges[room(1)]).isEqualTo(NetworkBadge("dummy", "Dummy", null))
+        assertThat(result.badges[room(2)]?.networkId).isEqualTo("telegram")
+        assertThat(result.networks.map { it.networkId }).containsExactly("dummy", "telegram").inOrder()
+    }
+
+    @Test
     fun `the tree and the bridge info disagreeing is counted, the tree wins`() {
         val result = combineOrigins(
             tree = mapOf(room(1) to whatsapp),

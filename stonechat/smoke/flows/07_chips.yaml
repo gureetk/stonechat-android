@@ -12,6 +12,16 @@ appId: ca.gureet.stonechat.debug
 - tapOn:
     text: "Wait"
     optional: true
+# 06_networks ends on Settings > Networks: go back to the inbox.
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "stonechat-inbox-list"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible:
       id: "stonechat-inbox-list"

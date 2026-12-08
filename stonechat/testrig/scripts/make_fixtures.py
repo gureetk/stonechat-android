@@ -124,12 +124,13 @@ def login_or_register(hs, localpart, password, reg_token):
     return register(hs, localpart, password, reg_token)
 
 
-def bridge_info(bot, network_id, network_name, channel, parent=None):
-    """bridgev2's bridge info, as mautrix-go builds it (bridgev2/portal.go, getBridgeInfo)."""
+def bridge_info(bot, protocol, channel, parent=None):
+    """bridgev2's bridge info, as mautrix-go builds it (bridgev2/portal.go, getBridgeInfo). `protocol` is copied from
+    one of the bridge's own chats, so the fixtures carry the same protocol ID as the real ones."""
     content = {
         "bridgebot": bot,
         "creator": bot,
-        "protocol": {"id": network_id, "displayname": network_name},
+        "protocol": protocol,
         "channel": {"id": channel.lower().replace(" ", "-"), "displayname": channel},
     }
     if parent:
@@ -165,7 +166,8 @@ def state_key_shape(key):
 
 
 def part_0_2(user, bot_actor, space):
-    """M7 Part 0.2: what /state answers for a joined bridged chat. Types and shapes only."""
+    """M7 Part 0.2: what /state answers for a joined bridged chat. Types and shapes only.
+    Returns the `protocol` object of the first `m.bridge` event found, or None."""
     children = bot_actor.must("GET", f"/rooms/{q(space)}/state", what="read the personal space")
     chats = [e["state_key"] for e in children if e.get("type") == "m.space.child" and e.get("content")]
     say(f"Part 0.2: the personal space lists {len(chats)} chats")
@@ -185,8 +187,10 @@ def part_0_2(user, bot_actor, space):
                         f"protocol id {protocol.get('id')!r}, displayname {protocol.get('displayname')!r}, "
                         f"avatar_url {'present' if protocol.get('avatar_url') else 'absent'}, "
                         f"network {'present' if 'network' in event.get('content', {}) else 'absent'}")
-            return
+            bridge_events = [e for e in events if e.get("type") == BRIDGE_TYPE and isinstance(e.get("content", {}).get("protocol"), dict)]
+            return dict(bridge_events[0]["content"]["protocol"]) if bridge_events else None
     say("Part 0.2: no chat state could be read")
+    return None
 
 
 def personal_space(bridge, user_id, token):
@@ -258,10 +262,15 @@ def main():
         raise RigFailure(f"the homeserver refused the appservice masquerade: HTTP {status}: {show(who_bot, 200)}")
     say("the homeserver accepts the appservice token with user_id: the fixtures are made by the bot itself")
 
-    part_0_2(user, bot, space)
+    protocol = part_0_2(user, bot, space)
+    if protocol and protocol.get("id"):
+        say(f"the fixtures copy the bridge's protocol: id {protocol['id']!r}")
+    else:
+        protocol = {"id": network_id, "displayname": network_name}
+        say(f"no bridge info found in the bridge's chats; the fixtures use whoami's network_id {network_id!r}")
 
     def info(channel, parent=None):
-        content = bridge_info(bot_id, network_id, network_name, channel, parent)
+        content = bridge_info(bot_id, protocol, channel, parent)
         key = f"fixture/{content['channel']['id']}"
         return [(BRIDGE_TYPE, key, content), (LEGACY_TYPE, key, content)]
 
@@ -313,7 +322,7 @@ def main():
     other_joins.append((bot_dm, "the bot's direct room"))
 
     # 6. The legacy-shaped chat, outside every space.
-    legacy_content = bridge_info(bot_id, network_id, network_name, LEGACY_CHAT)
+    legacy_content = bridge_info(bot_id, protocol, LEGACY_CHAT)
     legacy = create_room(bot, server, LEGACY_CHAT, info_events=[(LEGACY_TYPE, "fixture/legacy", legacy_content)], invite=[user_id])
     other_joins.append((legacy, LEGACY_CHAT))
 
@@ -363,6 +372,7 @@ def main():
     else:
         lines = {
             "RIG_NETWORK_ID": network_id,
+            "RIG_FIX_PROTOCOL_ID": protocol["id"],
             "RIG_BOT_USER_ID": bot_id,
             "RIG_FIX_COMMUNITY": community,
             "RIG_FIX_COMMUNITY_CHATS": ",".join(community_chats),

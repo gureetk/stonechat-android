@@ -55,8 +55,16 @@ internal const val MAX_NESTED_SPACE_DEPTH = 4
  * room (the nested spaces too) to its network ID; [spaces] lists the nested spaces among them.
  */
 internal data class NestedIndex(
+    /** Chats inside the bots' nested spaces, with their network. */
     val rooms: Map<RoomId, String> = emptyMap(),
+    /** Nested spaces the bots made, followed for chats and accepts. */
     val spaces: Map<RoomId, String> = emptyMap(),
+    /**
+     * Rooms of the login spaces' lists that get no badge: every space (a container, not a chat), and every room whose
+     * creators are known and do not include the network's bot (someone else's room claiming the bridge space as its
+     * parent, which the SDK's space lists include).
+     */
+    val notBadged: Set<RoomId> = emptySet(),
 )
 
 internal data class RegistryConfig(
@@ -560,6 +568,7 @@ internal class DefaultBridgeRegistry(
     private suspend fun computeNested(networks: List<Network>, rooms: Map<RoomId, List<RoomId>>): NestedIndex {
         val nestedRooms = HashMap<RoomId, String>()
         val nestedSpaces = HashMap<RoomId, String>()
+        val notBadged = HashSet<RoomId>()
         var unknown = 0
         var notByBot = 0
         for (network in networks) {
@@ -570,11 +579,21 @@ internal class DefaultBridgeRegistry(
             var frontier = mutableListOf<RoomId>()
             for (login in loginSpaces) {
                 for (child in rooms[login].orEmpty()) {
-                    if (child in visited || gateway.isSpace(child) != true) continue
+                    if (child in visited) continue
+                    val isSpace = gateway.isSpace(child) == true
+                    val byBot = gateway.creators(child)?.contains(bot)
+                    if (!isSpace) {
+                        // A chat in the login space keeps M3's badge, unless someone else made it (a parent claim).
+                        if (byBot == false) {
+                            notBadged += child
+                            notByBot++
+                        }
+                        continue
+                    }
                     visited += child
-                    when (gateway.creators(child)?.contains(bot)) {
+                    notBadged += child
+                    when (byBot) {
                         true -> {
-                            nestedRooms[child] = network.networkId
                             nestedSpaces[child] = network.networkId
                             frontier += child
                         }
@@ -591,10 +610,14 @@ internal class DefaultBridgeRegistry(
                         if (!visited.add(room)) continue
                         when (gateway.creators(room)?.contains(bot)) {
                             true -> {
-                                nestedRooms[room] = network.networkId
-                                if (depth < MAX_NESTED_SPACE_DEPTH && gateway.isSpace(room) == true) {
-                                    nestedSpaces[room] = network.networkId
-                                    next += room
+                                if (gateway.isSpace(room) == true) {
+                                    notBadged += room
+                                    if (depth < MAX_NESTED_SPACE_DEPTH) {
+                                        nestedSpaces[room] = network.networkId
+                                        next += room
+                                    }
+                                } else {
+                                    nestedRooms[room] = network.networkId
                                 }
                             }
                             false -> notByBot++
@@ -609,7 +632,7 @@ internal class DefaultBridgeRegistry(
         if (notByBot > 0 || unknown > 0) {
             Timber.tag(TAG).d("nested spaces: ${nestedRooms.size} rooms kept, $notByBot not made by the bot, $unknown not known yet")
         }
-        return NestedIndex(rooms = nestedRooms, spaces = nestedSpaces)
+        return NestedIndex(rooms = nestedRooms, spaces = nestedSpaces, notBadged = notBadged)
     }
 
     /**
@@ -648,6 +671,8 @@ internal class DefaultBridgeRegistry(
         for ((room, networkId) in nested.rooms) {
             byNetworkId[networkId]?.let { index.putIfAbsent(room, it) }
         }
+        // M7: spaces, and rooms someone other than the bot made, get no badge.
+        nested.notBadged.forEach { index.remove(it) }
         badgesState.value = index
     }
 
@@ -712,5 +737,6 @@ internal fun Whoami.toNetwork(bridgeUrl: String): Network {
         loginFlows = loginFlows,
         logins = logins,
         reachability = BridgeReachability.REACHABLE,
+        bridgeType = beeperBridgeType?.takeIf { it.isNotBlank() },
     )
 }
