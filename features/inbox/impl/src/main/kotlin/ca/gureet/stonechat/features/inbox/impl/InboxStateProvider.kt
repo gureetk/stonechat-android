@@ -8,10 +8,16 @@
 package ca.gureet.stonechat.features.inbox.impl
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import ca.gureet.stonechat.features.inbox.impl.model.InboxChip
+import ca.gureet.stonechat.features.inbox.impl.model.InboxChipSelection
+import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
+import ca.gureet.stonechat.features.inbox.impl.model.InboxNetwork
 import ca.gureet.stonechat.features.inbox.impl.model.InboxPreview
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRowKind
 import ca.gureet.stonechat.features.inbox.impl.model.InboxUnread
+import ca.gureet.stonechat.features.networks.api.ManualTag
+import ca.gureet.stonechat.features.networks.api.OriginSource
 import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.api.acceptdecline.anAcceptDeclineInviteState
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
@@ -20,12 +26,16 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.model.InviteSender
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 /**
  * Preview states: 0 loading, 1 empty, 2 and 3 the row kinds of M5 (split in two so each fits a phone screen),
  * 4 the first rows with the attention dot on the avatar button.
+ * M7: 5 badges (icon, letter, none, long network name; unread, muted and sending with badges), 6 Unread selected,
+ * 7 a network selected, 8 Unread and a network, 9 six networks overflowing the chip row, 10 a filter with no chats,
+ * 11 the long-press sheet.
  */
 class InboxStateProvider : PreviewParameterProvider<InboxState> {
     override val values: Sequence<InboxState>
@@ -35,6 +45,34 @@ class InboxStateProvider : PreviewParameterProvider<InboxState> {
             anInboxState(content = InboxContent.Rows(previewRowsCommon().toImmutableList())),
             anInboxState(content = InboxContent.Rows(previewRowsRare().toImmutableList())),
             anInboxState(content = InboxContent.Rows(previewRowsCommon().toImmutableList()), showAvatarIndicator = true),
+            anInboxState(content = InboxContent.Rows(previewRowsBadges().toImmutableList()), chips = previewChips()),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsBadges().filter { it.unread != InboxUnread.NONE }.toImmutableList()),
+                chips = previewChips(InboxChipSelection(unread = true)),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsBadges().filter { it.network?.networkId == "whatsapp" }.toImmutableList()),
+                chips = previewChips(InboxChipSelection(networkId = "whatsapp")),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(
+                    previewRowsBadges().filter { it.network?.networkId == "whatsapp" && it.unread != InboxUnread.NONE }.toImmutableList()
+                ),
+                chips = previewChips(InboxChipSelection(unread = true, networkId = "whatsapp")),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsBadges().toImmutableList()),
+                chips = previewChips(networks = previewSixNetworks()),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(persistentListOf()),
+                chips = previewChips(InboxChipSelection(unread = true, networkId = "telegram")),
+            ),
+            anInboxState(
+                content = InboxContent.Rows(previewRowsBadges().toImmutableList()),
+                chips = previewChips(),
+                rowMenu = aPreviewRowMenu(),
+            ),
         )
 }
 
@@ -42,6 +80,8 @@ internal fun anInboxState(
     content: InboxContent = InboxContent.Rows(persistentListOf()),
     showAvatarIndicator: Boolean = false,
     hideInviteAvatars: Boolean = false,
+    chips: InboxChips = InboxChips(networks = persistentListOf(), selection = InboxChipSelection()),
+    rowMenu: InboxRowMenu? = null,
 ) = InboxState(
     currentUser = MatrixUser(userId = UserId("@user:example.org"), displayName = "Sam"),
     showAvatarIndicator = showAvatarIndicator,
@@ -49,7 +89,75 @@ internal fun anInboxState(
     hideInviteAvatars = hideInviteAvatars,
     acceptDeclineInviteState = anAcceptDeclineInviteState(),
     snackbarMessage = null,
+    chips = chips,
+    rowMenu = rowMenu,
     eventSink = {},
+)
+
+private val WHATSAPP = InboxNetwork(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = "mxc://example.org/whatsapp")
+private val SIGNAL = InboxNetwork(networkId = "signal", name = "Signal", iconMxcUrl = null)
+private val LONG_NAME = InboxNetwork(networkId = "longname", name = "A bridge with a long network name", iconMxcUrl = null)
+
+internal fun previewNetworks() = persistentListOf(
+    InboxChip(networkId = "whatsapp", name = "WhatsApp"),
+    InboxChip(networkId = "signal", name = "Signal"),
+    InboxChip(networkId = "telegram", name = "Telegram"),
+)
+
+private fun previewSixNetworks() = persistentListOf(
+    InboxChip(networkId = "whatsapp", name = "WhatsApp"),
+    InboxChip(networkId = "signal", name = "Signal"),
+    InboxChip(networkId = "telegram", name = "Telegram"),
+    InboxChip(networkId = "discord", name = "Discord"),
+    InboxChip(networkId = "slack", name = "Slack"),
+    InboxChip(networkId = "longname", name = "A bridge with a long network name"),
+)
+
+internal fun previewChips(
+    selection: InboxChipSelection = InboxChipSelection(),
+    networks: ImmutableList<InboxChip> = previewNetworks(),
+) = InboxChips(networks = networks, selection = selection)
+
+internal fun aPreviewRowMenu(
+    network: InboxNetwork? = WHATSAPP,
+    source: OriginSource? = OriginSource.BRIDGE_INFO,
+    manualTag: ManualTag? = null,
+) = InboxRowMenu(
+    roomId = RoomId("!room21:example.org"),
+    name = "Book club",
+    network = network,
+    source = source,
+    manualTag = manualTag,
+    networkChoices = previewNetworks(),
+)
+
+/**
+ * M7: an icon badge (the preview draws Element's sample image in place of the bridge's icon), letter badges, a chat
+ * with no badge, a long network name, and unread, muted and sending rows with badges.
+ */
+internal fun previewRowsBadges(): List<InboxRow> = listOf(
+    anInboxRow(id = 21, name = "Book club", preview = "Priya: See you on Thursday", time = "9:41 AM", network = WHATSAPP),
+    anInboxRow(
+        id = 22,
+        name = "Alice",
+        preview = "Sounds good!",
+        time = "9:30 AM",
+        isDm = true,
+        network = SIGNAL,
+        unread = InboxUnread(isHighlighted = true, indicatorCount = 3, isIndicatorAccent = true),
+    ),
+    anInboxRow(id = 23, name = "Matrix chat", preview = "Lee: A plain Matrix room has no badge", time = "8:12 AM"),
+    anInboxRow(id = 24, name = "Long network", preview = "Kim: The badge takes the first letter", time = "8:00 AM", network = LONG_NAME),
+    anInboxRow(
+        id = 25,
+        name = "Neighbourhood",
+        preview = "Jo: The market moved to Saturday",
+        time = "Yesterday",
+        isMuted = true,
+        network = WHATSAPP,
+        unread = InboxUnread(isHighlighted = false, indicatorCount = 0, isIndicatorAccent = false),
+    ),
+    anInboxRow(id = 26, name = "Bob", preview = InboxPreview.Sending("On my way"), time = "Mon", isDm = true, network = SIGNAL),
 )
 
 /** Read, unread with a count, unread messages only (dot), marked unread, muted with unread messages, a direct chat. */
@@ -111,6 +219,7 @@ internal fun anInboxRow(
     isMuted: Boolean = false,
     unread: InboxUnread = InboxUnread.NONE,
     inviter: String? = null,
+    network: InboxNetwork? = null,
 ) = anInboxRow(
     id = id,
     name = name,
@@ -121,6 +230,7 @@ internal fun anInboxRow(
     isMuted = isMuted,
     unread = unread,
     inviter = inviter,
+    network = network,
 )
 
 internal fun anInboxRow(
@@ -133,6 +243,7 @@ internal fun anInboxRow(
     isMuted: Boolean = false,
     unread: InboxUnread = InboxUnread.NONE,
     inviter: String? = null,
+    network: InboxNetwork? = null,
 ): InboxRow {
     val roomId = RoomId("!room$id:example.org")
     val inviterId = inviter?.let { UserId("@" + it.lowercase() + ":example.org") }
@@ -158,5 +269,6 @@ internal fun anInboxRow(
             )
         },
         inviteData = if (kind == InboxRowKind.INVITE) InviteData(roomId = roomId, roomName = name ?: roomId.value, isDm = isDm) else null,
+        network = network,
     )
 }

@@ -9,11 +9,15 @@ package ca.gureet.stonechat.features.inbox.impl.datasource
 
 import app.cash.turbine.test
 import ca.gureet.stonechat.features.inbox.impl.FakeDateTimeObserver
+import ca.gureet.stonechat.features.networks.api.NetworkBadge
+import ca.gureet.stonechat.features.networks.test.FakeBridgeRegistry
+import ca.gureet.stonechat.features.networks.test.FakeRoomOrigins
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.androidutils.system.DateTimeObserver
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID_2
@@ -48,6 +52,8 @@ class InboxDataSourceTest {
     private fun TestScope.createDataSource(
         roomListService: RoomListService,
         dateTimeObserver: DateTimeObserver = FakeDateTimeObserver(),
+        roomOrigins: FakeRoomOrigins = FakeRoomOrigins(),
+        bridgeRegistry: FakeBridgeRegistry = FakeBridgeRegistry(),
     ) = InboxDataSource(
         roomListService = roomListService,
         rowFactory = InboxRowFactory(dateFormatter = dateFormatter, roomLatestEventFormatter = FakeRoomLatestEventFormatter()),
@@ -55,6 +61,8 @@ class InboxDataSourceTest {
         notificationSettingsService = FakeNotificationSettingsService(),
         sessionCoroutineScope = backgroundScope,
         dateTimeObserver = dateTimeObserver,
+        roomOrigins = roomOrigins,
+        bridgeRegistry = bridgeRegistry,
     )
 
     @Test
@@ -162,4 +170,62 @@ class InboxDataSourceTest {
         advanceTimeBy(1.seconds)
         subscribe.assertions().isCalledOnce()
     }
+
+    @Test
+    fun `M7 - rows carry their badge, and a new badge updates the row without a rebuild`() = runTest {
+        val roomList = FakeDynamicRoomList(summaries = MutableStateFlow(listOf(aRoomSummary(roomId = A_ROOM_ID), aRoomSummary(roomId = A_ROOM_ID_2))))
+        val origins = FakeRoomOrigins(badges = mapOf(A_ROOM_ID to A_BADGE))
+        val dataSource = createDataSource(FakeRoomListService(createRoomListLambda = { roomList }), roomOrigins = origins)
+        dataSource.rows.test {
+            dataSource.launchIn(backgroundScope)
+            val first = awaitItem()
+            assertThat(first[0].network?.name).isEqualTo("WhatsApp")
+            assertThat(first[1].network).isNull()
+            val built = formatCount
+
+            origins.badges.value = mapOf(A_ROOM_ID to A_BADGE, A_ROOM_ID_2 to A_BADGE)
+            val second = awaitItem()
+            assertThat(second.map { it.network?.networkId }).containsExactly("whatsapp", "whatsapp").inOrder()
+            // The cached rows are reused: only the badge step ran.
+            assertThat(second[0]).isEqualTo(first[0])
+            assertThat(formatCount).isEqualTo(built)
+        }
+    }
+
+    @Test
+    fun `M7 - a management room the registry reports is hidden, and shows again when it is no longer reported`() = runTest {
+        val roomList = FakeDynamicRoomList(summaries = MutableStateFlow(listOf(aRoomSummary(roomId = A_ROOM_ID), aRoomSummary(roomId = A_ROOM_ID_2))))
+        val registry = FakeBridgeRegistry(hiddenRoomIds = setOf(A_ROOM_ID_2))
+        val dataSource = createDataSource(FakeRoomListService(createRoomListLambda = { roomList }), bridgeRegistry = registry)
+        dataSource.rows.test {
+            dataSource.launchIn(backgroundScope)
+            assertThat(awaitItem().map { it.roomId }).containsExactly(A_ROOM_ID)
+            registry.hiddenRoomIds.value = emptySet()
+            assertThat(awaitItem().map { it.roomId }).containsExactly(A_ROOM_ID, A_ROOM_ID_2).inOrder()
+        }
+    }
+
+    @Test
+    fun `M7 - the visible rooms and the next ones are resolved after the pause`() = runTest {
+        val roomIds = (1..30).map { RoomId("!room$it:example.org") }
+        val roomList = FakeDynamicRoomList(summaries = MutableStateFlow(roomIds.map { aRoomSummary(roomId = it) }), pageSize = 20)
+        val origins = FakeRoomOrigins()
+        val dataSource = createDataSource(FakeRoomListService(createRoomListLambda = { roomList }), roomOrigins = origins)
+        dataSource.launchIn(backgroundScope)
+        runCurrent()
+        launch { dataSource.updateVisibleRange(2..5) }
+        advanceTimeBy(1.seconds)
+        // Rooms 2 to 5 shown, and 20 more after them (6 to 25).
+        assertThat(origins.resolveCalls.single()).isEqualTo(roomIds.subList(2, 26))
+    }
+
+    @Test
+    fun `M7 - the filter goes to the room list`() = runTest {
+        val roomList = FakeDynamicRoomList()
+        val dataSource = createDataSource(FakeRoomListService(createRoomListLambda = { roomList }))
+        dataSource.updateFilter(RoomListFilter.Unread)
+        assertThat(roomList.currentFilter.value).isEqualTo(RoomListFilter.Unread)
+    }
 }
+
+private val A_BADGE = NetworkBadge(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = null)

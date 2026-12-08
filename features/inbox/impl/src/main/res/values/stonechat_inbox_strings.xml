@@ -8,4 +8,20 @@
 <resources>
     <string name="stonechat_inbox_new_chat">New chat</string>
     <string name="stonechat_inbox_empty">No chats yet</string>
+    <!-- M7: chips, the empty filter and the long-press sheet. -->
+    <string name="stonechat_inbox_chip_all">All</string>
+    <string name="stonechat_inbox_chip_unread">Unread</string>
+    <string name="stonechat_inbox_filter_empty">No chats match this filter</string>
+    <string name="stonechat_inbox_show_all">Show all</string>
+    <string name="stonechat_inbox_menu_untitled">Chat</string>
+    <string name="stonechat_inbox_menu_network">Network</string>
+    <string name="stonechat_inbox_menu_none">None</string>
+    <string name="stonechat_inbox_menu_source_bridge_info">Detected from the bridge</string>
+    <string name="stonechat_inbox_menu_source_manual">Set by you</string>
+    <string name="stonechat_inbox_menu_source_tree">From the bridge space</string>
+    <string name="stonechat_inbox_menu_detect_again">Detect again</string>
+    <string name="stonechat_inbox_menu_choose_title">Network</string>
+    <string name="stonechat_inbox_menu_automatic">Automatic</string>
+    <string name="stonechat_inbox_menu_automatic_hint">Let Stonechat work it out</string>
+    <string name="stonechat_inbox_menu_choice_none">None (a plain Matrix chat)</string>
 </resources>

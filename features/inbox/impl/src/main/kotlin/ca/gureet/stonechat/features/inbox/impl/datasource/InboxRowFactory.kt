@@ -68,6 +68,9 @@ class InboxRowFactory(
             isMuted = InboxUnreadRules.isMuted(info),
             inviteSender = if (kind == InboxRowKind.INVITE) info.inviter?.toInviteSender() else null,
             inviteData = if (kind == InboxRowKind.INVITE) info.toInviteData() else null,
+            isDirect = info.isDirect,
+            rawName = info.rawName,
+            heroUserIds = info.heroes.map { it.userId }.toImmutableList(),
         )
     }
 
