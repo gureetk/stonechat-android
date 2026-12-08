@@ -56,6 +56,25 @@ internal class SmallJsonFile<T>(
         }
     }
 
+    /** True when the file is there, whether or not it can be read. */
+    suspend fun exists(): Boolean = withContext(ioDispatcher) { file.exists() }
+
+    /**
+     * Renames the file to `<name>.bak`, over an older one, so that the next [write] does not replace data that could
+     * not be read (a newer app's file, or a broken one). True when it was moved.
+     */
+    suspend fun moveAside(): Boolean = withContext(ioDispatcher + NonCancellable) {
+        writeMutex.withLock {
+            try {
+                val aside = File(file.parentFile, "${file.name}.bak")
+                file.exists() && file.renameTo(aside)
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                Timber.tag(TAG).w("${file.name} could not be moved aside: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+    }
+
     /** Takes the value only once it is this write's turn, so that writes queued out of order still leave the newest value. */
     suspend fun write(value: suspend () -> T): Unit = withContext(ioDispatcher + NonCancellable) {
         writeMutex.withLock {

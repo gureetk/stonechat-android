@@ -65,7 +65,8 @@ internal fun deriveWaitHttpClient(bridgeClient: OkHttpClient, waitSeconds: Long 
 }
 
 /** An HTTP status and the answer's body, read in full. The body can hold login secrets, so its text form leaves it out. */
-internal data class HttpAnswer(val code: Int, val body: String) {
+/** [retryAfter] is the `Retry-After` header, as sent (M7: the homeserver state client reads it on a 429). */
+internal data class HttpAnswer(val code: Int, val body: String, val retryAfter: String? = null) {
     override fun toString() = "HttpAnswer(code=$code, body=<${body.length} chars>)"
 }
 
@@ -101,5 +102,5 @@ internal class AnswerTooLargeException(maxBytes: Long) : IOException("answer lon
 private fun readAnswer(response: Response, maxBytes: Long): HttpAnswer {
     val source = response.body.source()
     if (source.request(maxBytes + 1)) throw AnswerTooLargeException(maxBytes)
-    return HttpAnswer(response.code, source.buffer.readUtf8())
+    return HttpAnswer(response.code, source.buffer.readUtf8(), response.header("Retry-After"))
 }

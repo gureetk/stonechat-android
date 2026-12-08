@@ -79,21 +79,21 @@ class BridgeInfoTest {
 
     @Test
     fun `the trust rule accepts the bot's own event on the user's server`() {
-        assertThat(isTrustedBridgeInfo(parseBridgeInfoEvent(event())!!.info, OWN_SERVER)).isTrue()
+        assertThat(passesSenderRule(parseBridgeInfoEvent(event())!!.info, OWN_SERVER)).isTrue()
     }
 
     @Test
     fun `an event sent by someone else than the bot it names is not trusted`() {
         val spoof = parseBridgeInfoEvent(event(sender = "@admin:example.org"))!!.info
-        assertThat(isTrustedBridgeInfo(spoof, OWN_SERVER)).isFalse()
+        assertThat(passesSenderRule(spoof, OWN_SERVER)).isFalse()
     }
 
     @Test
     fun `a bot on another server is not trusted`() {
         val remote = parseBridgeInfoEvent(event(sender = "@whatsappbot:other.example", bridgeBot = "@whatsappbot:other.example"))!!.info
-        assertThat(isTrustedBridgeInfo(remote, OWN_SERVER)).isFalse()
+        assertThat(passesSenderRule(remote, OWN_SERVER)).isFalse()
         // Without a known server name nothing is trusted.
-        assertThat(isTrustedBridgeInfo(parseBridgeInfoEvent(event())!!.info, null)).isFalse()
+        assertThat(passesSenderRule(parseBridgeInfoEvent(event())!!.info, null)).isFalse()
     }
 
     @Test
@@ -141,9 +141,23 @@ class BridgeInfoTest {
         assertThat(choice.candidates.map { it.protocolId }).containsExactly("signal", "whatsapp", "legacy").inOrder()
         assertThat(choice.severalTrusted).isTrue()
         assertThat(choice.untrusted).isEqualTo(0)
-        // At most MAX_BRIDGE_INFO_CANDIDATES.
-        val many = (1..10).map { parseBridgeInfoEvent(event(stateKey = "k$it", protocolId = "p$it"))!! }
+        // At most MAX_BRIDGE_INFO_CANDIDATES, from as many bots.
+        val many = (1..MAX_BRIDGE_INFO_CANDIDATES + 2).map {
+            parseBridgeInfoEvent(event(stateKey = "k$it", sender = "@bot$it:example.org", bridgeBot = "@bot$it:example.org", protocolId = "p$it"))!!
+        }
         assertThat(chooseBridgeInfo(many, OWN_SERVER).candidates).hasSize(MAX_BRIDGE_INFO_CANDIDATES)
+    }
+
+    @Test
+    fun `a user naming themself as the bot in many state keys cannot push the real bot's event out`() {
+        val selfNamed = (1..10).map {
+            parseBridgeInfoEvent(event(stateKey = "a$it", sender = "@mallory:example.org", bridgeBot = "@mallory:example.org", protocolId = "p$it"))!!
+        }
+        val real = parseBridgeInfoEvent(event(stateKey = "z", protocolId = "whatsapp"))!!
+        val choice = chooseBridgeInfo(selfNamed + real, OWN_SERVER)
+        // One per bot and type: Mallory keeps one, the real bot's event stays, and it labels the room.
+        assertThat(choice.candidates.count { it.bridgeBot == UserId("@mallory:example.org") }).isEqualTo(1)
+        assertThat(labelOf(choice.candidates, OWN_SERVER, networks)?.second?.networkId).isEqualTo("whatsapp")
     }
 
     @Test
@@ -168,7 +182,7 @@ class BridgeInfoTest {
     fun `a local user who names themself as bridgebot labels nothing, whatever protocol they claim`() {
         // Sender and bot match and are on the user's own server: the first half of the rule passes...
         val claimsWhatsapp = parseBridgeInfoEvent(event(sender = "@mallory:example.org", bridgeBot = "@mallory:example.org"))!!.info
-        assertThat(isTrustedBridgeInfo(claimsWhatsapp, OWN_SERVER)).isTrue()
+        assertThat(passesSenderRule(claimsWhatsapp, OWN_SERVER)).isTrue()
         // ...but mallory is no network's bot: no known network's badge, and no network of their own.
         assertThat(trustedNetworkOf(claimsWhatsapp, OWN_SERVER, networks)).isNull()
         val claimsNew = parseBridgeInfoEvent(

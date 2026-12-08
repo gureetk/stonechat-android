@@ -18,6 +18,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import timber.log.Timber
+
+private const val TAG = "StonechatOrigins"
 
 internal const val MANUAL_TAGS_FILE_NAME = "stonechat-origin-manual.json"
 internal const val MANUAL_TAGS_FILE_VERSION = 1
@@ -49,6 +52,9 @@ internal class ManualTagStore(
 ) {
     private val mutex = Mutex()
     private var loaded = false
+
+    /** The file was there but not used (unreadable, or another version): it is moved aside before the first write. */
+    private var keepAsideBeforeWrite = false
     private val entries = LinkedHashMap<RoomId, ManualEntry>()
     private val state = MutableStateFlow<Map<RoomId, ManualEntry>>(emptyMap())
 
@@ -81,7 +87,10 @@ internal class ManualTagStore(
         if (!loaded) {
             loaded = true
             // The newest tags are last in the file; at most maxTags of them are kept.
-            file?.read()?.takeIf { it.version == MANUAL_TAGS_FILE_VERSION }?.tags?.takeLast(maxTags)?.forEach { dto ->
+            val read = file?.read()
+            // The user typed these and they cannot be worked out again: a file this version cannot use is kept aside.
+            keepAsideBeforeWrite = read?.version != MANUAL_TAGS_FILE_VERSION && file?.exists() == true
+            read?.takeIf { it.version == MANUAL_TAGS_FILE_VERSION }?.tags?.takeLast(maxTags)?.forEach { dto ->
                 val roomId = dto.roomId.toRoomIdOrNull() ?: return@forEach
                 val tag = when {
                     dto.none -> ManualTag.None
@@ -97,6 +106,9 @@ internal class ManualTagStore(
 
     private suspend fun save() {
         val file = file ?: return
+        if (locked { keepAsideBeforeWrite.also { keepAsideBeforeWrite = false } }) {
+            if (file.moveAside()) Timber.tag(TAG).w("$MANUAL_TAGS_FILE_NAME could not be used: kept as .bak")
+        }
         file.write {
             locked {
                 ManualTagsFileDto(

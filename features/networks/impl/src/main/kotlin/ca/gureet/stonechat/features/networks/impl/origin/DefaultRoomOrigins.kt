@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,18 +38,24 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "StonechatOrigins"
 
+/** Pauses double at most this many times (then [OriginsConfig.maxFailurePauseMs] holds anyway). */
+private const val PAUSE_MAX_DOUBLINGS = 10
+
 internal data class OriginsConfig(
     /** Requests at the same time. */
     val concurrency: Int = 2,
     /** Pause after each request. */
     val pauseMs: Long = 300,
-    /** Failed requests in a row after which no more are made until the app restarts. */
+    /** Failed requests in a row (or [maxRateLimitsInRow] 429s) after which requests pause (second M7 audit). */
     val maxFailuresInRow: Int = 5,
+    /** The first pause. Each pause in a row doubles it, up to [maxFailurePauseMs]; an answer resets it. */
+    val failurePauseMs: Long = 5 * 60_000L,
+    val maxFailurePauseMs: Long = 60 * 60_000L,
     val defaultRateLimitWaitMs: Long = 5_000,
     /** Shortest wait after a 429, also when the server asks for none. */
     val minRateLimitWaitMs: Long = 1_000,
     val maxRateLimitWaitMs: Long = 60_000,
-    /** 429 answers in a row after which no more requests are made until the app restarts. */
+    /** 429 answers in a row after which requests pause, like [maxFailuresInRow] failures. */
     val maxRateLimitsInRow: Int = 10,
     /** Rooms kept waiting from one [RoomOrigins.resolve] call. */
     val maxQueued: Int = 200,
@@ -176,6 +184,15 @@ internal class DefaultRoomOrigins(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val workerStarted = AtomicBoolean(false)
     private val failuresInRow = AtomicInteger(0)
+
+    /**
+     * No request is sent before this time ([clock]) after [OriginsConfig.maxFailuresInRow] failures or
+     * [OriginsConfig.maxRateLimitsInRow] 429s in a row. [detectAgain] ends it, which also wakes a slot waiting on it.
+     */
+    private val pausedUntilMs = MutableStateFlow(0L)
+    private val pausesInRow = AtomicInteger(0)
+
+    /** Only when the request cannot be made at all (no usable base URL or token): nothing is sent until the app restarts. */
     private val stopped = AtomicBoolean(false)
 
     // Counts for the log and the rig report.
@@ -252,6 +269,11 @@ internal class DefaultRoomOrigins(
     }
 
     override suspend fun detectAgain(roomId: RoomId) {
+        // The user asked: a pause after failures ends now (a 429's own wait still holds).
+        if (pausedUntilMs.value > clock()) {
+            pausedUntilMs.value = 0L
+            Timber.tag(TAG).i("bridge info pause ended by Detect again")
+        }
         manual.remove(roomId)
         store.forget(roomId)
         synchronized(queueLock) {
@@ -318,7 +340,8 @@ internal class DefaultRoomOrigins(
      * bridge info answer is not skipped here: [checkRoom] asks again once that answer has expired.
      */
     private fun isLabelledElsewhere(roomId: RoomId, origins: Origins): Boolean =
-        roomId in manual.tags.value || origins.sources[roomId] == OriginSource.TREE || origins.sources[roomId] == OriginSource.MANUAL
+        // The manual tags themselves, not the combined sources, which lag behind a tag just removed (second audit, L1).
+        roomId in manual.tags.value || origins.sources[roomId] == OriginSource.TREE
 
     /** Asks about one room, unless a cheaper answer exists. */
     private suspend fun checkRoom(roomId: RoomId): CheckOutcome {
@@ -334,12 +357,7 @@ internal class DefaultRoomOrigins(
             skippedByCreators.incrementAndGet()
             return CheckOutcome.SKIPPED
         }
-        // After a 429 every slot waits, not only the one that got it.
-        while (true) {
-            val wait = rateLimitedUntilMs.get() - clock()
-            if (wait <= 0) break
-            delay(wait)
-        }
+        waitWhilePaused()
         if (stopped.get()) return CheckOutcome.SKIPPED
         requests.incrementAndGet()
         val answer = reader.bridgeInfoEvents(roomId)
@@ -347,7 +365,7 @@ internal class DefaultRoomOrigins(
         val now = clock()
         when (answer) {
             is StateAnswer.Events -> {
-                failuresInRow.set(0)
+                answered()
                 val parsed = answer.events.mapNotNull(::parseBridgeInfoEvent)
                 val choice = chooseBridgeInfo(parsed, ownServerName)
                 if (choice.untrusted > 0) Timber.tag(TAG).i("${choice.untrusted} bridge info events failed the trust rule")
@@ -358,7 +376,7 @@ internal class DefaultRoomOrigins(
                 store.put(roomId, OriginCheck(choice.candidates, now, now + ttl.inWholeMilliseconds))
             }
             StateAnswer.NotReadable -> {
-                failuresInRow.set(0)
+                answered()
                 noneCount.incrementAndGet()
                 store.put(roomId, OriginCheck(emptyList(), now, now + NOT_READABLE_TTL.inWholeMilliseconds))
             }
@@ -366,8 +384,8 @@ internal class DefaultRoomOrigins(
                 val wait = (answer.retryAfterMs ?: config.defaultRateLimitWaitMs).coerceIn(config.minRateLimitWaitMs, config.maxRateLimitWaitMs)
                 rateLimitedUntilMs.accumulateAndGet(now + wait) { a, b -> maxOf(a, b) }
                 if (rateLimitsInRow.incrementAndGet() >= config.maxRateLimitsInRow) {
-                    stop()
-                    return CheckOutcome.ASKED
+                    rateLimitsInRow.set(0)
+                    pause("${config.maxRateLimitsInRow} rate limits")
                 }
                 return CheckOutcome.RATE_LIMITED
             }
@@ -376,7 +394,10 @@ internal class DefaultRoomOrigins(
             }
             is StateAnswer.Failed -> {
                 Timber.tag(TAG).w("bridge info request failed: ${answer.status?.let { "HTTP $it" } ?: "no answer"}")
-                if (failuresInRow.incrementAndGet() >= config.maxFailuresInRow) stop()
+                if (failuresInRow.incrementAndGet() >= config.maxFailuresInRow) {
+                    failuresInRow.set(0)
+                    pause("${config.maxFailuresInRow} failures")
+                }
             }
             StateAnswer.NotSent -> stop()
             // Not a room ID that can go into the URL. Nothing was sent; the room is left alone for this run.
@@ -387,6 +408,30 @@ internal class DefaultRoomOrigins(
             }
         }
         return CheckOutcome.ASKED
+    }
+
+    /** After a 429 every slot waits, not only the one that got it; after failures, every slot waits for the pause. */
+    private suspend fun waitWhilePaused() {
+        while (true) {
+            val pausedUntil = pausedUntilMs.value
+            val wait = maxOf(rateLimitedUntilMs.get(), pausedUntil) - clock()
+            if (wait <= 0) return
+            // Ends early when the pause is lowered ([detectAgain]).
+            withTimeoutOrNull(wait) { pausedUntilMs.first { it < pausedUntil } }
+        }
+    }
+
+    private fun answered() {
+        failuresInRow.set(0)
+        pausesInRow.set(0)
+    }
+
+    /** Pauses every request, for longer each time in a row (second M7 audit: no longer a stop for the whole run). */
+    private fun pause(why: String) {
+        val doublings = pausesInRow.getAndIncrement().coerceAtMost(PAUSE_MAX_DOUBLINGS)
+        val pauseMs = (config.failurePauseMs shl doublings).coerceAtMost(config.maxFailurePauseMs)
+        pausedUntilMs.value = maxOf(pausedUntilMs.value, clock() + pauseMs)
+        Timber.tag(TAG).w("bridge info requests paused for ${pauseMs / 1_000} s after $why")
     }
 
     private fun stop() {

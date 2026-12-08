@@ -10,6 +10,7 @@ package ca.gureet.stonechat.features.networks.impl.origin
 import ca.gureet.stonechat.features.networks.impl.client.AccessTokenProvider
 import ca.gureet.stonechat.features.networks.impl.discovery.isUnsafePathSegment
 import ca.gureet.stonechat.features.networks.impl.http.AnswerTooLargeException
+import ca.gureet.stonechat.features.networks.impl.http.HttpAnswer
 import ca.gureet.stonechat.features.networks.impl.http.awaitAnswer
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -132,7 +133,7 @@ internal class HomeserverStateClient(
             return when (answer.code) {
                 200 -> parseEvents(answer.body)
                 403, 404 -> StateAnswer.NotReadable
-                429 -> StateAnswer.RateLimited(retryAfterMs(answer.body))
+                429 -> StateAnswer.RateLimited(retryAfterMs(answer))
                 else -> StateAnswer.Failed(status = answer.code)
             }
         }
@@ -159,12 +160,22 @@ internal class HomeserverStateClient(
         null
     }
 
-    private fun retryAfterMs(body: String): Long? = try {
-        ((json.parseToJsonElement(body) as? JsonObject)?.get("retry_after_ms") as? JsonPrimitive)?.longOrNull
-    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-        null
+    /**
+     * The wait a 429 asks for: the `Retry-After` header in seconds (Matrix 1.10 prefers it, and a rate limiting proxy
+     * sends only that), else the body's older `retry_after_ms`. An HTTP date in the header is not read.
+     */
+    private fun retryAfterMs(answer: HttpAnswer): Long? {
+        answer.retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.let { return it.coerceAtMost(MAX_RETRY_AFTER_SECONDS) * 1_000 }
+        return try {
+            ((json.parseToJsonElement(answer.body) as? JsonObject)?.get("retry_after_ms") as? JsonPrimitive)?.longOrNull
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            null
+        }
     }
 }
+
+/** A `Retry-After` larger than a day is read as a day (the caller caps the wait much lower anyway). */
+private const val MAX_RETRY_AFTER_SECONDS = 86_400L
 
 internal fun isAllowedBase(url: HttpUrl, allowCleartext: Boolean): Boolean {
     if (!url.isHttps && !allowCleartext) return false

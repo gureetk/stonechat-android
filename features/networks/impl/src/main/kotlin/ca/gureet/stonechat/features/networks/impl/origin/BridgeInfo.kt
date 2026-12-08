@@ -20,8 +20,8 @@ internal const val LEGACY_BRIDGE_INFO_TYPE = "uk.half-shot.bridge"
 internal const val MAX_BRIDGE_TEXT_LENGTH = 32
 internal const val MAX_ICON_URL_LENGTH = 512
 
-/** Bridge info events kept for one room (one per bridge and type, at most). */
-internal const val MAX_BRIDGE_INFO_CANDIDATES = 4
+/** Bridge info events kept for one room: one per bot and type ([chooseBridgeInfo]), and at most this many. */
+internal const val MAX_BRIDGE_INFO_CANDIDATES = 8
 
 /**
  * What a room's bridge info event says, after [parseBridgeInfoEvent] cleaned it. Shapes read in mautrix-go
@@ -29,7 +29,10 @@ internal const val MAX_BRIDGE_INFO_CANDIDATES = 4
  * community, a Discord category), present only when the chat has a parent.
  */
 internal data class BridgeInfo(
-    /** `protocol.id`: the network's ID, the key of a network (the same value as `whoami`'s `network_id`). */
+    /**
+     * `protocol.id`: names the network. bridgev2 puts its bridge type here (the rig's bridge: `beeper.com/dummy`), which
+     * can differ from `whoami`'s `network_id` (`dummy`); [trustedNetworkOf] accepts either.
+     */
     val protocolId: String,
     val protocolName: String?,
     val protocolIconMxc: String?,
@@ -88,7 +91,7 @@ internal fun parseBridgeInfoEvent(event: JsonObject): BridgeInfoEvent? {
  * This alone is not enough: on a server with other users, any of them can name themself as `bridgebot` in their own
  * room. [trustedNetworkOf] adds the second half.
  */
-internal fun isTrustedBridgeInfo(info: BridgeInfo, ownServerName: String?): Boolean {
+internal fun passesSenderRule(info: BridgeInfo, ownServerName: String?): Boolean {
     if (ownServerName.isNullOrEmpty()) return false
     if (info.sender != info.bridgeBot) return false
     if (info.bridgeBot.domainName != ownServerName) return false
@@ -98,12 +101,12 @@ internal fun isTrustedBridgeInfo(info: BridgeInfo, ownServerName: String?): Bool
 /**
  * The whole trust rule, checked against the registry's networks as they are now, every time the badges are computed
  * (so a registry that loads or refreshes later still counts, and a cached answer is checked again). An event labels a
- * room only when it passes [isTrustedBridgeInfo] and its `bridgebot` is the bot of a network in [networks] (a bridge
+ * room only when it passes [passesSenderRule] and its `bridgebot` is the bot of a network in [networks] (a bridge
  * the user's homeserver lists and that answered with the user's token), and its `protocol.id` is that network's
  * `network_id` or bridge type. Returns that network, or null: a bot the registry does not know labels nothing.
  */
 internal fun trustedNetworkOf(info: BridgeInfo, ownServerName: String?, networks: List<Network>): Network? {
-    if (!isTrustedBridgeInfo(info, ownServerName)) return null
+    if (!passesSenderRule(info, ownServerName)) return null
     return networks.firstOrNull { network ->
         network.botUserId == info.bridgeBot && (info.protocolId == network.networkId || info.protocolId == network.bridgeType)
     }
@@ -121,8 +124,9 @@ internal fun labelOf(candidates: List<BridgeInfo>, ownServerName: String?, netwo
 /** What [chooseBridgeInfo] found in a room's state. */
 internal data class BridgeInfoChoice(
     /**
-     * The events that passed [isTrustedBridgeInfo], best first: [BRIDGE_INFO_TYPE] before [LEGACY_BRIDGE_INFO_TYPE], then
-     * by state key, the same content kept once, at most [MAX_BRIDGE_INFO_CANDIDATES]. Empty when none passed.
+     * The events that passed [passesSenderRule], best first: [BRIDGE_INFO_TYPE] before [LEGACY_BRIDGE_INFO_TYPE], then
+     * by state key, one per bot and type, the same content kept once, at most [MAX_BRIDGE_INFO_CANDIDATES]. Empty when
+     * none passed.
      */
     val candidates: List<BridgeInfo>,
     /** Events that failed the trust rule. Counted for the log, never logged themselves. */
@@ -132,14 +136,18 @@ internal data class BridgeInfoChoice(
 )
 
 /**
- * Keeps the events of a room that pass [isTrustedBridgeInfo], in order of preference. Which one labels the room is
+ * Keeps the events of a room that pass [passesSenderRule], in order of preference. Which one labels the room is
  * decided later by [labelOf], against the registry as it is then: an event whose bot the registry does not know is
  * skipped there, so it can neither take a known network's badge nor hide a known bot's legacy event.
  */
 internal fun chooseBridgeInfo(events: List<BridgeInfoEvent>, ownServerName: String?): BridgeInfoChoice {
-    val trusted = events.filter { isTrustedBridgeInfo(it.info, ownServerName) }
-    val ordered = trusted.filter { it.type == BRIDGE_INFO_TYPE }.sortedBy { it.stateKey } +
-        trusted.filter { it.type == LEGACY_BRIDGE_INFO_TYPE }.sortedBy { it.stateKey }
+    val trusted = events.filter { passesSenderRule(it.info, ownServerName) }
+    // One event per bot and type, so that a user who names themself as the bot in many state keys cannot push the real
+    // bot's event out of the cap (second M7 audit).
+    val ordered = (
+        trusted.filter { it.type == BRIDGE_INFO_TYPE }.sortedBy { it.stateKey } +
+            trusted.filter { it.type == LEGACY_BRIDGE_INFO_TYPE }.sortedBy { it.stateKey }
+        ).distinctBy { it.info.bridgeBot to it.type }
     return BridgeInfoChoice(
         candidates = ordered.map { it.info }.distinct().take(MAX_BRIDGE_INFO_CANDIDATES),
         untrusted = events.size - trusted.size,

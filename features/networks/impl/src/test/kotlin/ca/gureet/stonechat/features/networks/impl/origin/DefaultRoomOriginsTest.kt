@@ -237,7 +237,7 @@ class DefaultRoomOriginsTest {
     }
 
     @Test
-    fun `five failures in a row stop the requests for this run, and failures are not cached`() = runTest {
+    fun `five failures in a row pause the requests, failures are not cached, and requests go on after the pause`() = runTest {
         val origins = origins()
         answer = { StateAnswer.Failed(500) }
         val rooms = (1..8).map { bridgedRoom(it) }
@@ -247,6 +247,50 @@ class DefaultRoomOriginsTest {
         assertThat(asked.size).isIn(5..6)
         rooms.forEach { assertThat(store.check(it)).isNull() }
         val before = asked.size
+        origins.resolve(rooms)
+        settle()
+        assertThat(asked.size).isEqualTo(before)
+        // The first pause is 5 minutes (second M7 audit: no longer a stop for the whole run).
+        answer = { StateAnswer.Events(listOf(BridgeInfoFixtures.event())) }
+        testScheduler.advanceTimeBy(5 * 60_000L)
+        settle()
+        rooms.forEach { assertThat(store.check(it)).isNotNull() }
+    }
+
+    @Test
+    fun `pauses in a row grow, and detect again ends a pause`() = runTest {
+        val origins = origins(OriginsConfig(pauseMs = 10, maxFailuresInRow = 2))
+        answer = { StateAnswer.Failed(null) }
+        val rooms = (1..20).map { bridgedRoom(it) }
+        origins.resolve(rooms)
+        settle()
+        val first = asked.size
+        testScheduler.advanceTimeBy(5 * 60_000L)
+        settle()
+        val second = asked.size
+        assertThat(second).isGreaterThan(first)
+        // The second pause is 10 minutes: 5 minutes on, nothing more was asked.
+        testScheduler.advanceTimeBy(5 * 60_000L)
+        settle()
+        assertThat(asked.size).isEqualTo(second)
+        // The user asks: the pause ends at once.
+        answer = { StateAnswer.Events(listOf(BridgeInfoFixtures.event())) }
+        origins.detectAgain(rooms.last())
+        settle()
+        assertThat(store.check(rooms.last())).isNotNull()
+    }
+
+    @Test
+    fun `a request that cannot be sent stops the requests for the run`() = runTest {
+        val origins = origins()
+        answer = { StateAnswer.NotSent }
+        val rooms = (1..4).map { bridgedRoom(it) }
+        origins.resolve(rooms)
+        settle()
+        val before = asked.size
+        assertThat(before).isIn(1..2)
+        answer = { StateAnswer.Events(listOf(BridgeInfoFixtures.event())) }
+        testScheduler.advanceTimeBy(2 * 60 * 60_000L)
         origins.resolve(rooms)
         settle()
         assertThat(asked.size).isEqualTo(before)
@@ -396,7 +440,7 @@ class DefaultRoomOriginsTest {
     }
 
     @Test
-    fun `429 answers in a row stop the requests for this run`() = runTest {
+    fun `429 answers in a row pause the requests, which then go on`() = runTest {
         answer = { StateAnswer.RateLimited(retryAfterMs = 0) }
         val origins = origins(OriginsConfig(pauseMs = 10, maxRateLimitsInRow = 3))
         val rooms = (1..4).map { bridgedRoom(it) }
@@ -407,6 +451,10 @@ class DefaultRoomOriginsTest {
         origins.resolve(rooms)
         settle()
         assertThat(asked).hasSize(3)
+        answer = { StateAnswer.Events(listOf(BridgeInfoFixtures.event())) }
+        testScheduler.advanceTimeBy(5 * 60_000L)
+        settle()
+        rooms.forEach { assertThat(store.check(it)).isNotNull() }
     }
 
     @Test

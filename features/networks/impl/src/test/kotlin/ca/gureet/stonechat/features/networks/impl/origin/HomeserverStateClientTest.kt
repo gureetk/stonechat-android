@@ -179,6 +179,13 @@ class HomeserverStateClientTest {
         assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(1234))
         server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
         assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(null))
+        // Second M7 audit: the Retry-After header (seconds) wins over the body; a date or junk falls back to the body.
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "7").setBody("""{"retry_after_ms":1234}"""))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(7_000))
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT").setBody("{}"))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(null))
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "-3").setBody("""{"retry_after_ms":1234}"""))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(1234))
     }
 
     @Test

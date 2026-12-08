@@ -98,4 +98,21 @@ class ManualTagStoreTest {
             room(5), ManualEntry(ManualTag.None),
         )
     }
+
+    @Test
+    fun `a file this version cannot use is kept aside before the first write, not overwritten`() = runBlocking<Unit> {
+        val newer = """{"version":2,"tags":[{"room":"!room1:example.org","none":true}]}"""
+        file().writeText(newer)
+        val store = aStore().apply { load() }
+        assertThat(store.tags.value).isEmpty()
+        // Nothing written yet: the file is left as it was.
+        assertThat(file().readText()).isEqualTo(newer)
+        store.set(room(2), ManualEntry(ManualTag.None))
+        assertThat(File(temporaryFolder.root, "$MANUAL_TAGS_FILE_NAME.bak").readText()).isEqualTo(newer)
+        assertThat(aStore().apply { load() }.tags.value.keys).containsExactly(room(2))
+        // A file it can read is simply rewritten, with no copy.
+        File(temporaryFolder.root, "$MANUAL_TAGS_FILE_NAME.bak").delete()
+        aStore().apply { set(room(3), ManualEntry(ManualTag.None)) }
+        assertThat(File(temporaryFolder.root, "$MANUAL_TAGS_FILE_NAME.bak").exists()).isFalse()
+    }
 }
