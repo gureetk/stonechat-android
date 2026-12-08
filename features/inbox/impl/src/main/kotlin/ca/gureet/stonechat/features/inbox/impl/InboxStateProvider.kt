@@ -17,9 +17,13 @@ import ca.gureet.stonechat.features.inbox.impl.model.InboxPreview
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRowKind
 import ca.gureet.stonechat.features.inbox.impl.model.InboxUnread
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchState
+import ca.gureet.stonechat.features.inbox.impl.search.anInboxSearchState
 import ca.gureet.stonechat.features.networks.api.ManualTag
 import ca.gureet.stonechat.features.networks.api.OriginSource
 import io.element.android.features.invite.api.InviteData
+import io.element.android.features.leaveroom.api.LeaveRoomEvent
+import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -101,6 +105,7 @@ internal fun anInboxState(
     banner: InboxBanner? = null,
     requests: InboxRequests? = null,
     favourites: ImmutableList<InboxRow> = persistentListOf(),
+    search: InboxSearchState = anInboxSearchState(isActive = false),
 ) = InboxState(
     currentUser = MatrixUser(userId = UserId("@user:example.org"), displayName = "Sam"),
     showAvatarIndicator = showAvatarIndicator,
@@ -111,8 +116,15 @@ internal fun anInboxState(
     banner = banner,
     requests = requests,
     favourites = favourites,
+    search = search,
+    leaveRoomState = aPreviewLeaveRoomState(),
     eventSink = {},
 )
+
+/** M8b: Element's leave state, which draws nothing until a leave starts. */
+internal fun aPreviewLeaveRoomState(): LeaveRoomState = object : LeaveRoomState {
+    override val eventSink: (LeaveRoomEvent) -> Unit = {}
+}
 
 /**
  * M8a: up to eight favourites: unread ones with the dot (the first, a direct chat, and the sixth), badges (icon and
@@ -169,13 +181,22 @@ internal fun aPreviewRowMenu(
     network: InboxNetwork? = WHATSAPP,
     source: OriginSource? = OriginSource.BRIDGE_INFO,
     manualTag: ManualTag? = null,
+    name: String = "Book club",
+    hasNewContent: Boolean = false,
+    isFavorite: Boolean = false,
+    isMuted: Boolean = false,
+    isDm: Boolean = false,
 ) = InboxRowMenu(
     roomId = RoomId("!room21:example.org"),
-    name = "Book club",
+    name = name,
     network = network,
     source = source,
     manualTag = manualTag,
     networkChoices = previewNetworks(),
+    hasNewContent = hasNewContent,
+    isFavorite = isFavorite,
+    isMuted = isMuted,
+    isDm = isDm,
 )
 
 /**
@@ -315,5 +336,7 @@ internal fun anInboxRow(
         },
         inviteData = if (kind == InboxRowKind.INVITE) InviteData(roomId = roomId, roomName = name ?: roomId.value, isDm = isDm) else null,
         network = network,
+        // M8b: an unread row has new content (the sheet and the swipe then offer "Mark as read").
+        hasNewContent = kind == InboxRowKind.CHAT && (unread.isHighlighted || unread.indicatorCount != null),
     )
 }

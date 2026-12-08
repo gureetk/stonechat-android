@@ -98,6 +98,23 @@ def room_name(hs, token, room_id):
     return resp.get("name", "") if status == 200 and isinstance(resp, dict) else ""
 
 
+def search_fragment(names):
+    """M8b: the shortest part (3 characters or more, letters and digits only) of the first name that no other name holds,
+    ignoring case, for 09_search to type. Maestro's inputText does not type spaces reliably (CI: "l f" arrived as
+    " fl"), so a part never holds one. '' (the flow then skips the results) when the first chat has no such part."""
+    if not names or not names[0]:
+        return ""
+    first, others = names[0], [n.casefold() for n in names[1:] if n]
+    for length in range(3, len(first) + 1):
+        for start in range(0, len(first) - length + 1):
+            part = first[start:start + length]
+            if not part.isalnum():
+                continue
+            if not any(part.casefold() in other for other in others):
+                return part
+    return ""
+
+
 def make_request(hs, password, reg_token, invitee_id):
     """M8a: registers the user "asker", who makes a room and invites the smoker to it. Returns the room's name."""
     token, _ = register(hs, "asker", password, reg_token)
@@ -185,6 +202,10 @@ def main():
         lines.append(f"SMOKE_CHAT{i}={regex_escape(n)}")
     lines.append(f"SMOKE_FAVOURITE_CHAT={regex_escape(chat_names[0])}")
     lines.append(f"SMOKE_REQUEST_CHAT={regex_escape(request_name)}")
+    # M8b: typed into the search field as it is (not a pattern), so it is not escaped.
+    fragment = search_fragment(chat_names)
+    lines.append(f"SMOKE_SEARCH_FRAGMENT={fragment}")
+    say(f"search fragment for the first chat: {fragment!r}")
     if args.with_invitee:
         lines.append("SMOKE_INVITEE_USERNAME=invitee")
         # An invited user cannot read the space's state, but the test bridge names every login's space from the

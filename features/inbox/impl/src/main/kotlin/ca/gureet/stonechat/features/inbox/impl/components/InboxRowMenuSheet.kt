@@ -35,24 +35,55 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
+import io.element.android.libraries.designsystem.theme.components.ListItemStyle
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
-/** An item of the row sheet. M8 adds mark read or unread, favourite, mute and leave here. */
+/** An item of the row sheet. */
 @Immutable
 internal sealed interface InboxRowMenuItem {
+    // M8b: Element's room list menu (read or unread, favourite, leave) and its room details' mute.
+    data object MarkAsRead : InboxRowMenuItem
+    data object MarkAsUnread : InboxRowMenuItem
+
+    /** A switch, as in Element: it does not close the sheet. */
+    data object Favourite : InboxRowMenuItem
+    data object Mute : InboxRowMenuItem
+    data object Unmute : InboxRowMenuItem
+
     /** The chat's network, and where it came from. Opens the network choice. */
     data object Network : InboxRowMenuItem
 
     /** Forget the tag and the stored answer, and ask the bridge info again. */
     data object DetectAgain : InboxRowMenuItem
+
+    /** Element's leave flow, with its confirmation. */
+    data object Leave : InboxRowMenuItem
 }
 
+/** M8b: read or unread, favourite, mute or unmute, Network (and Detect again), Leave last as in Element. */
 internal fun InboxRowMenu.items(): ImmutableList<InboxRowMenuItem> = buildList {
+    add(if (hasNewContent) InboxRowMenuItem.MarkAsRead else InboxRowMenuItem.MarkAsUnread)
+    add(InboxRowMenuItem.Favourite)
+    add(if (isMuted) InboxRowMenuItem.Unmute else InboxRowMenuItem.Mute)
     add(InboxRowMenuItem.Network)
     if (canDetectAgain) add(InboxRowMenuItem.DetectAgain)
+    add(InboxRowMenuItem.Leave)
 }.toImmutableList()
+
+/** M8b: the event an item sends, or null for the Network item (which opens the choice in the sheet). */
+internal fun InboxRowMenu.eventFor(item: InboxRowMenuItem): InboxEvent? = when (item) {
+    InboxRowMenuItem.MarkAsRead -> InboxEvent.MarkAsRead(roomId)
+    InboxRowMenuItem.MarkAsUnread -> InboxEvent.MarkAsUnread(roomId)
+    InboxRowMenuItem.Favourite -> InboxEvent.SetFavourite(roomId, isFavourite = !isFavorite)
+    InboxRowMenuItem.Mute -> InboxEvent.SetMuted(roomId, isMuted = true)
+    InboxRowMenuItem.Unmute -> InboxEvent.SetMuted(roomId, isMuted = false)
+    InboxRowMenuItem.Network -> null
+    InboxRowMenuItem.DetectAgain -> InboxEvent.DetectAgain(roomId)
+    InboxRowMenuItem.Leave -> InboxEvent.LeaveRoom(roomId, needsConfirmation = true)
+}
 
 /**
  * M7: the long-press sheet of a chat row, in Element's bottom sheet, with the network choice in Element's single choice
@@ -73,10 +104,8 @@ internal fun InboxRowMenuSheet(
             menu = menu,
             items = menu.items(),
             onItemClick = { item ->
-                when (item) {
-                    InboxRowMenuItem.Network -> choosing = true
-                    InboxRowMenuItem.DetectAgain -> eventSink(InboxEvent.DetectAgain(menu.roomId))
-                }
+                val event = menu.eventFor(item)
+                if (event == null) choosing = true else eventSink(event)
             },
         )
     }
@@ -92,7 +121,7 @@ internal fun InboxRowMenuSheet(
     }
 }
 
-/** The sheet's items, kept apart from the sheet so M8 can add to the list. */
+/** The sheet's items. */
 @Composable
 internal fun ColumnScope.InboxRowMenuContent(
     menu: InboxRowMenu,
@@ -101,6 +130,53 @@ internal fun ColumnScope.InboxRowMenuContent(
 ) {
     items.forEach { item ->
         when (item) {
+            InboxRowMenuItem.MarkAsRead -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_READ),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.MarkAsRead())),
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(CommonStrings.action_mark_as_read))
+            }
+            InboxRowMenuItem.MarkAsUnread -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_READ),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.MarkAsUnread())),
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(R.string.stonechat_inbox_menu_mark_unread))
+            }
+            // Element's favourite item: the label and icon say the current state, the switch toggles it.
+            InboxRowMenuItem.Favourite -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_FAVOURITE),
+                leadingContent = ListItemContent.Icon(
+                    IconSource.Vector(if (menu.isFavorite) CompoundIcons.FavouriteSolid() else CompoundIcons.Favourite())
+                ),
+                trailingContent = ListItemContent.Switch(checked = menu.isFavorite),
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(if (menu.isFavorite) CommonStrings.common_favourited else CommonStrings.common_favourite))
+            }
+            InboxRowMenuItem.Mute -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_MUTE),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.NotificationsOff())),
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(CommonStrings.common_mute))
+            }
+            InboxRowMenuItem.Unmute -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_MUTE),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Notifications())),
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(CommonStrings.common_unmute))
+            }
+            InboxRowMenuItem.Leave -> ListItem(
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_LEAVE),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Leave())),
+                style = ListItemStyle.Destructive,
+                onClick = { onItemClick(item) },
+            ) {
+                Text(stringResource(if (menu.isDm) CommonStrings.action_leave_conversation else CommonStrings.action_leave_room))
+            }
             InboxRowMenuItem.Network -> ListItem(
                 modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.ROW_MENU_NETWORK),
                 leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.WebBrowser())),
@@ -188,7 +264,10 @@ internal fun InboxRowMenuChoicePreview() = ElementPreview {
     InboxRowMenuSheet(menu = aPreviewRowMenu(), eventSink = {}, initialChoosing = true)
 }
 
-/** The sheet for a chat tagged "none" by the user, and for one the space tree labels. */
+/**
+ * The sheet for a chat tagged "none" by the user, and for one the space tree labels. M8b: then a read chat, an unread
+ * favourite and a muted direct chat.
+ */
 @PreviewsDayNight
 @Composable
 internal fun InboxRowMenuSheetPreview(@PreviewParameter(InboxRowMenuProvider::class) menu: InboxRowMenu) = ElementPreview {
@@ -201,5 +280,8 @@ internal class InboxRowMenuProvider : PreviewParameterProvider<InboxRowMenu> {
             aPreviewRowMenu(network = null, source = null, manualTag = ManualTag.None),
             aPreviewRowMenu(source = OriginSource.TREE),
             aPreviewRowMenu(network = null, source = null),
+            aPreviewRowMenu(source = OriginSource.TREE, hasNewContent = false),
+            aPreviewRowMenu(hasNewContent = true, isFavorite = true),
+            aPreviewRowMenu(name = "Alice", source = OriginSource.MANUAL, manualTag = ManualTag.Network("whatsapp"), isMuted = true, isDm = true),
         )
 }

@@ -34,4 +34,14 @@ sealed interface InboxEvent {
     // banners' buttons are these events. A security banner's dismissal lasts until the app restarts, as in Element.
     data class DismissBanner(val banner: InboxBanner) : InboxEvent
     data class BannerAction(val banner: InboxBanner) : InboxEvent
+
+    // M8b: the sheet's actions (and the swipe's, which is MarkAsRead or MarkAsUnread). Each one but the favourite switch
+    // closes the sheet first, as in Element; a failure shows a snackbar.
+    data class MarkAsRead(val roomId: RoomId) : InboxEvent
+    data class MarkAsUnread(val roomId: RoomId) : InboxEvent
+    data class SetFavourite(val roomId: RoomId, val isFavourite: Boolean) : InboxEvent
+    data class SetMuted(val roomId: RoomId, val isMuted: Boolean) : InboxEvent
+
+    /** Element's leave flow. [needsConfirmation] is false only after the user picked new owners to leave a room they own. */
+    data class LeaveRoom(val roomId: RoomId, val needsConfirmation: Boolean = true) : InboxEvent
 }

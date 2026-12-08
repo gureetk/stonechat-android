@@ -6,6 +6,7 @@
 # T1 step 2: get through the first-run screens after sign-in, as far as the real screens allow.
 # A new account has no other device and no recovery key, so the verification screen is expected to
 # offer only "Can't confirm?", which leads to resetting the digital identity.
+# M8b: the inbox's pill says "Search" (its hint) where it said "Chats"; that word stands for the inbox in the waits below.
 appId: ca.gureet.stonechat.debug
 ---
 # A slow emulator can show "isn't responding" (seen in round 3). Wait for the app.
@@ -18,15 +19,15 @@ appId: ca.gureet.stonechat.debug
 - repeat:
     times: 5
     while:
-      notVisible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*|Error"
+      notVisible: "Confirm your digital identity|Search|Help improve.*|Allow notifications.*|Error"
     commands:
       - tapOn:
           text: "Wait"
           optional: true
       - extendedWaitUntil:
-          visible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*|Error|.*isn't responding.*"
+          visible: "Confirm your digital identity|Search|Help improve.*|Allow notifications.*|Error|.*isn't responding.*"
           timeout: 120000
-- assertVisible: "Confirm your digital identity|Chats|Help improve.*|Allow notifications.*|Error"
+- assertVisible: "Confirm your digital identity|Search|Help improve.*|Allow notifications.*|Error"
 - runFlow:
     when:
       visible: "Confirm your digital identity"
@@ -49,7 +50,7 @@ appId: ca.gureet.stonechat.debug
       - tapOn: "Reset identity"
       # What follows a reset is not known. Wait for whichever screen comes next.
       - extendedWaitUntil:
-          visible: "Done|Help improve.*|Chats|Allow notifications.*|Device verified"
+          visible: "Done|Help improve.*|Search|Allow notifications.*|Device verified"
           timeout: 120000
 - runFlow:
     when:

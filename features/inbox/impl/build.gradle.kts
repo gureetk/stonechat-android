@@ -25,6 +25,9 @@ dependencies {
     implementation(projects.features.networks.api)
     implementation(projects.features.home.api)
     implementation(projects.features.invite.api)
+    // M8b: the sheet's Leave item uses Element's leave dialogs, and its "choose new owners" step.
+    implementation(projects.features.leaveroom.api)
+    implementation(projects.features.rolesandpermissions.api)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.core)
@@ -37,6 +40,8 @@ dependencies {
     implementation(projects.libraries.indicator.api)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
+    // M8b: "Mark as read" sends a public or private receipt as the user's setting says (Element's DefaultMarkRoomAsRead).
+    implementation(projects.libraries.preferences.api)
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
     implementation(libs.coroutines.core)
@@ -50,4 +55,6 @@ dependencies {
     testImplementation(projects.libraries.eventformatter.test)
     testImplementation(projects.libraries.indicator.test)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.preferences.test)
+    testImplementation(projects.libraries.push.test)
 }

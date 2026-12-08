@@ -7,12 +7,16 @@
 
 package ca.gureet.stonechat.features.inbox.impl
 
+import ca.gureet.stonechat.features.inbox.impl.actions.InboxRoomActions
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxFavouritesDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRequestsDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRowFactory
 import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
 import ca.gureet.stonechat.features.inbox.impl.model.InboxHeaderItem
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchEvent
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchPresenter
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchResults
 import ca.gureet.stonechat.features.networks.api.ManualTag
 import ca.gureet.stonechat.features.networks.api.NetworkBadge
 import ca.gureet.stonechat.features.networks.api.OriginSource
@@ -24,6 +28,8 @@ import androidx.compose.runtime.setValue
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.invite.api.SeenInvitesStore
 import io.element.android.features.invite.test.InMemorySeenInvitesStore
+import io.element.android.features.leaveroom.api.LeaveRoomEvent
+import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
@@ -36,6 +42,7 @@ import io.element.android.libraries.indicator.test.FakeIndicatorService
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
+import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.api.roomlist.RoomList
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.sync.SyncState
@@ -46,6 +53,7 @@ import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_USER_NAME
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
+import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
@@ -54,6 +62,9 @@ import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
 import io.element.android.libraries.push.api.battery.BatteryOptimizationState
 import io.element.android.libraries.push.api.battery.aBatteryOptimizationState
+import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
+import io.element.android.libraries.push.test.notifications.FakeNotificationCleaner
+import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.consumeItemsUntilTimeout
@@ -390,6 +401,112 @@ class InboxPresenterTest {
         }
     }
 
+    @Test
+    fun `M8b - the sheet's items follow the chat's row`() = runTest {
+        val summaries = MutableStateFlow(
+            listOf(aRoomSummary(roomId = A_ROOM_ID, name = "Book club", numUnreadMessages = 2, isFavorite = true)),
+        )
+        val roomList = FakeDynamicRoomList(summaries = summaries, loadingState = MutableStateFlow(RoomList.LoadingState.Loaded(1)))
+        val client = FakeMatrixClient(roomListService = FakeRoomListService(createRoomListLambda = { roomList }))
+        createPresenter(client).test {
+            consumeItemsUntilPredicate { (it.content as? InboxContent.Rows)?.rows?.isNotEmpty() == true }
+                .last()
+                .eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID))
+            var menu = requireNotNull(consumeItemsUntilPredicate { it.rowMenu != null }.last().rowMenu)
+            assertThat(menu.hasNewContent).isTrue()
+            assertThat(menu.isFavorite).isTrue()
+            assertThat(menu.isMuted).isFalse()
+            // The room changes while the sheet is open: the items follow.
+            summaries.value = listOf(
+                aRoomSummary(roomId = A_ROOM_ID, name = "Book club", isFavorite = false, userDefinedNotificationMode = RoomNotificationMode.MUTE),
+            )
+            menu = requireNotNull(consumeItemsUntilPredicate { it.rowMenu?.isMuted == true }.last().rowMenu)
+            assertThat(menu.hasNewContent).isFalse()
+            assertThat(menu.isFavorite).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8b - mark as unread and mute close the sheet and act on the room, the favourite switch leaves it open`() = runTest {
+        val favouriteCalls = mutableListOf<Boolean>()
+        val room = FakeBaseRoom(setIsFavoriteResult = { favouriteCalls += it; Result.success(Unit) })
+        val client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, room) }
+        createPresenter(client).test {
+            awaitItem().eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID))
+            var state = consumeItemsUntilPredicate { it.rowMenu != null }.last()
+            state.eventSink(InboxEvent.SetFavourite(A_ROOM_ID, isFavourite = true))
+            runCurrent()
+            assertThat(favouriteCalls).containsExactly(true)
+            assertThat(expectMostRecentItem().rowMenu).isNotNull()
+
+            state.eventSink(InboxEvent.MarkAsUnread(A_ROOM_ID))
+            state = consumeItemsUntilPredicate { it.rowMenu == null }.last()
+            runCurrent()
+            assertThat(room.setUnreadFlagCalls).containsExactly(true)
+
+            state.eventSink(InboxEvent.MarkAsRead(A_ROOM_ID))
+            runCurrent()
+            assertThat(room.setUnreadFlagCalls).containsExactly(true, false).inOrder()
+
+            state.eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID))
+            state = consumeItemsUntilPredicate { it.rowMenu != null }.last()
+            state.eventSink(InboxEvent.SetMuted(A_ROOM_ID, isMuted = true))
+            consumeItemsUntilPredicate { it.rowMenu == null }
+            runCurrent()
+            val mode = client.notificationSettingsService.getRoomNotificationSettings(A_ROOM_ID, isEncrypted = false, isOneToOne = false)
+            assertThat(mode.getOrThrow().mode).isEqualTo(RoomNotificationMode.MUTE)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8b - an action that fails shows a snackbar`() = runTest {
+        // No room: the action cannot find it.
+        createPresenter().test {
+            awaitItem().eventSink(InboxEvent.MarkAsUnread(A_ROOM_ID))
+            val state = consumeItemsUntilPredicate { it.snackbarMessage != null }.last()
+            assertThat(state.snackbarMessage?.messageResId).isEqualTo(CommonStrings.error_unknown)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8b - leave closes the sheet and starts Element's leave flow with its confirmation`() = runTest {
+        val leaveEvents = mutableListOf<LeaveRoomEvent>()
+        createPresenter(leaveRoomEvents = leaveEvents).test {
+            awaitItem().eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID))
+            val state = consumeItemsUntilPredicate { it.rowMenu != null }.last()
+            state.eventSink(InboxEvent.LeaveRoom(A_ROOM_ID))
+            consumeItemsUntilPredicate { it.rowMenu == null }
+            // After picking new owners, the node leaves without asking again.
+            state.eventSink(InboxEvent.LeaveRoom(A_ROOM_ID_2, needsConfirmation = false))
+            assertThat(leaveEvents).containsExactly(
+                LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = true),
+                LeaveRoomEvent.LeaveRoom(A_ROOM_ID_2, needsConfirmation = false),
+            ).inOrder()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `M8b - the search is in the inbox's state, and a result's sheet takes its name from the results`() = runTest {
+        val searchSummaries = MutableStateFlow(listOf(aRoomSummary(roomId = A_ROOM_ID_2, name = "Climbing club")))
+        createPresenter(searchRoomList = FakeDynamicRoomList(summaries = searchSummaries)).test {
+            var state = awaitItem()
+            assertThat(state.search.isActive).isFalse()
+            state.search.eventSink(InboxSearchEvent.Open)
+            state = consumeItemsUntilPredicate { it.search.isActive }.last()
+            state.search.queryState.edit { replace(0, length, "club") }
+            advanceTimeBy(1.seconds)
+            state = consumeItemsUntilPredicate { (it.search.results as? InboxSearchResults.Rows)?.rows?.isNotEmpty() == true }.last()
+            state.eventSink(InboxEvent.ShowRowMenu(A_ROOM_ID_2))
+            state = consumeItemsUntilPredicate { it.rowMenu != null }.last()
+            assertThat(state.rowMenu?.name).isEqualTo("Climbing club")
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun TestScope.createPresenter(
         client: FakeMatrixClient = FakeMatrixClient(),
         indicatorService: IndicatorService = FakeIndicatorService(),
@@ -400,6 +517,8 @@ class InboxPresenterTest {
         seenInvitesStore: SeenInvitesStore = InMemorySeenInvitesStore(),
         fullScreenIntentPermissionsPresenter: Presenter<FullScreenIntentPermissionsState> = Presenter { aFullScreenIntentPermissionsState() },
         batteryOptimizationPresenter: Presenter<BatteryOptimizationState> = Presenter { aBatteryOptimizationState() },
+        searchRoomList: FakeDynamicRoomList = FakeDynamicRoomList(),
+        leaveRoomEvents: MutableList<LeaveRoomEvent> = mutableListOf(),
     ) = InboxPresenter(
         client = client,
         dataSource = InboxDataSource(
@@ -434,7 +553,26 @@ class InboxPresenterTest {
         seenInvitesStore = seenInvitesStore,
         fullScreenIntentPermissionsPresenter = fullScreenIntentPermissionsPresenter,
         batteryOptimizationPresenter = batteryOptimizationPresenter,
+        searchPresenter = InboxSearchPresenter(
+            roomListService = FakeRoomListService(createRoomListLambda = { searchRoomList }),
+            rowFactory = InboxRowFactory(dateFormatter = FakeDateFormatter(), roomLatestEventFormatter = FakeRoomLatestEventFormatter()),
+            dispatchers = testCoroutineDispatchers(),
+            roomOrigins = roomOrigins,
+            bridgeRegistry = bridgeRegistry,
+        ),
+        roomActions = InboxRoomActions(
+            client = client,
+            notificationCleaner = FakeNotificationCleaner(clearMessagesForRoomLambda = { _, _ -> }),
+            sessionPreferencesStore = InMemorySessionPreferencesStore(),
+            dispatchers = testCoroutineDispatchers(),
+        ),
+        leaveRoomPresenter = Presenter { RecordingLeaveRoomState(leaveRoomEvents) },
     )
+}
+
+/** Element's leave state, recording what the inbox asks of it. */
+private class RecordingLeaveRoomState(private val events: MutableList<LeaveRoomEvent>) : LeaveRoomState {
+    override val eventSink: (LeaveRoomEvent) -> Unit = { events += it }
 }
 
 private fun RoomListFilter.hasIdentifiers(): Boolean =
