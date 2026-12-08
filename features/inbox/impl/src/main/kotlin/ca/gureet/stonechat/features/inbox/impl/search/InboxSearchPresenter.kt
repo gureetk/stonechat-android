@@ -60,8 +60,9 @@ class InboxSearchPresenter(
                     query = ""
                 }
                 InboxSearchEvent.Close -> {
-                    isActive = false
+                    // The query first: a state between the two writes is then an open search with an empty query, never a closed one holding a query.
                     query = ""
+                    isActive = false
                 }
                 is InboxSearchEvent.UpdateQuery -> query = event.query
             }

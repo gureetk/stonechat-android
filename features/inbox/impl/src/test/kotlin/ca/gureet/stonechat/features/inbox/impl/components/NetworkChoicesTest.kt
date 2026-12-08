@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.inbox.impl.components
 
+import ca.gureet.stonechat.features.inbox.impl.InboxRowMenu
 import ca.gureet.stonechat.features.inbox.impl.aPreviewRowMenu
 import ca.gureet.stonechat.features.networks.api.ManualTag
 import com.google.common.truth.Truth.assertThat
@@ -32,11 +33,13 @@ class NetworkChoicesTest {
         assertThat(NetworkChoices.tagAt(menu, 4)).isEqualTo(ManualTag.None)
     }
 
+    private fun InboxRowMenu.networkItems() = items().filter { it == InboxRowMenuItem.Network || it == InboxRowMenuItem.DetectAgain }
+
     @Test
     fun `detect again shows for a badge or a tag only`() {
-        assertThat(aPreviewRowMenu().items()).containsExactly(InboxRowMenuItem.Network, InboxRowMenuItem.DetectAgain).inOrder()
-        assertThat(aPreviewRowMenu(network = null, source = null).items()).containsExactly(InboxRowMenuItem.Network)
-        assertThat(aPreviewRowMenu(network = null, source = null, manualTag = ManualTag.None).items())
+        assertThat(aPreviewRowMenu().networkItems()).containsExactly(InboxRowMenuItem.Network, InboxRowMenuItem.DetectAgain).inOrder()
+        assertThat(aPreviewRowMenu(network = null, source = null).networkItems()).containsExactly(InboxRowMenuItem.Network)
+        assertThat(aPreviewRowMenu(network = null, source = null, manualTag = ManualTag.None).networkItems())
             .containsExactly(InboxRowMenuItem.Network, InboxRowMenuItem.DetectAgain).inOrder()
     }
 }

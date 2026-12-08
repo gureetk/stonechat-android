@@ -64,7 +64,17 @@ class InboxSearchPresenterTest {
         var created = 0
         var pageSize = 0
         val roomList = FakeDynamicRoomList()
-        val presenter = createPresenter(FakeRoomListService(createRoomListLambda = { size -> created++; pageSize = size; roomList }))
+        // The fake service builds its allRooms list (page size Int.MAX_VALUE) when constructed: only the others are counted.
+        val roomListService = FakeRoomListService(
+            createRoomListLambda = { size ->
+                if (size != Int.MAX_VALUE) {
+                    created++
+                    pageSize = size
+                }
+                roomList
+            },
+        )
+        val presenter = createPresenter(roomListService)
         presenter.test {
             val closed = awaitItem()
             assertThat(closed.isActive).isFalse()
