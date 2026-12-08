@@ -56,7 +56,7 @@ enum class OriginSource {
     /** The user tagged the room. */
     MANUAL,
 
-    /** The room is in the bridge's space, or in a space the bridge's bot made below it. */
+    /** The room is in the bridge's own space (the login's personal space). Chats in deeper spaces get [BRIDGE_INFO]. */
     TREE,
 
     /** The room's bridge info, sent by the network's bot on the user's own server. */

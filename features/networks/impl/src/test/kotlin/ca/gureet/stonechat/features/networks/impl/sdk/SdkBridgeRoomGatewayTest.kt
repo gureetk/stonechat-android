@@ -9,6 +9,7 @@ package ca.gureet.stonechat.features.networks.impl.sdk
 
 import app.cash.turbine.test
 import ca.gureet.stonechat.features.networks.impl.registry.JoinOutcome
+import ca.gureet.stonechat.features.networks.impl.registry.RoomFacts
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.SpaceRooms
 import com.google.common.truth.Truth.assertThat
@@ -83,6 +84,23 @@ class SdkBridgeRoomGatewayTest {
         client.getRoomInfoLambda = { Result.failure(IllegalStateException("no")) }
         assertThat(gateway.creators(roomId)).isNull()
         assertThat(gateway.isSpace(roomId)).isNull()
+    }
+
+    @Test
+    fun `room facts come from one room info read`() = runTest {
+        val client = FakeMatrixClient()
+        val gateway = SdkBridgeRoomGateway(client)
+        assertThat(gateway.roomFacts(roomId)).isNull()
+        val bot = UserId("@bot:example.org")
+        var reads = 0
+        client.getRoomInfoLambda = {
+            reads++
+            Result.success(aRoomInfo(id = it, roomCreators = listOf(bot), isSpace = true, currentUserMembership = CurrentUserMembership.JOINED))
+        }
+        assertThat(gateway.roomFacts(roomId)).isEqualTo(RoomFacts(isSpace = true, creators = setOf(bot), membership = RoomMembership.JOINED))
+        assertThat(reads).isEqualTo(1)
+        client.getRoomInfoLambda = { Result.success(aRoomInfo(id = it, roomCreators = emptyList(), isSpace = false)) }
+        assertThat(gateway.roomFacts(roomId)?.creators).isNull()
     }
 
     @Test

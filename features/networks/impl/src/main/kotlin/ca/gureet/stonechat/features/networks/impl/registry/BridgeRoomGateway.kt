@@ -42,7 +42,23 @@ internal interface BridgeRoomGateway {
 
     /** M7: whether the room is a space, or null when the client has no info on the room. */
     suspend fun isSpace(roomId: RoomId): Boolean?
+
+    /**
+     * M7: [isSpace], [creators] and [membership] together, or null when the client has no info on the room. The app
+     * reads them from one room info; this default asks three times.
+     */
+    suspend fun roomFacts(roomId: RoomId): RoomFacts? {
+        val isSpace = isSpace(roomId) ?: return null
+        return RoomFacts(isSpace = isSpace, creators = creators(roomId), membership = membership(roomId))
+    }
 }
+
+/** What the walk needs to know of a room. [creators] as [BridgeRoomGateway.creators] gives them. */
+internal data class RoomFacts(
+    val isSpace: Boolean,
+    val creators: Set<UserId>?,
+    val membership: RoomMembership?,
+)
 
 internal data class SpaceRooms(
     val spaceId: RoomId,

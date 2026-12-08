@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,6 +43,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -53,23 +55,31 @@ internal const val MAX_NESTED_SPACE_DEPTH = 4
 /** Rooms one network's walk looks at, at most. A real community or server has a few hundred. */
 internal const val MAX_NESTED_WALK_ROOMS = 10_000
 
+/** Rooms whose create facts the registry remembers, at most. Past it, rooms are read again on each walk. */
+internal const val MAX_REMEMBERED_ROOM_FACTS = 20_000
+
+/** Candidate rooms one membership pass looks at, at most (the walk's cap, for the same reason). */
+internal const val MAX_MEMBERSHIP_CANDIDATES = MAX_NESTED_WALK_ROOMS
+
 /**
  * True when [bot] is the room's only creator, false when the creators are known and are anyone else (or more), null
  * when they are not known yet. The SDK's creators are the `m.room.create` sender and, in room version 12, the event's
- * `additional_creators`, which the room's real creator can fill with any user. The sender is always among them, so
- * "only the bot" means the bot sent the create event. bridgev2 never sets `additional_creators` (mautrix-go, read
- * 2026-12-08: only its event types and power level code name them).
+ * `additional_creators`; bridgev2 never sets the latter (mautrix-go, read 2026-12-08), so "only the bot" rejects a
+ * room someone co-created with the bot.
+ *
+ * Not proof that the bot made the room (second M7 audit, B1): for a room the user was first invited to from another
+ * homeserver, the SDK takes the create event from the invite's preview state, which that server writes and nobody
+ * checks, and keeps it after the join. So the registry uses this only to choose where invites are looked for (and an
+ * invite is accepted only from the network's bot) and to take a badge away, never to give one.
  */
 internal fun madeOnlyBy(creators: Set<UserId>?, bot: UserId): Boolean? = creators?.let { it == setOf(bot) }
 
 /**
- * M7: rooms found below the bridges' personal spaces, inside spaces the network's bot created. [rooms] maps each such
- * room (the nested spaces too) to its network ID; [spaces] lists the nested spaces among them.
+ * M7: what the walk below the bridges' personal spaces found. Nested chats get no badge from it (second M7 audit, B1):
+ * their badge comes from bridge info, which is read from the homeserver and tied to the registry's bot.
  */
 internal data class NestedIndex(
-    /** Chats inside the bots' nested spaces, with their network. */
-    val rooms: Map<RoomId, String> = emptyMap(),
-    /** Nested spaces the bots made, followed for chats and accepts. */
+    /** Nested spaces the bots made (by their creators), followed for chat invites. */
     val spaces: Map<RoomId, String> = emptyMap(),
     /**
      * By network ID, rooms of that network's login spaces' lists that get no badge from it: every space (a container,
@@ -142,6 +152,15 @@ internal class DefaultBridgeRegistry(
     private var liveSpaceRooms: Map<RoomId, List<RoomId>> = emptyMap()
 
     private val stateMutex = Mutex()
+
+    /** One walk at a time, so a slower walk from older lists never writes over a newer one (second audit, L2). */
+    private val walkMutex = Mutex()
+
+    /**
+     * Whether a joined room is a space, and its creators, as the SDK gave them. Both come from the room's create event,
+     * which the SDK never replaces, so the answer for a joined room is kept for the run (second audit, S2/S3).
+     */
+    private val roomFacts = ConcurrentHashMap<RoomId, RoomFacts>()
     private val refreshLock = Any()
     private val refreshMutex = Mutex()
     private var running: Deferred<RefreshResult>? = null
@@ -193,7 +212,8 @@ internal class DefaultBridgeRegistry(
         scope.launch(workContext) {
             loadJob.join()
             try {
-                gateway.spaceFilters.collect { onSpaceFilters(it) }
+                // Each emission is the SDK's whole list, so a burst can be skipped to its last one while a walk runs.
+                gateway.spaceFilters.conflate().collect { onSpaceFilters(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -201,6 +221,9 @@ internal class DefaultBridgeRegistry(
             }
         }
     }
+
+    /** M7: the nested spaces the walk follows for chat invites. For tests and the log. */
+    internal val nestedSpaceIds: Set<RoomId> get() = nested.spaces.keys
 
     override fun networkFor(roomId: RoomId): NetworkBadge? = badgesState.value[roomId]
 
@@ -437,11 +460,21 @@ internal class DefaultBridgeRegistry(
             .groupBy({ it.first }, { it.second })
         val candidates = LinkedHashMap<RoomId, MutableSet<UserId>>()
         val joinedChats = mutableListOf<RoomId>()
+        // A hostile space under a trusted one can list any number of rooms: the pass looks at a bounded number.
+        var overCap = 0
+        fun addCandidate(room: RoomId, bots: Collection<UserId>) {
+            val known = candidates[room]
+            if (known == null && candidates.size >= MAX_MEMBERSHIP_CANDIDATES) {
+                overCap++
+                return
+            }
+            (known ?: mutableSetOf<UserId>().also { candidates[room] = it }) += bots
+        }
         for (space in joinedSpaces) {
             val bots = botsOfSpace[space].orEmpty().filterNotNull()
             for (room in live[space].orEmpty()) {
                 if (room in spaces) continue
-                if (room in joinedRooms) joinedChats += room else candidates.getOrPut(room) { mutableSetOf() } += bots
+                if (room in joinedRooms) joinedChats += room else addCandidate(room, bots)
             }
         }
         // M7: the rooms of joined nested spaces the network's bot created (a WhatsApp community, a Discord server or
@@ -452,9 +485,10 @@ internal class DefaultBridgeRegistry(
             if (nestedSpace !in joinedRooms) continue
             for (room in live[nestedSpace].orEmpty()) {
                 if (room in spaces || room == nestedSpace) continue
-                if (room in joinedRooms) joinedChats += room else candidates.getOrPut(room) { mutableSetOf() } += bot
+                if (room in joinedRooms) joinedChats += room else addCandidate(room, listOf(bot))
             }
         }
+        if (overCap > 0) Timber.tag(TAG).w("membership pass: $overCap rooms past $MAX_MEMBERSHIP_CANDIDATES candidates left for later")
         leftRooms?.rememberJoined(joinedChats)
         val invitedRooms = mutableListOf<RoomId>()
         // Rooms a bridge space lists before sync has delivered the user's invite to them: a space's `m.space.child`
@@ -568,28 +602,38 @@ internal class DefaultBridgeRegistry(
      * is left out until a later call (the next space filter emission or membership pass).
      */
     private suspend fun updateNested(rebuild: Boolean = false) {
-        val (networks, rooms) = stateMutex.withLock { networksState.value to spaceRooms }
-        val index = computeNested(networks, rooms)
-        stateMutex.withLock {
-            if (index == nested) {
-                if (rebuild) rebuildIndex()
-                return
+        val changed = walkMutex.withLock {
+            val (networks, rooms) = stateMutex.withLock { networksState.value to spaceRooms }
+            val index = computeNested(networks, rooms)
+            stateMutex.withLock {
+                val isNew = index != nested
+                nested = index
+                if (isNew || rebuild) rebuildIndex()
+                isNew
             }
-            nested = index
-            rebuildIndex()
         }
-        scheduleSave()
+        if (changed) scheduleSave()
+    }
+
+    /** [RoomFacts] of a room, from [roomFacts] or the SDK (one room info read). Remembered once the room is joined. */
+    private suspend fun factsOf(room: RoomId): RoomFacts? {
+        roomFacts[room]?.let { return it }
+        val facts = gateway.roomFacts(room) ?: return null
+        if (facts.membership == RoomMembership.JOINED && facts.creators != null && roomFacts.size < MAX_REMEMBERED_ROOM_FACTS) {
+            roomFacts[room] = facts
+        }
+        return facts
     }
 
     /**
      * Decision 3 of the M7 brief: a nested space is followed only when the network's bot created it, because the SDK's
-     * space graph also follows `m.space.parent` claims, which any room admin can make. The same check applies to every
-     * room found below a nested space: bridgev2 creates its portals with the bot, so a room someone else created is not
-     * the bridge's, even when a space lists it. "Created by the bot" means the bot is the only creator ([madeOnlyBy]).
-     * The walk stops at [MAX_NESTED_SPACE_DEPTH] and after [MAX_NESTED_WALK_ROOMS] rooms, and never visits a room twice.
+     * space graph also follows `m.space.parent` claims, which any room admin can make. "Created by the bot" means the
+     * bot is the only creator ([madeOnlyBy]), which is not proof (see there): a followed space only says where the bot's
+     * chat invites are looked for, and the chats found there get no badge from the walk. A chat in a login space's own
+     * list keeps M3's badge unless its creators show someone else made it. The walk stops at [MAX_NESTED_SPACE_DEPTH]
+     * and after [MAX_NESTED_WALK_ROOMS] rooms, and never visits a room twice.
      */
     private suspend fun computeNested(networks: List<Network>, rooms: Map<RoomId, List<RoomId>>): NestedIndex {
-        val nestedRooms = HashMap<RoomId, String>()
         val nestedSpaces = HashMap<RoomId, String>()
         val notBadgedByNetwork = HashMap<String, MutableSet<RoomId>>()
         var unknown = 0
@@ -609,9 +653,9 @@ internal class DefaultBridgeRegistry(
                         capped++
                         break
                     }
-                    val isSpace = gateway.isSpace(child) == true
-                    val byBot = madeOnlyBy(gateway.creators(child), bot)
-                    if (!isSpace) {
+                    val facts = factsOf(child)
+                    val byBot = madeOnlyBy(facts?.creators, bot)
+                    if (facts?.isSpace != true) {
                         // A chat in the login space keeps M3's badge, unless someone else made it (a parent claim).
                         if (byBot == false) {
                             notBadged += child
@@ -631,6 +675,7 @@ internal class DefaultBridgeRegistry(
                     }
                 }
             }
+            // Below, only spaces matter: chats get their badge from bridge info, and their invites come from the live lists.
             var depth = 1
             while (frontier.isNotEmpty()) {
                 val next = mutableListOf<RoomId>()
@@ -642,17 +687,17 @@ internal class DefaultBridgeRegistry(
                             break
                         }
                         visited += room
-                        when (madeOnlyBy(gateway.creators(room), bot)) {
-                            true -> {
-                                if (gateway.isSpace(room) == true) {
-                                    notBadged += room
-                                    if (depth < MAX_NESTED_SPACE_DEPTH) {
-                                        nestedSpaces[room] = network.networkId
-                                        next += room
-                                    }
-                                } else {
-                                    nestedRooms[room] = network.networkId
-                                }
+                        val facts = factsOf(room)
+                        if (facts == null) {
+                            unknown++
+                            continue
+                        }
+                        if (!facts.isSpace) continue
+                        notBadged += room
+                        when (madeOnlyBy(facts.creators, bot)) {
+                            true -> if (depth < MAX_NESTED_SPACE_DEPTH) {
+                                nestedSpaces[room] = network.networkId
+                                next += room
                             }
                             false -> notByBot++
                             null -> unknown++
@@ -664,11 +709,10 @@ internal class DefaultBridgeRegistry(
             }
         }
         if (notByBot > 0 || unknown > 0) {
-            Timber.tag(TAG).d("nested spaces: ${nestedRooms.size} rooms kept, $notByBot not made by the bot, $unknown not known yet")
+            Timber.tag(TAG).d("nested spaces: ${nestedSpaces.size} followed, $notByBot rooms not made by the bot, $unknown not known yet")
         }
         if (capped > 0) Timber.tag(TAG).w("nested spaces: walk stopped at $MAX_NESTED_WALK_ROOMS rooms in $capped places")
         return NestedIndex(
-            rooms = nestedRooms,
             spaces = nestedSpaces,
             notBadged = notBadgedByNetwork.filterValues { it.isNotEmpty() }.mapValues { (_, rooms) -> rooms.toSet() },
         )
@@ -697,11 +741,9 @@ internal class DefaultBridgeRegistry(
     /** Call with [stateMutex] held. */
     private fun rebuildIndex() {
         val index = HashMap<RoomId, NetworkBadge>()
-        val byNetworkId = HashMap<String, NetworkBadge>()
         val loginSpaces = HashSet<RoomId>()
         for (network in networksState.value) {
             val badge = NetworkBadge(networkId = network.networkId, name = network.name, iconMxcUrl = network.iconMxcUrl)
-            byNetworkId.putIfAbsent(network.networkId, badge)
             // M7: spaces, and rooms someone other than this network's bot made, get no badge from this network.
             val notBadged = nested.notBadged[network.networkId].orEmpty()
             for (login in network.logins) {
@@ -709,10 +751,6 @@ internal class DefaultBridgeRegistry(
                 loginSpaces += space
                 spaceRooms[space]?.forEach { if (it !in notBadged) index[it] = badge }
             }
-        }
-        // M7: rooms inside the bot's nested spaces. A login space's own room keeps its badge.
-        for ((room, networkId) in nested.rooms) {
-            byNetworkId[networkId]?.let { index.putIfAbsent(room, it) }
         }
         // Spaces are containers, never chats: a login space listed in a space (its own, or another login's) and every
         // nested space go, whatever the walk found.

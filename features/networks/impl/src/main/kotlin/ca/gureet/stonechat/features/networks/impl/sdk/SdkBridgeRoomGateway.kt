@@ -9,6 +9,7 @@ package ca.gureet.stonechat.features.networks.impl.sdk
 
 import ca.gureet.stonechat.features.networks.impl.registry.BridgeRoomGateway
 import ca.gureet.stonechat.features.networks.impl.registry.JoinOutcome
+import ca.gureet.stonechat.features.networks.impl.registry.RoomFacts
 import ca.gureet.stonechat.features.networks.impl.registry.RoomMembership
 import ca.gureet.stonechat.features.networks.impl.registry.SpaceRooms
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -43,6 +44,15 @@ internal class SdkBridgeRoomGateway(
     }
 
     override suspend fun isSpace(roomId: RoomId): Boolean? = matrixClient.getRoomInfo(roomId).getOrNull()?.isSpace
+
+    override suspend fun roomFacts(roomId: RoomId): RoomFacts? {
+        val info = matrixClient.getRoomInfo(roomId).getOrNull() ?: return null
+        return RoomFacts(
+            isSpace = info.isSpace,
+            creators = info.creators.toSet().takeIf { it.isNotEmpty() },
+            membership = info.currentUserMembership.toRoomMembership(),
+        )
+    }
 
     override suspend fun join(roomId: RoomId): JoinOutcome {
         return matrixClient.joinRoom(roomId).fold(

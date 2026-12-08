@@ -91,6 +91,14 @@ internal class FakeBridgeRoomGateway : BridgeRoomGateway {
         else -> null
     }
 
+    /** How many times each room's facts were read (the registry remembers a joined room's). */
+    val roomFactsReads = mutableMapOf<RoomId, Int>()
+
+    override suspend fun roomFacts(roomId: RoomId): RoomFacts? {
+        roomFactsReads[roomId] = (roomFactsReads[roomId] ?: 0) + 1
+        return super.roomFacts(roomId)
+    }
+
     override suspend fun join(roomId: RoomId): JoinOutcome {
         joinCalls += roomId
         val outcome = joinBehaviour(roomId)

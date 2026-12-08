@@ -45,7 +45,7 @@ internal data class RegistrySnapshot(
     val botUserIds: Set<UserId>,
     /** Bridge space ID to the rooms under it. The room-to-network index is built from this and [networks]. */
     val spaceRooms: Map<RoomId, List<RoomId>>,
-    /** M7: rooms inside the bots' nested spaces. Saved under keys that a file from M3 or M4 lacks, so it loads as empty. */
+    /** M7: the bots' nested spaces, and the rooms not badged. Saved under keys that a file from M3 or M4 lacks, so it loads as empty. */
     val nested: NestedIndex = NestedIndex(),
 )
 
@@ -127,7 +127,7 @@ internal data class RegistryFileDto(
     @SerialName("bot_user_ids") val botUserIds: List<String> = emptyList(),
     @SerialName("space_rooms") val spaceRooms: Map<String, List<String>> = emptyMap(),
     // M7. Version 1 is kept: a file without these keys (M3, M4) reads them as empty, and an older app ignores them.
-    @SerialName("nested_rooms") val nestedRooms: Map<String, String> = emptyMap(),
+    // `nested_rooms` (M7 before the second audit) is no longer written or read: nested chats get no badge from the walk.
     @SerialName("nested_spaces") val nestedSpaces: Map<String, String> = emptyMap(),
     // M7 audit fixes: per network (`not_badged`, one list for every network, is no longer read; the next walk rebuilds it).
     @SerialName("not_badged_by_network") val notBadged: Map<String, List<String>> = emptyMap(),
@@ -184,7 +184,6 @@ private fun RegistrySnapshot.toDto() = RegistryFileDto(
     hiddenRoomIds = hiddenRoomIds.map { it.value }.sorted(),
     botUserIds = botUserIds.map { it.value }.sorted(),
     spaceRooms = spaceRooms.entries.associate { (space, rooms) -> space.value to rooms.map { it.value } },
-    nestedRooms = nested.rooms.entries.associate { (room, networkId) -> room.value to networkId },
     nestedSpaces = nested.spaces.entries.associate { (space, networkId) -> space.value to networkId },
     notBadged = nested.notBadged.mapValues { (_, rooms) -> rooms.map { it.value } },
 )
@@ -199,7 +198,6 @@ private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapsh
         space.toRoomIdOrNull()?.let { it to rooms.mapNotNull { room -> room.toRoomIdOrNull() } }
     }.toMap(),
     nested = NestedIndex(
-        rooms = nestedRooms.entries.mapNotNull { (room, networkId) -> room.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
         spaces = nestedSpaces.entries.mapNotNull { (space, networkId) -> space.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
         notBadged = notBadged.mapValues { (_, rooms) -> rooms.mapNotNull { it.toRoomIdOrNull() }.toSet() },
     ),
