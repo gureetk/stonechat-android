@@ -154,4 +154,15 @@ class InboxRowFactoryTest {
     fun `a read chat has no unread state`() {
         assertThat(rowFor(aRoomInfo()).unread).isEqualTo(InboxUnread.NONE)
     }
+
+    @Test
+    fun `M8b - new content is Element's hasNewContent, so the sheet and the swipe pick read or unread as Element does`() {
+        assertThat(rowFor(aRoomInfo()).hasNewContent).isFalse()
+        assertThat(rowFor(aRoomInfo(numUnreadMessages = 1)).hasNewContent).isTrue()
+        assertThat(rowFor(aRoomInfo(numUnreadNotifications = 1)).hasNewContent).isTrue()
+        assertThat(rowFor(aRoomInfo(numUnreadMentions = 1)).hasNewContent).isTrue()
+        assertThat(rowFor(aRoomInfo(isMarkedUnread = true)).hasNewContent).isTrue()
+        // A muted chat with messages has new content too (Element offers "Mark as read").
+        assertThat(rowFor(aRoomInfo(numUnreadMessages = 3, userDefinedNotificationMode = RoomNotificationMode.MUTE)).hasNewContent).isTrue()
+    }
 }
