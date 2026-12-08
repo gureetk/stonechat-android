@@ -55,6 +55,7 @@ CI rounds on pull request 11:
   - **Rig, homeserver config default and low**: green.
   - **Emulator smoke test**: green for both users, no retry. `smoker`: 01 to 04, 06 and 07 passed; 03_home checks the fake network's name is nowhere on screen; 07_chips checks "Fixture self-named chat" is on no part of the list under the "Dummy" chip, and is found under All. `invitee`: 01, 02 and 05 passed.
   - **Found in the rig log, fixed in round 6**: the registry test took 15 refreshes instead of 5, each answering `spacesWaitingForRooms=1`. The audit fix for finding 16 counted every joined nested space without a list of its own as waiting, but the SDK lists rooms only for top-level spaces and their child spaces, so a Discord category (two levels down) never gets one: the app would have spent all its startup retries on every launch. Round 6 counts a nested space only when a login space lists it; new test in `DefaultBridgeRegistryNestedTest`.
+- **Round 6, `9ead4487`**: every check green. Networks: 366 tests, 0 failed, 5 skipped (`DefaultBridgeRegistryNestedTest` 20); inbox 49, 0 failed. Rig: "after 5 refreshes: space JOINED, 7 chats, joined 7" (back from 15), nested and self-named lines as in round 5. Smoke: every flow passed for both users, no retry.
 
 What the smoke job's screen dumps and flows show (round 4):
 
@@ -165,7 +166,7 @@ The audit read the code at `f8195268b` and ran the networks and inbox unit tests
 
 The audit found no problem with scope, headers, the ledger (no Element file edited), dependencies, the fixtures' secrets or the workflows' fork safety.
 
-CI for the fixes: see "How it was verified" (rounds 5 on).
+CI for the fixes: rounds 5 and 6 in "How it was verified", all green on `9ead4487`.
 
 ## For the next hand test
 
