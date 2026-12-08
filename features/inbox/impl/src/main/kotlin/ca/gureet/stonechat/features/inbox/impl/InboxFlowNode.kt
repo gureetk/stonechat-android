@@ -9,6 +9,8 @@ package ca.gureet.stonechat.features.inbox.impl
 
 import android.os.Parcelable
 import ca.gureet.stonechat.features.inbox.impl.requests.RequestsNode
+import ca.gureet.stonechat.features.networks.api.FirstRunPrompt
+import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
+import androidx.lifecycle.lifecycleScope
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.node.node
@@ -76,6 +79,9 @@ class InboxFlowNode(
     // M8b: the sheet's Leave item uses Element's leave dialogs, and its "choose new owners" step, as HomeFlowNode does.
     private val leaveRoomRenderer: LeaveRoomRenderer,
     private val changeRoomMemberRolesEntryPoint: ChangeRoomMemberRolesEntryPoint,
+    // M9: "Choose your networks", opened once on first run and from the empty inbox's button.
+    private val networksEntryPoint: NetworksEntryPoint,
+    private val firstRunPrompt: FirstRunPrompt,
 ) : BaseFlowNode<InboxFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Root,
@@ -90,6 +96,14 @@ class InboxFlowNode(
     // M8b, after HomeFlowNode.onBuilt: once the user has picked new owners for a room they own, leave it without asking again.
     override fun onBuilt() {
         super.onBuilt()
+        // M9: the first time this session's inbox opens, "Choose your networks" opens over it. Marked first, so a restart
+        // while the grid is open does not show it again.
+        lifecycleScope.launch {
+            if (firstRunPrompt.shouldShow()) {
+                firstRunPrompt.markShown()
+                openFirstRun()
+            }
+        }
         whenChildAttached {
             commonLifecycle: Lifecycle,
             changeRoomMemberRolesNode: ChangeRoomMemberRolesEntryPoint.NodeProxy,
@@ -114,9 +128,20 @@ class InboxFlowNode(
         @Parcelize
         data object Requests : NavTarget
 
+        /** M9: "Choose your networks". */
+        @Parcelize
+        data object FirstRun : NavTarget
+
         /** M8b: Element's "choose new owners" step, before leaving a room the user is the last owner of. */
         @Parcelize
         data class SelectNewOwnersWhenLeavingRoom(val roomId: RoomId) : NavTarget
+    }
+
+    /** A quick second tap must not stack a second grid. */
+    private fun openFirstRun() {
+        if (backstack.elements.value.activeElement != NavTarget.FirstRun) {
+            backstack.push(NavTarget.FirstRun)
+        }
     }
 
     private fun rootNode(buildContext: BuildContext): Node {
@@ -172,6 +197,7 @@ class InboxFlowNode(
                 onRoomClick = ::navigateToRoom,
                 onSettingsClick = callback::navigateToSettings,
                 onNewChatClick = callback::navigateToCreateRoom,
+                onConnectNetworkClick = { openFirstRun() },
                 onRequestsClick = {
                     // A quick second tap must not stack a second Requests screen.
                     if (backstack.elements.value.activeElement != NavTarget.Requests) {
@@ -208,6 +234,14 @@ class InboxFlowNode(
                     }
                 }
                 createNode<RequestsNode>(buildContext, plugins = listOf(requestsCallback))
+            }
+            NavTarget.FirstRun -> {
+                val firstRunCallback = object : NetworksEntryPoint.FirstRunCallback {
+                    override fun onDone() {
+                        if (backstack.elements.value.activeElement == NavTarget.FirstRun) backstack.pop()
+                    }
+                }
+                networksEntryPoint.createFirstRunNode(this, buildContext, firstRunCallback)
             }
             // As HomeFlowNode: the room is joined (the user owns it), so loading it here does not wait on the network.
             is NavTarget.SelectNewOwnersWhenLeavingRoom -> {

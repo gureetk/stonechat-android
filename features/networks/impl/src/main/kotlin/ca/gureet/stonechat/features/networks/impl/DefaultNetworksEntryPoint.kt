@@ -19,4 +19,13 @@ class DefaultNetworksEntryPoint : NetworksEntryPoint {
     override fun createNode(parentNode: Node, buildContext: BuildContext): Node {
         return parentNode.createNode<NetworksFlowNode>(buildContext)
     }
+
+    override fun createFirstRunNode(
+        parentNode: Node,
+        buildContext: BuildContext,
+        callback: NetworksEntryPoint.FirstRunCallback,
+    ): Node {
+        // The callback is also the marker that tells the flow to start at the grid.
+        return parentNode.createNode<NetworksFlowNode>(buildContext, plugins = listOf(callback))
+    }
 }

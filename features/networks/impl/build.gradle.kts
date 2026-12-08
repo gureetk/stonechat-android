@@ -27,6 +27,8 @@ dependencies {
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.qrcode)
+    // M9: the coral pill button of the first-run screens.
+    implementation(projects.libraries.stonechatui)
     implementation(projects.libraries.uiStrings)
     implementation(projects.libraries.network)
     implementation(projects.libraries.sessionStorage.api)

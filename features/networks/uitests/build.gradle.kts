@@ -38,6 +38,8 @@ dependencies {
     // M5: the scan covers every Stonechat feature package, so the inbox previews render here too.
     implementation(projects.features.inbox.impl)
     implementation(projects.libraries.designsystem)
+    // M9: the welcome screen's previews.
+    implementation(projects.libraries.stonechatui)
 
     testImplementation(libs.test.junit)
     testImplementation(libs.test.parameter.injector)

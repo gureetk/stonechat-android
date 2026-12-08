@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Please see LICENSE files in the repository root for full details.
 
+# M9: the welcome screen says Stonechat and has the button "Continue".
 # T1 step 1: a fresh install signs in to the rig homeserver with a password. Texts and tags were read
 # from the Element X source (v26.11.1 base); run_on_emulator.sh prints the real screen if one is wrong.
 appId: ca.gureet.stonechat.debug
@@ -13,15 +14,16 @@ appId: ca.gureet.stonechat.debug
 # M4 run 2: right after boot the emulator showed "System UI isn't responding" over the app, which hid the
 # first screen. Dismiss it with "Wait" when it appears, then wait for the app.
 - extendedWaitUntil:
-    visible: "Sign in manually|.*isn't responding.*"
+    visible: "Continue|.*isn't responding.*"
     timeout: 60000
 - tapOn:
     text: "Wait"
     optional: true
+# M9: Stonechat's welcome screen has one button, "Continue" (it was Element's "Sign in manually").
 - extendedWaitUntil:
-    visible: "Sign in manually"
+    visible: "Continue"
     timeout: 60000
-- tapOn: "Sign in manually"
+- tapOn: "Continue"
 # Account provider screen: a text field, which defaults the scheme to https unless one is typed.
 - extendedWaitUntil:
     visible:

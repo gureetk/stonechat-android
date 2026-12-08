@@ -10,9 +10,11 @@ package ca.gureet.stonechat.features.networks.impl
 import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import ca.gureet.stonechat.features.networks.impl.di.NetworksSession
 import ca.gureet.stonechat.features.networks.impl.list.NetworksListNode
 import ca.gureet.stonechat.features.networks.impl.login.NetworkLoginNode
+import ca.gureet.stonechat.features.networks.impl.picker.PickNetworksNode
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -37,15 +39,22 @@ class NetworksFlowNode(
     private val session: NetworksSession,
 ) : BaseFlowNode<NetworksFlowNode.NavTarget>(
     backstack = BackStack(
-        initialElement = NavTarget.Root,
+        // M9: opened as "Choose your networks" when the caller gave a first-run callback, else as the Networks list.
+        initialElement = if (plugins.any { it is NetworksEntryPoint.FirstRunCallback }) NavTarget.Picker else NavTarget.Root,
         savedStateMap = buildContext.savedStateMap,
     ),
     buildContext = buildContext,
     plugins = plugins,
 ) {
+    private val firstRunCallback: NetworksEntryPoint.FirstRunCallback? = plugins.filterIsInstance<NetworksEntryPoint.FirstRunCallback>().firstOrNull()
+
     sealed interface NavTarget : Parcelable {
         @Parcelize
         data object Root : NavTarget
+
+        /** M9: "Choose your networks", the grid of first run. */
+        @Parcelize
+        data object Picker : NavTarget
 
         /**
          * [reconnectKey] stands for the login ID of a login to sign in again. Login IDs can be phone numbers, so they
@@ -58,17 +67,29 @@ class NetworksFlowNode(
         }
     }
 
+    private fun openLogin(bridgeUrl: String, existingLoginId: String?) {
+        // A quick second tap on Connect must not stack a second login screen.
+        if (backstack.elements.value.activeElement is NavTarget.Login) return
+        backstack.push(NavTarget.Login(bridgeUrl, existingLoginId?.let(session::rememberReconnectLoginId)))
+    }
+
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
         return when (navTarget) {
             NavTarget.Root -> {
                 val callback = object : NetworksListNode.Callback {
-                    override fun openLogin(bridgeUrl: String, existingLoginId: String?) {
-                        // A quick second tap on Connect must not stack a second login screen.
-                        if (backstack.elements.value.activeElement is NavTarget.Login) return
-                        backstack.push(NavTarget.Login(bridgeUrl, existingLoginId?.let(session::rememberReconnectLoginId)))
-                    }
+                    override fun openLogin(bridgeUrl: String, existingLoginId: String?) = this@NetworksFlowNode.openLogin(bridgeUrl, existingLoginId)
                 }
                 createNode<NetworksListNode>(buildContext, plugins = listOf(callback))
+            }
+            NavTarget.Picker -> {
+                val callback = object : PickNetworksNode.Callback {
+                    override fun openLogin(bridgeUrl: String, existingLoginId: String?) = this@NetworksFlowNode.openLogin(bridgeUrl, existingLoginId)
+
+                    override fun onDone() {
+                        firstRunCallback?.onDone()
+                    }
+                }
+                createNode<PickNetworksNode>(buildContext, plugins = listOf(callback))
             }
             is NavTarget.Login -> {
                 val inputs = navTarget.toInputs(session::reconnectLoginId)

@@ -14,4 +14,10 @@ import io.element.android.tests.testutils.lambda.lambdaError
 
 class FakeNetworksEntryPoint : NetworksEntryPoint {
     override fun createNode(parentNode: Node, buildContext: BuildContext): Node = lambdaError()
+
+    override fun createFirstRunNode(
+        parentNode: Node,
+        buildContext: BuildContext,
+        callback: NetworksEntryPoint.FirstRunCallback,
+    ): Node = lambdaError()
 }

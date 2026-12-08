@@ -7,16 +7,20 @@
 
 package ca.gureet.stonechat.features.inbox.impl
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -56,6 +60,7 @@ import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchEvent
 import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchView
 import ca.gureet.stonechat.features.inbox.impl.ui.StonechatInboxTestTag
 import ca.gureet.stonechat.features.inbox.impl.ui.stonechatInboxTestTag
+import ca.gureet.stonechat.libraries.stonechatui.StonechatPillButton
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -65,6 +70,7 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.OutlinedButton
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarHost
 import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbarHostState
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -95,6 +101,8 @@ fun InboxView(
     modifier: Modifier = Modifier,
     // M8b: Element's leave dialogs, drawn by the node's LeaveRoomRenderer.
     leaveRoomView: @Composable () -> Unit = {},
+    // M9: the empty inbox's "Connect a network" button.
+    onConnectNetworkClick: () -> Unit = {},
 ) {
     // Above the search switch, so the list keeps its place while the search is open.
     val lazyListState = rememberLazyListState()
@@ -145,14 +153,22 @@ fun InboxView(
                 )
             },
             floatingActionButton = {
-                NewChatButton(lazyListState = lazyListState, onClick = onNewChatClick)
+                // M9: the empty inbox has its own "Start a Matrix chat" button.
+                if (state.content != InboxContent.Empty) {
+                    NewChatButton(lazyListState = lazyListState, onClick = onNewChatClick)
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { padding ->
             when (val content = state.content) {
                 // M8a: the banner shows over the skeleton and the empty account too (offline at the first start).
                 InboxContent.Loading -> SkeletonList(contentPadding = padding, banner = bannerView)
-                InboxContent.Empty -> EmptyInbox(contentPadding = padding, banner = bannerView)
+                InboxContent.Empty -> EmptyInbox(
+                    contentPadding = padding,
+                    banner = bannerView,
+                    onConnectNetworkClick = onConnectNetworkClick,
+                    onNewChatClick = onNewChatClick,
+                )
                 is InboxContent.Rows -> RowList(
                     rows = content.rows,
                     state = state,
@@ -313,26 +329,67 @@ private fun SkeletonList(contentPadding: PaddingValues, banner: @Composable () -
     }
 }
 
+/** M9, the mockup `Empty`: nothing yet, and two ways on: connect a network, or start a Matrix chat. */
 @Composable
-private fun EmptyInbox(contentPadding: PaddingValues, banner: @Composable () -> Unit) {
+private fun EmptyInbox(
+    contentPadding: PaddingValues,
+    banner: @Composable () -> Unit,
+    onConnectNetworkClick: () -> Unit,
+    onNewChatClick: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding),
     ) {
         banner()
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 32.dp),
-            contentAlignment = Alignment.Center,
+                .padding(start = 40.dp, end = 40.dp, bottom = 80.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(ElementTheme.colors.bgSubtleSecondary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = CompoundIcons.Link(),
+                    contentDescription = null,
+                    tint = ElementTheme.colors.iconAccentPrimary,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = stringResource(R.string.stonechat_inbox_empty),
                 textAlign = TextAlign.Center,
+                style = ElementTheme.typography.fontHeadingSmMedium,
+                color = ElementTheme.colors.textPrimary,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.stonechat_inbox_empty_body),
+                textAlign = TextAlign.Center,
                 style = ElementTheme.typography.fontBodyLgRegular,
                 color = ElementTheme.colors.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            StonechatPillButton(
+                text = stringResource(R.string.stonechat_inbox_connect_network),
+                onClick = onConnectNetworkClick,
+                fillWidth = false,
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.EMPTY_CONNECT),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                text = stringResource(R.string.stonechat_inbox_start_matrix_chat),
+                onClick = onNewChatClick,
+                modifier = Modifier.stonechatInboxTestTag(StonechatInboxTestTag.EMPTY_NEW_CHAT),
             )
         }
     }
