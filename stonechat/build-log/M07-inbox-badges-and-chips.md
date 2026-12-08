@@ -1,6 +1,6 @@
 # M07 Inbox badges and chips
 
-Status: done (merge waits for the owner's external audit)
+Status: done, fixes pending (the owner's external audit found 2 blockers and 11 should-fixes; not merged)
 Date: 2026-12-08
 Branch and pull request: `m/07-inbox-badges-and-chips`, [pull request 11](https://github.com/gureetk/stonechat-android/pull/11)
 Upstream base: Element X v26.11.1, `stonechat` at `61e17fe` (M5 merged; M4 and M6 before it)
@@ -145,4 +145,4 @@ On a phone with a real account (H2), in order:
 7. Test tags added: `stonechat-inbox-chips`, `stonechat-inbox-chip`, `stonechat-inbox-show-all`, `stonechat-inbox-row-menu-network`. The badge's content description is the network's name.
 8. Rig fixtures: `stonechat/testrig/scripts/make_fixtures.py` (`--mode smoke` or `rig`), run by both workflows. Smoke names come in as `SMOKE_FIX_*`, `SMOKE_NETWORK_NAME`, `SMOKE_BOT_NAME`.
 9. `advanceUntilIdle()` does not run background work with delays: tests of code running in `backgroundScope` advance the clock instead.
-10. Pull request 11 must not merge until the owner's external audit; the audit prompt is in the project files at `antigravity/M07-audit-prompt.md`.
+10. Pull request 11 must not merge yet. The owner's audit (Gemini, "Neon") is in the project files at `antigravity/M07-audit-report-neon.md` (prompt: `antigravity/M07-audit-prompt.md`). Its blockers: finding 12, a local user who is not the bot can name themself as `bridgebot` and get a known network's badge or a new chip (`isTrustedBridgeInfo` and `combineOrigins` do not tie the bot to a registry network); finding 15, `computeNested` accepts a room whose `creators` merely contain the bot, which room version 12's `additional_creators` lets anyone claim (fix: creators must be exactly the bot). This chat was compacted, so per RULES 8 a fresh chat does the fixes on this branch. The report's summary calls the blockers "10 and 13"; the numbered list has them as 12 and 15.
