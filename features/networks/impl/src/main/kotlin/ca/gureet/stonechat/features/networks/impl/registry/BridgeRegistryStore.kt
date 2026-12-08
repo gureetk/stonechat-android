@@ -42,6 +42,8 @@ internal data class RegistrySnapshot(
     val botUserIds: Set<UserId>,
     /** Bridge space ID to the rooms under it. The room-to-network index is built from this and [networks]. */
     val spaceRooms: Map<RoomId, List<RoomId>>,
+    /** M7: rooms inside the bots' nested spaces. Saved under keys that a file from M3 or M4 lacks, so it loads as empty. */
+    val nested: NestedIndex = NestedIndex(),
 )
 
 /**
@@ -117,6 +119,9 @@ internal data class RegistryFileDto(
     @SerialName("hidden_room_ids") val hiddenRoomIds: List<String> = emptyList(),
     @SerialName("bot_user_ids") val botUserIds: List<String> = emptyList(),
     @SerialName("space_rooms") val spaceRooms: Map<String, List<String>> = emptyMap(),
+    // M7. Version 1 is kept: a file without these keys (M3, M4) reads them as empty, and an older app ignores them.
+    @SerialName("nested_rooms") val nestedRooms: Map<String, String> = emptyMap(),
+    @SerialName("nested_spaces") val nestedSpaces: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -169,6 +174,8 @@ private fun RegistrySnapshot.toDto() = RegistryFileDto(
     hiddenRoomIds = hiddenRoomIds.map { it.value }.sorted(),
     botUserIds = botUserIds.map { it.value }.sorted(),
     spaceRooms = spaceRooms.entries.associate { (space, rooms) -> space.value to rooms.map { it.value } },
+    nestedRooms = nested.rooms.entries.associate { (room, networkId) -> room.value to networkId },
+    nestedSpaces = nested.spaces.entries.associate { (space, networkId) -> space.value to networkId },
 )
 
 private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapshot(
@@ -180,6 +187,10 @@ private fun RegistryFileDto.toSnapshot(allowCleartext: Boolean) = RegistrySnapsh
     spaceRooms = spaceRooms.entries.mapNotNull { (space, rooms) ->
         space.toRoomIdOrNull()?.let { it to rooms.mapNotNull { room -> room.toRoomIdOrNull() } }
     }.toMap(),
+    nested = NestedIndex(
+        rooms = nestedRooms.entries.mapNotNull { (room, networkId) -> room.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
+        spaces = nestedSpaces.entries.mapNotNull { (space, networkId) -> space.toRoomIdOrNull()?.let { it to networkId } }.toMap(),
+    ),
 )
 
 private fun LocalizedText.toDto() = TextFileDto(text = text, key = key, params = params)

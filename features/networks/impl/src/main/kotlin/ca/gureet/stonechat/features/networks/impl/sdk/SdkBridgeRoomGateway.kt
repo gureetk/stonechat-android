@@ -37,6 +37,13 @@ internal class SdkBridgeRoomGateway(
 
     override suspend fun inviter(roomId: RoomId): UserId? = matrixClient.getRoomInfo(roomId).getOrNull()?.inviter?.userId
 
+    override suspend fun creators(roomId: RoomId): Set<UserId>? {
+        val info = matrixClient.getRoomInfo(roomId).getOrNull() ?: return null
+        return info.creators.toSet().takeIf { it.isNotEmpty() }
+    }
+
+    override suspend fun isSpace(roomId: RoomId): Boolean? = matrixClient.getRoomInfo(roomId).getOrNull()?.isSpace
+
     override suspend fun join(roomId: RoomId): JoinOutcome {
         return matrixClient.joinRoom(roomId).fold(
             // `joinRoom` gives the room info once the SDK lists the room as joined, and null when that wait timed out.

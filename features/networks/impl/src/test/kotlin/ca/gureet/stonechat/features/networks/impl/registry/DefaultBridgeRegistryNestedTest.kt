@@ -1,0 +1,297 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package ca.gureet.stonechat.features.networks.impl.registry
+
+import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** M7 Part 1: the registry follows the spaces the network's bot created below a login's space. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class DefaultBridgeRegistryNestedTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private val directory = FakeBridgeDirectory()
+    private val gateway = FakeBridgeRoomGateway()
+    private val outsider = UserId("@outsider:example.org")
+    private val community = RoomId("!community:example.org")
+    private val category = RoomId("!category:example.org")
+    private val bot = setOf(A_BOT_USER_ID)
+
+    private fun TestScope.createRegistry(
+        store: BridgeRegistryStore? = null,
+        leftRooms: LeftRoomMemory? = null,
+    ) = DefaultBridgeRegistry(
+        directory = directory,
+        gateway = gateway,
+        store = store,
+        scope = backgroundScope,
+        config = RegistryConfig(pauseBetweenBatchesMs = 10, saveDelayMs = 100),
+        leftRooms = leftRooms,
+    )
+
+    private fun TestScope.aStore() =
+        BridgeRegistryStore(File(temporaryFolder.root, REGISTRY_FILE_NAME), StandardTestDispatcher(testScheduler), allowCleartext = false)
+
+    private fun TestScope.settle() {
+        testScheduler.advanceTimeBy(10_000)
+        testScheduler.runCurrent()
+    }
+
+    /** A space the bot made, with the bot's chats under it. */
+    private fun botSpace(space: RoomId, vararg rooms: RoomId) {
+        gateway.spaces += space
+        gateway.creatorsOf[space] = bot
+        rooms.forEach { if (it !in gateway.spaces) gateway.notSpaces += it }
+        rooms.forEach { gateway.creatorsOf.putIfAbsent(it, bot) }
+    }
+
+    private fun joined(vararg rooms: RoomId) = rooms.forEach { gateway.memberships[it] = RoomMembership.JOINED }
+
+    @Test
+    fun `chats in a community the bot made get the network's badge and are in roomsOf`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community, room(1), room(2), room(3))
+        gateway.notSpaces += room(1)
+        botSpace(community, room(2), room(3))
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(room(1), community)), SpaceRooms(community, listOf(room(2), room(3)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.networkFor(room(3))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.roomsOf("whatsapp")).containsExactly(room(1), community, room(2), room(3))
+    }
+
+    @Test
+    fun `a nested space the bot did not make is not followed`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        val spoof = RoomId("!spoof:example.org")
+        joined(A_SPACE_ID, spoof, room(5))
+        gateway.spaces += spoof
+        gateway.creatorsOf[spoof] = setOf(outsider)
+        gateway.creatorsOf[room(5)] = bot
+        val registry = createRegistry()
+        // The SDK lists a space that claims (m.space.parent) to sit under the bridge space.
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(spoof)), SpaceRooms(spoof, listOf(room(5)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(room(5))).isNull()
+        assertThat(registry.roomsOf("whatsapp")).doesNotContain(room(5))
+    }
+
+    @Test
+    fun `a room someone else made inside the bot's community gets no badge`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community, room(2), room(6))
+        botSpace(community, room(2))
+        gateway.notSpaces += room(6)
+        gateway.creatorsOf[room(6)] = setOf(outsider)
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2), room(6)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.networkFor(room(6))).isNull()
+    }
+
+    @Test
+    fun `a room whose creators are not known yet gets its badge once they are`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community, room(2))
+        gateway.spaces += community
+        gateway.creatorsOf[community] = bot
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.networkFor(room(2))).isNull()
+        gateway.creatorsOf[room(2)] = bot
+        registry.refreshMemberships()
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+    }
+
+    @Test
+    fun `a cycle of spaces ends`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community, category, room(2))
+        botSpace(community, category)
+        botSpace(category, community, room(2))
+        val registry = createRegistry()
+        gateway.filters.emit(
+            listOf(
+                SpaceRooms(A_SPACE_ID, listOf(community)),
+                SpaceRooms(community, listOf(category)),
+                SpaceRooms(category, listOf(community, room(2))),
+            )
+        )
+        runCurrent()
+        registry.refresh()
+        assertThat(registry.roomsOf("whatsapp")).containsExactly(community, category, room(2))
+    }
+
+    @Test
+    fun `a chat two spaces below the login space gets the badge, and the depth limit stops the walk`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        // Like a Discord server: the guild, a category under it, a channel under the category. Then deeper spaces.
+        val s = (1..6).map { RoomId("!s$it:example.org") }
+        joined(A_SPACE_ID, *s.toTypedArray(), room(2), room(4), room(5))
+        botSpace(s[0], s[1])
+        botSpace(s[1], s[2], room(2))
+        botSpace(s[2], s[3])
+        botSpace(s[3], s[4], room(4))
+        botSpace(s[4], room(5))
+        val registry = createRegistry()
+        gateway.filters.emit(
+            listOf(
+                SpaceRooms(A_SPACE_ID, listOf(s[0])),
+                SpaceRooms(s[0], listOf(s[1])),
+                SpaceRooms(s[1], listOf(s[2], room(2))),
+                SpaceRooms(s[2], listOf(s[3])),
+                SpaceRooms(s[3], listOf(s[4], room(4))),
+                SpaceRooms(s[4], listOf(room(5))),
+            )
+        )
+        runCurrent()
+        registry.refresh()
+        // room(2) is under s[1] (two spaces below the login space). room(4) is under s[3], the fourth and last space followed.
+        assertThat(registry.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+        assertThat(registry.networkFor(room(4))?.networkId).isEqualTo("whatsapp")
+        // s[4] is listed (and badged) but is a fifth level: its rooms are not walked.
+        assertThat(registry.networkFor(room(5))).isNull()
+    }
+
+    @Test
+    fun `an invited community is joined as a space, then its chats are accepted from the bot only`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID)
+        gateway.memberships[community] = RoomMembership.INVITED
+        gateway.memberships[room(2)] = RoomMembership.INVITED
+        gateway.memberships[room(3)] = RoomMembership.INVITED
+        gateway.inviters[room(3)] = outsider
+        botSpace(community)
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community))))
+        runCurrent()
+        val first = registry.refresh()
+        assertThat(gateway.joinCalls).containsExactly(community)
+        assertThat(first.spacesJoined).isEqualTo(1)
+        assertThat(first.invitesAccepted).isEqualTo(0)
+        assertThat(first.needsAnotherRefresh).isTrue()
+
+        // The SDK now lists the joined community's own filter.
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2), room(3)))))
+        runCurrent()
+        val second = registry.refreshMemberships()
+        assertThat(gateway.joinCalls).containsExactly(community, room(2))
+        assertThat(second.invitesAccepted).isEqualTo(1)
+        assertThat(gateway.memberships[room(3)]).isEqualTo(RoomMembership.INVITED)
+    }
+
+    @Test
+    fun `chats of a community the bot did not make are never accepted`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        val spoof = RoomId("!spoof:example.org")
+        joined(A_SPACE_ID, spoof)
+        gateway.spaces += spoof
+        gateway.creatorsOf[spoof] = setOf(outsider)
+        gateway.memberships[room(2)] = RoomMembership.INVITED
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(spoof)), SpaceRooms(spoof, listOf(room(2)))))
+        runCurrent()
+        registry.refresh()
+        // Even an invite the bot sent is left alone: the space it sits in is not the bridge's.
+        assertThat(gateway.joinCalls).doesNotContain(room(2))
+    }
+
+    @Test
+    fun `a nested space the user left is never joined again`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID)
+        gateway.memberships[community] = RoomMembership.INVITED
+        botSpace(community)
+        val leftRooms = LeftRoomMemory(file = null)
+        leftRooms.rememberLeft(listOf(community))
+        val registry = createRegistry(leftRooms = leftRooms)
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community))))
+        runCurrent()
+        registry.refresh()
+        assertThat(gateway.joinCalls).isEmpty()
+    }
+
+    @Test
+    fun `a chat of a joined community the user left is never accepted again`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community)
+        botSpace(community)
+        gateway.memberships[room(2)] = RoomMembership.INVITED
+        val leftRooms = LeftRoomMemory(file = null)
+        leftRooms.rememberLeft(listOf(room(2)))
+        val registry = createRegistry(leftRooms = leftRooms)
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2)))))
+        runCurrent()
+        registry.refresh()
+        assertThat(gateway.joinCalls).isEmpty()
+    }
+
+    @Test
+    fun `chats of a big community the user is not in are counted as waiting`() = runTest {
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community)
+        botSpace(community)
+        val unknown = (100 until 400).map { room(it) }
+        val registry = createRegistry()
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, unknown)))
+        runCurrent()
+        val result = registry.refresh()
+        // No room info: nothing joined, every chat waiting. NetworksStartup caps how often it retries for this.
+        assertThat(gateway.joinCalls).isEmpty()
+        assertThat(result.chatsWaitingForInvite).isEqualTo(300)
+        assertThat(result.needsAnotherRefresh).isTrue()
+    }
+
+    @Test
+    fun `nested rooms are saved and give badges on a cold start`() = runTest {
+        val store = aStore()
+        directory.whoamiResults[A_BRIDGE_URL] = BridgeResult.Success(aWhoami())
+        joined(A_SPACE_ID, community, room(2))
+        botSpace(community, room(2))
+        val registry = createRegistry(store = store)
+        gateway.filters.emit(listOf(SpaceRooms(A_SPACE_ID, listOf(community)), SpaceRooms(community, listOf(room(2)))))
+        runCurrent()
+        registry.refresh()
+        settle()
+
+        val coldGateway = FakeBridgeRoomGateway()
+        val cold = DefaultBridgeRegistry(directory = directory, gateway = coldGateway, store = store, scope = backgroundScope)
+        settle()
+        assertThat(cold.networkFor(room(2))?.networkId).isEqualTo("whatsapp")
+        assertThat(cold.roomsOf("whatsapp")).containsExactly(community, room(2))
+    }
+
+    @Test
+    fun `a saved file without the nested keys still loads`() = runTest {
+        val file = File(temporaryFolder.root, REGISTRY_FILE_NAME)
+        file.writeText("""{"version":1,"networks":[],"hidden_room_ids":["!management:example.org"],"space_rooms":{}}""")
+        val loaded = BridgeRegistryStore(file, StandardTestDispatcher(testScheduler), allowCleartext = false).load()
+        assertThat(loaded).isNotNull()
+        assertThat(loaded!!.nested).isEqualTo(NestedIndex())
+        assertThat(loaded.hiddenRoomIds).containsExactly(A_MANAGEMENT_ROOM_ID)
+    }
+}

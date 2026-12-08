@@ -1,0 +1,136 @@
+/*
+ * Copyright (c) 2026 gureet
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package ca.gureet.stonechat.features.networks.impl.origin
+
+import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
+import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.RoomId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+// Uses runBlocking rather than runTest: these tests wait on real sockets.
+class HomeserverStateClientTest {
+    private lateinit var server: MockWebServer
+    private var tokenReads = 0
+    private val room = RoomId("!abc/def:example.org")
+    private val http = deriveBridgeHttpClient(OkHttpClient(), keepInterceptor = { false }, timeoutSeconds = 2)
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun client(
+        homeserver: String? = server.url("/").toString(),
+        token: String? = "secret-token",
+        allowCleartext: Boolean = true,
+        maxBytes: Long = MAX_STATE_ANSWER_BYTES,
+    ) = HomeserverStateClient(
+        homeserverUrl = homeserver,
+        tokens = {
+            tokenReads++
+            token
+        },
+        httpClient = http,
+        allowCleartext = allowCleartext,
+        maxAnswerBytes = maxBytes,
+    )
+
+    private fun io(block: suspend () -> Unit) = runBlocking { withContext(Dispatchers.IO) { block() } }
+
+    private val stateBody = """[
+        {"type":"m.room.create","state_key":"","sender":"@whatsappbot:example.org","content":{}},
+        {"type":"m.room.member","state_key":"@user:example.org","sender":"@user:example.org","content":{"membership":"join"}},
+        ${BridgeInfoFixtures.event()},
+        ${BridgeInfoFixtures.event(type = LEGACY_BRIDGE_INFO_TYPE)}
+    ]"""
+
+    @Test
+    fun `asks the room's state on the homeserver with the token, and keeps only the bridge info`() = io {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(stateBody))
+        val answer = client().bridgeInfoEvents(room)
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertThat(request.method).isEqualTo("GET")
+        // The room ID is one path segment: its slash is encoded.
+        assertThat(request.requestUrl!!.encodedPath).isEqualTo("/_matrix/client/v3/rooms/!abc%2Fdef:example.org/state")
+        assertThat(request.requestUrl!!.query).isNull()
+        assertThat(request.getHeader("Authorization")).isEqualTo("Bearer secret-token")
+        assertThat(tokenReads).isEqualTo(1)
+        val events = (answer as StateAnswer.Events).events
+        assertThat(events.map { it["type"].toString().trim('"') }).containsExactly(BRIDGE_INFO_TYPE, LEGACY_BRIDGE_INFO_TYPE)
+    }
+
+    @Test
+    fun `a homeserver URL with a path keeps it`() = io {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        client(homeserver = server.url("/matrix/").toString()).bridgeInfoEvents(room)
+        assertThat(server.takeRequest().requestUrl!!.encodedPath).isEqualTo("/matrix/_matrix/client/v3/rooms/!abc%2Fdef:example.org/state")
+    }
+
+    @Test
+    fun `a redirect is not followed`() = io {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", server.url("/elsewhere")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        val answer = client().bridgeInfoEvents(room)
+        assertThat(answer).isEqualTo(StateAnswer.Failed(302))
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `an answer over the cap is given up`() = io {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[" + " ".repeat(5_000) + "]"))
+        assertThat(client(maxBytes = 1_000).bridgeInfoEvents(room)).isEqualTo(StateAnswer.TooLarge)
+    }
+
+    @Test
+    fun `429 carries retry_after_ms`() = io {
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"errcode":"M_LIMIT_EXCEEDED","retry_after_ms":1234}"""))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(1234))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.RateLimited(null))
+    }
+
+    @Test
+    fun `403 and 404 mean the state cannot be read`() = io {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"errcode":"M_FORBIDDEN"}"""))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotReadable)
+        server.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotReadable)
+    }
+
+    @Test
+    fun `5xx and bodies that are not a list fail`() = io {
+        server.enqueue(MockResponse().setResponseCode(502))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.Failed(502))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"not":"a list"}"""))
+        assertThat(client().bridgeInfoEvents(room)).isEqualTo(StateAnswer.Failed(200))
+    }
+
+    @Test
+    fun `nothing is sent without a token, over cleartext in a release build, or to a URL with user info`() = io {
+        assertThat(client(token = null).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
+        assertThat(client(allowCleartext = false).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
+        val withUser = server.url("/").newBuilder().username("someone").build().toString()
+        assertThat(client(homeserver = withUser).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
+        assertThat(client(homeserver = null).bridgeInfoEvents(room)).isEqualTo(StateAnswer.NotSent)
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+}

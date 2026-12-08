@@ -33,6 +33,15 @@ internal interface BridgeRoomGateway {
 
     /** Joins a room the user is invited to. Joining a room twice must be harmless. */
     suspend fun join(roomId: RoomId): JoinOutcome
+
+    /**
+     * M7: the room's creators (the `m.room.create` sender, and in room version 12 its additional creators), or null when
+     * the client has no info on the room or does not know them yet. An empty set is read as unknown too.
+     */
+    suspend fun creators(roomId: RoomId): Set<UserId>?
+
+    /** M7: whether the room is a space, or null when the client has no info on the room. */
+    suspend fun isSpace(roomId: RoomId): Boolean?
 }
 
 internal data class SpaceRooms(
