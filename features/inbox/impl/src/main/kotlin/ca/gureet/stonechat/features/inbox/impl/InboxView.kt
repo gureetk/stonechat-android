@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.inbox.impl.actions.InboxSwipe
 import ca.gureet.stonechat.features.inbox.impl.components.ChatRow
 import ca.gureet.stonechat.features.inbox.impl.components.FavouritesGrid
 import ca.gureet.stonechat.features.inbox.impl.components.InboxBannerView
@@ -45,10 +47,13 @@ import ca.gureet.stonechat.features.inbox.impl.components.InboxRowMenuSheet
 import ca.gureet.stonechat.features.inbox.impl.components.InboxTopBar
 import ca.gureet.stonechat.features.inbox.impl.components.PlaceholderRow
 import ca.gureet.stonechat.features.inbox.impl.components.RequestsRow
+import ca.gureet.stonechat.features.inbox.impl.components.SwipeToReadRow
 import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
 import ca.gureet.stonechat.features.inbox.impl.model.InboxHeaderItem
 import ca.gureet.stonechat.features.inbox.impl.model.InboxListIndexes
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchEvent
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchView
 import ca.gureet.stonechat.features.inbox.impl.ui.StonechatInboxTestTag
 import ca.gureet.stonechat.features.inbox.impl.ui.stonechatInboxTestTag
 import io.element.android.compound.theme.ElementTheme
@@ -88,7 +93,10 @@ fun InboxView(
     onSetUpRecoveryClick: () -> Unit,
     onConfirmRecoveryKeyClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // M8b: Element's leave dialogs, drawn by the node's LeaveRoomRenderer.
+    leaveRoomView: @Composable () -> Unit = {},
 ) {
+    // Above the search switch, so the list keeps its place while the search is open.
     val lazyListState = rememberLazyListState()
     val onBannerAction: (InboxBanner) -> Unit = { banner ->
         when (banner) {
@@ -109,38 +117,58 @@ fun InboxView(
         }
     }
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            InboxTopBar(
-                currentUser = state.currentUser,
-                showAvatarIndicator = state.showAvatarIndicator,
-                onSettingsClick = onSettingsClick,
-            )
-        },
-        floatingActionButton = {
-            NewChatButton(lazyListState = lazyListState, onClick = onNewChatClick)
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        when (val content = state.content) {
-            // M8a: the banner shows over the skeleton and the empty account too (offline at the first start).
-            InboxContent.Loading -> SkeletonList(contentPadding = padding, banner = bannerView)
-            InboxContent.Empty -> EmptyInbox(contentPadding = padding, banner = bannerView)
-            is InboxContent.Rows -> RowList(
-                rows = content.rows,
-                state = state,
-                lazyListState = lazyListState,
-                contentPadding = padding,
-                banner = bannerView,
+    // M8b: the search replaces the list while it is open (not drawn over it), so the hidden rows are not on screen for
+    // accessibility or for the smoke test's screen dumps.
+    if (state.search.isActive) {
+        Box(modifier = modifier.fillMaxSize()) {
+            InboxSearchView(
+                state = state.search,
                 onRoomClick = onRoomClick,
-                onRequestsClick = onRequestsClick,
+                onRoomLongClick = { state.eventSink(InboxEvent.ShowRowMenu(it)) },
             )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
+    } else {
+        Scaffold(
+            modifier = modifier,
+            topBar = {
+                InboxTopBar(
+                    currentUser = state.currentUser,
+                    showAvatarIndicator = state.showAvatarIndicator,
+                    onSettingsClick = onSettingsClick,
+                    onSearchClick = { state.search.eventSink(InboxSearchEvent.Open) },
+                )
+            },
+            floatingActionButton = {
+                NewChatButton(lazyListState = lazyListState, onClick = onNewChatClick)
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { padding ->
+            when (val content = state.content) {
+                // M8a: the banner shows over the skeleton and the empty account too (offline at the first start).
+                InboxContent.Loading -> SkeletonList(contentPadding = padding, banner = bannerView)
+                InboxContent.Empty -> EmptyInbox(contentPadding = padding, banner = bannerView)
+                is InboxContent.Rows -> RowList(
+                    rows = content.rows,
+                    state = state,
+                    lazyListState = lazyListState,
+                    contentPadding = padding,
+                    banner = bannerView,
+                    onRoomClick = onRoomClick,
+                    onRequestsClick = onRequestsClick,
+                )
+            }
         }
     }
     state.rowMenu?.let { menu ->
         InboxRowMenuSheet(menu = menu, eventSink = state.eventSink)
     }
+    leaveRoomView()
 }
 
 @Composable
@@ -211,12 +239,14 @@ private fun RowList(
             key = { it.roomId.value },
             contentType = { it.kind },
         ) { row ->
-            // M8a: joined chats only; invites are on the Requests screen.
-            ChatRow(
-                row = row,
-                onClick = { onRoomClick(it.roomId) },
-                onLongClick = { eventSink(InboxEvent.ShowRowMenu(it.roomId)) },
-            )
+            // M8a: joined chats only; invites are on the Requests screen. M8b: a swipe marks the chat read or unread.
+            SwipeToReadRow(row = row, onSwipe = { eventSink(InboxSwipe.eventFor(row)) }) {
+                ChatRow(
+                    row = row,
+                    onClick = { onRoomClick(it.roomId) },
+                    onLongClick = { eventSink(InboxEvent.ShowRowMenu(it.roomId)) },
+                )
+            }
         }
     }
 }

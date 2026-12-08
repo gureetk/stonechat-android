@@ -72,6 +72,7 @@ class InboxRowFactory(
             rawName = info.rawName,
             heroUserIds = info.heroes.map { it.userId }.toImmutableList(),
             isFavorite = info.isFavorite,
+            hasNewContent = isChat && InboxUnreadRules.hasNewContent(info),
         )
     }
 

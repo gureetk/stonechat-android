@@ -40,4 +40,10 @@
     <string name="stonechat_inbox_banner_battery_title">Notifications not arriving?</string>
     <string name="stonechat_inbox_banner_battery_description">Turn off battery optimisation for Stonechat, so notifications arrive on time.</string>
     <string name="stonechat_inbox_banner_battery_action">Turn off optimisation</string>
+    <!-- M8b: the sheet's actions, search and the swipe. -->
+    <string name="stonechat_inbox_menu_mark_unread">Mark as unread</string>
+    <string name="stonechat_inbox_search_hint">Type part of a chat\'s name</string>
+    <string name="stonechat_inbox_search_empty">No chats match</string>
+    <string name="stonechat_inbox_swipe_read">Read</string>
+    <string name="stonechat_inbox_swipe_unread">Unread</string>
 </resources>

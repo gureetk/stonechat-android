@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import ca.gureet.stonechat.features.inbox.impl.actions.InboxRoomActions
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxFavouritesDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRequestsDataSource
@@ -28,11 +29,16 @@ import ca.gureet.stonechat.features.inbox.impl.model.InboxChipSelection
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
 import ca.gureet.stonechat.features.inbox.impl.model.InboxFilters
 import ca.gureet.stonechat.features.inbox.impl.model.InboxRow
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchPresenter
+import ca.gureet.stonechat.features.inbox.impl.search.InboxSearchResults
 import ca.gureet.stonechat.features.networks.api.RoomOrigins
 import dev.zacsweers.metro.Inject
 import io.element.android.features.invite.api.SeenInvitesStore
+import io.element.android.features.leaveroom.api.LeaveRoomEvent
+import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarMessageAsState
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
@@ -42,6 +48,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.roomlist.RoomList
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
 import io.element.android.libraries.push.api.battery.BatteryOptimizationState
+import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -50,6 +57,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** M7: a network chip's filter is applied again at most this often while its rooms are being found. */
 internal const val FILTER_REAPPLY_INTERVAL_MS = 1_000L
@@ -67,10 +75,16 @@ class InboxPresenter(
     private val seenInvitesStore: SeenInvitesStore,
     private val fullScreenIntentPermissionsPresenter: Presenter<FullScreenIntentPermissionsState>,
     private val batteryOptimizationPresenter: Presenter<BatteryOptimizationState>,
+    // M8b: search, the sheet's actions and Element's leave flow.
+    private val searchPresenter: InboxSearchPresenter,
+    private val roomActions: InboxRoomActions,
+    private val leaveRoomPresenter: Presenter<LeaveRoomState>,
 ) : Presenter<InboxState> {
     @Composable
     override fun present(): InboxState {
         val coroutineScope = rememberCoroutineScope()
+        val searchState = searchPresenter.present()
+        val leaveRoomState = leaveRoomPresenter.present()
 
         LaunchedEffect(Unit) {
             dataSource.launchIn(this)
@@ -156,15 +170,33 @@ class InboxPresenter(
 
         // M7: the long-press sheet. M8a: also from the favourites grid.
         var menuRoomId by remember { mutableStateOf<RoomId?>(null) }
+        // M8b: also from the search results. The row is looked up again on every change, so the items follow the room.
         val rowMenu = menuRoomId?.let { roomId ->
+            val row = rows?.firstOrNull { it.roomId == roomId }
+                ?: favourites.firstOrNull { it.roomId == roomId }
+                ?: (searchState.results as? InboxSearchResults.Rows)?.rows?.firstOrNull { it.roomId == roomId }
             InboxRowMenu(
                 roomId = roomId,
-                name = (rows?.firstOrNull { it.roomId == roomId } ?: favourites.firstOrNull { it.roomId == roomId })?.name,
+                name = row?.name,
                 network = badges[roomId]?.toInboxNetwork(),
                 source = roomOrigins.sourceOf(roomId),
                 manualTag = roomOrigins.manualTagOf(roomId),
                 networkChoices = chips.networks,
+                hasNewContent = row?.hasNewContent ?: false,
+                isFavorite = row?.isFavorite ?: false,
+                isMuted = row?.isMuted ?: false,
+                isDm = row?.isDm ?: false,
             )
+        }
+
+        // M8b: an action runs after the sheet has closed; a failure shows a snackbar, as M5 does for invites.
+        fun runAction(name: String, roomId: RoomId, action: suspend () -> Result<Unit>) {
+            coroutineScope.launch {
+                action().onFailure {
+                    Timber.e(it, "Inbox action $name failed for $roomId")
+                    snackbarDispatcher.post(SnackbarMessage(CommonStrings.error_unknown))
+                }
+            }
         }
 
         // The same order as Element's room list: an empty loaded list wins, then the skeleton until rows arrive.
@@ -219,6 +251,28 @@ class InboxPresenter(
                     InboxBanner.CONFIRM_RECOVERY_KEY,
                     InboxBanner.SET_UP_RECOVERY -> Unit
                 }
+                is InboxEvent.MarkAsRead -> {
+                    menuRoomId = null
+                    runAction("mark as read", event.roomId) { roomActions.markAsRead(event.roomId) }
+                }
+                is InboxEvent.MarkAsUnread -> {
+                    menuRoomId = null
+                    runAction("mark as unread", event.roomId) { roomActions.markAsUnread(event.roomId) }
+                }
+                // The favourite item is a switch, as in Element: the sheet stays open and the switch follows the room.
+                is InboxEvent.SetFavourite -> runAction("favourite", event.roomId) {
+                    roomActions.setFavourite(event.roomId, event.isFavourite)
+                }
+                is InboxEvent.SetMuted -> {
+                    menuRoomId = null
+                    runAction("mute", event.roomId) {
+                        if (event.isMuted) roomActions.mute(event.roomId) else roomActions.unmute(event.roomId)
+                    }
+                }
+                is InboxEvent.LeaveRoom -> {
+                    menuRoomId = null
+                    leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(event.roomId, needsConfirmation = event.needsConfirmation))
+                }
             }
         }
 
@@ -232,6 +286,8 @@ class InboxPresenter(
             banner = banner,
             requests = requests,
             favourites = favourites,
+            search = searchState,
+            leaveRoomState = leaveRoomState,
             eventSink = ::handleEvent,
         )
     }

@@ -36,6 +36,18 @@ object StonechatInboxTestTag {
     const val FAVOURITE = "stonechat-inbox-favourite"
     const val REQUESTS_LIST = "stonechat-requests-list"
     const val REQUESTS_EMPTY = "stonechat-requests-empty"
+
+    // M8b.
+    /** The pill's search field on the inbox; tapping it opens the search. */
+    const val SEARCH = "stonechat-inbox-search"
+    const val SEARCH_FIELD = "stonechat-inbox-search-field"
+    const val SEARCH_RESULTS = "stonechat-inbox-search-results"
+    const val SEARCH_HINT = "stonechat-inbox-search-hint"
+    const val SEARCH_EMPTY = "stonechat-inbox-search-empty"
+    const val ROW_MENU_READ = "stonechat-inbox-row-menu-read"
+    const val ROW_MENU_FAVOURITE = "stonechat-inbox-row-menu-favourite"
+    const val ROW_MENU_MUTE = "stonechat-inbox-row-menu-mute"
+    const val ROW_MENU_LEAVE = "stonechat-inbox-row-menu-leave"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

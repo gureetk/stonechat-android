@@ -16,17 +16,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.coroutineScope
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.node.node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.navmodel.backstack.BackStack
 import com.bumble.appyx.navmodel.backstack.activeElement
+import com.bumble.appyx.navmodel.backstack.operation.pop
 import com.bumble.appyx.navmodel.backstack.operation.push
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.home.api.HomeEntryPoint
+import io.element.android.features.leaveroom.api.LeaveRoomRenderer
+import io.element.android.features.rolesandpermissions.api.ChangeRoomMemberRolesEntryPoint
+import io.element.android.features.rolesandpermissions.api.ChangeRoomMemberRolesListType
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
@@ -42,10 +48,13 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
 import timber.log.Timber
 import kotlin.coroutines.cancellation.CancellationException
@@ -64,6 +73,9 @@ class InboxFlowNode(
     private val matrixClient: MatrixClient,
     private val presenter: InboxPresenter,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
+    // M8b: the sheet's Leave item uses Element's leave dialogs, and its "choose new owners" step, as HomeFlowNode does.
+    private val leaveRoomRenderer: LeaveRoomRenderer,
+    private val changeRoomMemberRolesEntryPoint: ChangeRoomMemberRolesEntryPoint,
 ) : BaseFlowNode<InboxFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Root,
@@ -75,6 +87,25 @@ class InboxFlowNode(
     private val callback: HomeEntryPoint.Callback = callback()
     private val stateFlow = launchMolecule { presenter.present() }
 
+    // M8b, after HomeFlowNode.onBuilt: once the user has picked new owners for a room they own, leave it without asking again.
+    override fun onBuilt() {
+        super.onBuilt()
+        whenChildAttached {
+            commonLifecycle: Lifecycle,
+            changeRoomMemberRolesNode: ChangeRoomMemberRolesEntryPoint.NodeProxy,
+            ->
+            commonLifecycle.coroutineScope.launch {
+                val isNewOwnerSelected = changeRoomMemberRolesNode.waitForCompletion()
+                withContext(NonCancellable) {
+                    backstack.pop()
+                    if (isNewOwnerSelected) {
+                        stateFlow.value.eventSink(InboxEvent.LeaveRoom(changeRoomMemberRolesNode.roomId, needsConfirmation = false))
+                    }
+                }
+            }
+        }
+    }
+
     sealed interface NavTarget : Parcelable {
         @Parcelize
         data object Root : NavTarget
@@ -82,6 +113,10 @@ class InboxFlowNode(
         /** M8a: the invites. */
         @Parcelize
         data object Requests : NavTarget
+
+        /** M8b: Element's "choose new owners" step, before leaving a room the user is the last owner of. */
+        @Parcelize
+        data class SelectNewOwnersWhenLeavingRoom(val roomId: RoomId) : NavTarget
     }
 
     private fun rootNode(buildContext: BuildContext): Node {
@@ -146,6 +181,13 @@ class InboxFlowNode(
                 onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
                 onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
                 modifier = modifier,
+                leaveRoomView = {
+                    leaveRoomRenderer.Render(
+                        state = state.leaveRoomState,
+                        onSelectNewOwners = { roomId -> backstack.push(NavTarget.SelectNewOwnersWhenLeavingRoom(roomId)) },
+                        modifier = Modifier,
+                    )
+                },
             )
         }
     }
@@ -166,6 +208,16 @@ class InboxFlowNode(
                     }
                 }
                 createNode<RequestsNode>(buildContext, plugins = listOf(requestsCallback))
+            }
+            // As HomeFlowNode: the room is joined (the user owns it), so loading it here does not wait on the network.
+            is NavTarget.SelectNewOwnersWhenLeavingRoom -> {
+                val room = runBlocking { matrixClient.getJoinedRoom(navTarget.roomId) } ?: error("Room ${navTarget.roomId} not found")
+                changeRoomMemberRolesEntryPoint.createNode(
+                    parentNode = this,
+                    buildContext = buildContext,
+                    room = room,
+                    listType = ChangeRoomMemberRolesListType.SelectNewOwnersWhenLeaving,
+                )
             }
         }
     }

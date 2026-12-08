@@ -48,6 +48,8 @@ data class InboxRow(
     val network: InboxNetwork? = null,
     /** M8a: the room has the `m.favourite` tag. The favourites list checks it too, in case a page arrives before its filter. */
     val isFavorite: Boolean = false,
+    /** M8b: Element's `hasNewContent`: the sheet offers "Mark as read" when true, "Mark as unread" when false, and so does the swipe. */
+    val hasNewContent: Boolean = false,
 )
 
 /** M7: the network a row belongs to, as its badge shows it. */
