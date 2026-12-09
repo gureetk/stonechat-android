@@ -14,6 +14,8 @@ appId: ca.gureet.stonechat.debug
     visible:
       id: "stonechat-privacy-app-lock"
     timeout: 20000
+# 14b's screen, taken here because the harness has checked by now that the secure flag is off.
+- takeScreenshot: build/maestro/142-PrivacyHideOff
 - tapOn:
     id: "stonechat-privacy-app-lock"
 # Element's setup: choose, then confirm. The PIN field takes the focus by itself.

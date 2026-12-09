@@ -119,28 +119,70 @@ check_launcher_alias() { # check_launcher_alias Coral|Graphite: fails unless the
 check_secure_flag() { # check_secure_flag on|off: fails unless the app's main window has FLAG_SECURE (on) or not (off)
   # M13b: "Hide content in recent apps". dumpsys lists each window with its attributes; the flags line ("fl=" or
   # "flags=") names SECURE when the flag is set. The main window is MainActivity's, or one of its launcher aliases'.
-  local want=$1 out got
+  # The flag follows the stored switch a moment after a tap or a start, so the check reads up to ten times, a second apart.
+  local want=$1 out got try
   echo "--- secure flag check, expecting $want"
-  out=$(adb shell dumpsys window windows | tr -d '\r' | awk '
-    /Window #[0-9]+ Window\{/ { inwin = ($0 ~ /ca\.gureet\.stonechat\.debug\/[^ }]*(MainActivity|LauncherCoral|LauncherGraphite)/) ; next }
-    inwin && /(^| )(fl|flags)=/ { print; exit }')
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    out=$(adb shell dumpsys window windows | tr -d '\r' | awk '
+      /Window #[0-9]+ Window\{/ { inwin = ($0 ~ /ca\.gureet\.stonechat\.debug\/[^ }]*(MainActivity|LauncherCoral|LauncherGraphite)/) ; next }
+      inwin && /(^| )(fl|flags)=/ { print; exit }')
+    got=missing
+    if [ -n "$out" ]; then
+      if echo "$out" | grep -qE '(^|[ =|])SECURE([ |]|$)'; then got=on; else got=off; fi
+    fi
+    [ "$got" = "$want" ] && break
+    sleep 1
+  done
   echo "main window flags: $out"
-  if [ -z "$out" ]; then
+  if [ "$got" = missing ]; then
     echo "=== secure flag check FAILED (main window not found in dumpsys window)"
     adb shell dumpsys window windows | tr -d '\r' | grep -E "Window #|(^| )(fl|flags)=" | cut -c1-200 | head -n 30
     return 1
   fi
-  if echo "$out" | grep -qE '(^|[ =|])SECURE([ |]|$)'; then got=on; else got=off; fi
   if [ "$got" = "$want" ]; then echo "=== secure flag is $got"; return 0; fi
   echo "=== secure flag check FAILED (flag is $got)"
   return 1
 }
 
+wait_for_screen() { # wait_for_screen regex seconds: waits until a text on screen (uiautomator dump) matches the regex
+  local regex=$1 seconds=$2 waited=0
+  while [ "$waited" -lt "$seconds" ]; do
+    adb shell rm -f /sdcard/ui-wait.xml
+    adb shell uiautomator dump /sdcard/ui-wait.xml > /dev/null 2>&1
+    adb pull /sdcard/ui-wait.xml "$OUT/ui-wait.xml" > /dev/null 2>&1
+    if python3 -I "$HERE/screen_text.py" "$OUT/ui-wait.xml" | grep -qE "$regex"; then return 0; fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  echo "=== nothing matching \"$regex\" on screen after $seconds s"
+  return 1
+}
+
+hide_in_recents_off() { # hide_in_recents_off label: stores the "Hide content in recent apps" switch as off, then restarts the app
+  # M13b: the switch is on by default, and while it is on Maestro's takeScreenshot fails (gRPC UNKNOWN: Android gives no
+  # image of a secure window), which broke 02_firstrun in the first M13b run. So after sign-in, once the session is saved
+  # (any first-run screen, the inbox, or the "isn't responding" dialog shows), the harness writes the switch's DataStore
+  # file through run-as (a debug build) and restarts the app. The bytes are a protobuf PreferenceMap with one entry,
+  # "hide_in_recents" = false (map entry 0x0a, key 0x0a, value 0x12 holding boolean field 1 = 0). 14_privacy turns the
+  # switch on through the screen and 14b off again, each followed by check_secure_flag.
+  local label=$1
+  echo "--- [$label] storing Hide content in recent apps = off"
+  wait_for_screen "Confirm your digital identity|Choose your networks|Search|Help improve|Allow notifications|isn't responding" 180 || return 1
+  adb shell am force-stop "$APP"
+  printf '\x0a\x15\x0a\x0fhide_in_recents\x12\x02\x08\x00' \
+    | adb shell "run-as $APP sh -c 'mkdir -p files/datastore && cat > files/datastore/stonechat_privacy.preferences_pb'" || return 1
+  adb shell "run-as $APP ls -l files/datastore/stonechat_privacy.preferences_pb"
+  adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  sleep 20
+  check_secure_flag off
+}
+
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
 # M12: 12_form_login_error before 11_form_login, which adds a second Dummy account; both after every other smoker flow.
 # M13a: 13_appearance last (switching the icon can close the app), then the alias check, 13b back to Coral, and the check again.
-# M13b: then Settings and Privacy and security with the secure-flag check (on by default, then off), and the app lock last.
-run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login \
+# M13b: the secure flag is on by default (checked right after sign-in), then stored as off so the flows' screenshots work;
+# Settings and Privacy and security turn it on and off again with the secure-flag check after each, and the app lock last.
+run_flows smoker 01_signin && check_secure_flag on && hide_in_recents_off smoker && run_flows smoker 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login \
   13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
   && run_flows smoker 14_privacy && check_secure_flag on && run_flows smoker 14b_privacy_hide_off && check_secure_flag off \
   && run_flows smoker 15_app_lock
@@ -150,7 +192,7 @@ INVITEE=skipped
 if [ $MAIN -eq 0 ] && [ -n "${SMOKE_INVITEE_USERNAME:-}" ]; then
   # M4: the only-invited user. The app itself must join the bridge space and accept its chats. Fatal.
   RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_INVITEE_USERNAME")
-  if run_flows invitee 01_signin 02_firstrun 05_invitee_auto_join; then INVITEE=passed; else INVITEE=failed; MAIN=1; fi
+  if run_flows invitee 01_signin && hide_in_recents_off invitee && run_flows invitee 02_firstrun 05_invitee_auto_join; then INVITEE=passed; else INVITEE=failed; MAIN=1; fi
 fi
 
 echo

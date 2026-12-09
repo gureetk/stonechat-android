@@ -87,7 +87,7 @@ Element files edited (ledger in `UPSTREAM.md`): `ElementThemeApp.kt`, `ElementXA
 
 # M13b: Settings root, Privacy and security, app lock, hiding
 
-Status: partial (code complete and pushed; CI not yet read)
+Status: in progress (CI round 2; audit hold applies when green)
 Date: 2026-12-09
 Branch and pull request: `m/13b-settings`, [#19](https://github.com/gureetk/stonechat-android/pull/19) (draft, audit hold)
 Upstream base: `stonechat` at `9a6e6b66` (after M13a, PR 18)
@@ -141,8 +141,16 @@ Settings opens Stonechat's own root (mockup rows, Element's sign-out). Privacy a
 
 ## M13b verification
 
-Nothing has run yet. The first CI run starts on pull request 19 with commit `238dbce0`. Its result was not read in this chat: the chat was compacted and stopped under rule 8.
-Not verified: build, unit tests, previews, smoke flows `14_privacy`, `14b_privacy_hide_off`, `15_app_lock`, and the edited flows 06, 11, 12.
+CI round 1 (commit `8eebd36f`, runs 48248911421 and 48248911323; `238dbce0`'s runs were cancelled by that push):
+- Build fdroid debug APK: green. Splash check: `dark canvas: FF141415, light canvas: FFFAF8F7`, both splash colours equal.
+- Unit tests green: privacy 23 of 23 (`AutoLockTimerTest` 12, `PrivacyPresenterTest` 6, `PrivacySettingsStoreTest` 2, `StonechatPrivacyGateTest` 3); lockscreen 12 of 12 (`StonechatAutoLockServiceTest` 9, Element's `DefaultLockScreenServiceTest` 3); stonechatui `SecureWindowFlagTest` 10 of 10 (moved from networks, with the `SecureWindowSwitch` cases); preferences 8 of 8 (`StonechatSettingsPresenterTest` 2, `StonechatSettingsRootViewTest` 6) and `DefaultPreferencesEntryPointTest`; FOSS `DefaultSessionEnterpriseServiceTest` 1 of 1; networks 428 (6 rig tests skipped there as always; 6 fewer than M13a's 432 + 2 new `DefaultNetworksSummaryTest` because the secure-window tests moved out); appearance 15, theme mirror 6, inbox 91, messages, Compound.
+- Rig test: green. Previews rendered and published (276 images to `ci-previews/M13b`).
+- Smoke: failed in `02_firstrun` for `smoker`. The first try met the known start-up freeze ("Stonechat dbg isn't responding"). The retry reached "Choose your networks" and then failed on `takeScreenshot`: Maestro's screenshot call ends in `io.grpc.StatusRuntimeException: UNKNOWN` while the window carries FLAG_SECURE, which "Hide content in recent apps" sets by default. The earlier plan assumed black screenshots, not an error. Taps, text input and screen dumps work with the flag on (`01_signin` passed with it).
+- Fix for round 2 (harness only, no app change): `check_secure_flag on` right after `01_signin` (the default, on a fresh install); then `hide_in_recents_off` writes the switch's DataStore file as off through `run-as` and restarts the app, for both users, so every flow with screenshots runs with the switch off; `14_privacy` ends by turning the switch on through the screen (harness checks on), `14b` turns it off (harness checks off) without a screenshot or `waitForAnimationToEnd` while it is on; `15_app_lock` takes `142-PrivacyHideOff` first. `check_secure_flag` now reads up to ten times a second apart.
+
+Images in `img/M13b/` (56 files, Day and Night): `StonechatSettingsRootView` 0 to 3, `PrivacyView` 0 to 3, Element's lock screens through Stonechat's previews in `features/lockscreen/impl` (`StonechatPinUnlock` 0 to 10, `StonechatSetupPin` 0 to 4, `StonechatSetupBiometric` 0, `StonechatLockScreenSettings` 0 to 2). The other 220 renders are earlier milestones' screens.
+
+Not verified: smoke flows `14_privacy`, `14b_privacy_hide_off`, `15_app_lock` and the edited flows 06, 11, 12 (round 2); anything on a phone.
 
 ## M13b changes
 
@@ -168,6 +176,8 @@ Not verified: build, unit tests, previews, smoke flows `14_privacy`, `14b_privac
 
 ## M13b open questions for the Director
 
+- Smoke runs every screenshot flow with "Hide content in recent apps" stored as off by the harness (Maestro cannot screenshot a secure window). The default (on) is checked once right after sign-in, and the switch is driven on and off through the screen in 14 and 14b.
+
 - A return-from-background lock shows MainActivity's last frame until Element's PIN activity starts (Element behaviour). With hide in recents off this could flash content.
 - The native call screen still calls Element's `handleSecureFlag` on its own window; calls are hidden, so it is unreachable.
 - Space invites under Requests open Element's space screen.
@@ -176,12 +186,23 @@ Not verified: build, unit tests, previews, smoke flows `14_privacy`, `14b_privac
 
 Not ready: CI has not run. Once green: Settings, then Privacy and security; set a PIN, set Auto-lock to Immediately, leave and return (PIN asked); turn Hide in recents off and on and check the recents thumbnail.
 
+## Audit notes
+
+- Diff range: `9a6e6b66..m/13b-settings` (PR 19).
+- Element files edited (all in the ledger in `UPSTREAM.md`): `MainActivity.kt`, `DefaultLockScreenService.kt` and its test, `features/lockscreen/impl/build.gradle.kts`, `PreferencesRootNode.kt`, `PreferencesFlowNode.kt`, `features/preferences/impl/build.gradle.kts`, `DefaultPreferencesEntryPointTest.kt`, `StartChatView.kt`, `AttachmentsBottomSheet.kt`, `DefaultSessionEnterpriseService.kt` (FOSS) and its test, `plugins/src/main/kotlin/ModulesConfig.kt`; new Stonechat files inside Element modules: `StonechatLockScreenPreviews.kt`, the settings root under `features/preferences/impl/.../ca/gureet/stonechat/features/settings/`, `StonechatHidden.kt`.
+- Questions from the brief:
+  - Can the app be used, or its content read, while locked? Check: cold start, notification taps, share intents, deep links, `MainActivity` re-creation, the multi-window and picture-in-picture cases, the system file picker coming back, and the biometric prompt.
+  - Does the auto-lock hold across deep sleep and a wall-clock change, and can the setting be changed to a weaker value without the PIN? Is the change itself protected while locked?
+  - Does the PIN or the attempt counter leak (logs, saved state, backups, the encrypted storage's key handling), and what does "three wrong PINs" delete?
+  - Can the hide-in-recents flag be cleared by another screen, by a configuration change or by process restart?
+  - Does the Settings replacement skip any guard Element's root had (for example, showing sign-out or developer settings when it should not)?
+
 ## M13b handoff
 
 1. Branch `m/13b-settings`, PR 19 (draft) into `stonechat`, opened through the REST API. Code is complete for Parts 5 to 9.
-2. First job: read the CI run of PR 19 and fix every error in one push. Five rounds at most.
+2. CI round 1 read (build, unit tests, rig, previews green; smoke fixed in the harness for round 2). Five rounds at most.
 3. Audit hold: when green, do not merge and do not request an audit. Report "ready for audit, waiting for the owner".
-4. Preview images: copy the M13b renders CI publishes under `ci-previews/M13b` into `stonechat/build-log/img/M13b/` and list them here.
+4. Preview images: round 1's M13b renders are in `img/M13b/` (56). Copy again only if a later round changes a Stonechat screen.
 5. Smoke `02_firstrun` has a known flaky Element start-up freeze; re-run before blaming M13b.
 6. `15_app_lock` types PIN 2580 and taps "Forgot PIN?" only as the lock-screen marker; check its keypad taps first if it fails.
 7. Ledger in `stonechat/UPSTREAM.md` already lists every M13b edit (16 M13b mentions).
