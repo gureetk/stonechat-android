@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (c) 2026 gureet
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  ~ Please see LICENSE files in the repository root for full details.
+  -->
+<resources>
+    <string name="stonechat_appearance_title">Appearance</string>
+    <string name="stonechat_appearance_theme_section">Theme</string>
+    <string name="stonechat_appearance_theme_row">Theme</string>
+    <string name="stonechat_appearance_theme_system">System default</string>
+    <string name="stonechat_appearance_theme_dark">Dark</string>
+    <string name="stonechat_appearance_theme_light">Light</string>
+    <string name="stonechat_appearance_icon_section">App icon</string>
+    <string name="stonechat_appearance_icon_coral">Coral</string>
+    <string name="stonechat_appearance_icon_graphite">Graphite</string>
+    <string name="stonechat_appearance_icon_default">Default</string>
+    <string name="stonechat_appearance_icon_warning">Switching can close Stonechat for a moment. With themed icons turned on, both look the same.</string>
+    <string name="stonechat_appearance_icon_failed">The icon could not be switched. Stonechat will try again the next time it starts.</string>
+</resources>

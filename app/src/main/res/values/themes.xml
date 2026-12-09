@@ -14,8 +14,7 @@
         <item name="android:statusBarColor">@color/splashscreen_bg_light</item>
         <item name="android:navigationBarColor">@color/splashscreen_bg_light</item>
     </style>
-    <!-- STONECHAT (M6): dark parent, so system bars and dialogs are dark even on a phone in light mode. -->
-    <style name="Theme.ElementX" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.ElementX" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
         <item name="android:windowBackground">@color/splashscreen_bg_light</item>
         <item name="android:statusBarColor">@color/splashscreen_bg_light</item>

@@ -89,9 +89,38 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
   done
 }
 
+check_launcher_alias() { # check_launcher_alias Coral|Graphite: fails unless the launcher resolves to that alias of MainActivity
+  local want="Launcher$1" out
+  echo "--- launcher alias check, expecting $want"
+  out=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$APP" 2>&1 | tr -d '\r')
+  echo "resolve-activity printed:"
+  echo "$out"
+  if echo "$out" | grep -qE 'LauncherCoral|LauncherGraphite'; then
+    if echo "$out" | tail -n 1 | grep -qE "/(io\.element\.android\.x)?\.?$want\$"; then echo "=== launcher alias is $want (resolve-activity)"; return 0; fi
+    echo "=== launcher alias check FAILED (resolve-activity)"
+    return 1
+  fi
+  # M13a: resolve-activity did not name an alias on this image: read the component states from dumpsys instead.
+  echo "resolve-activity named no alias; using dumpsys package"
+  out=$(adb shell dumpsys package "$APP" | tr -d '\r' | awk '/(enabled|disabled)Components:/ {section=$1; next} /^ +[a-z]/ && section != "" && /Launcher(Coral|Graphite)/ {print section, $1; next} /^ *[A-Za-z]+[:=]/ {section=""}')
+  echo "$out"
+  local other=LauncherCoral
+  [ "$want" = LauncherCoral ] && other=LauncherGraphite
+  if [ "$want" = LauncherCoral ]; then
+    # Coral is enabled in the manifest: after a switch back it is listed as enabled, or not listed at all.
+    if echo "$out" | grep -q "disabledComponents: .*$want"; then echo "=== launcher alias check FAILED (dumpsys)"; return 1; fi
+  elif ! echo "$out" | grep -q "enabledComponents: .*$want"; then
+    echo "=== launcher alias check FAILED (dumpsys)"; return 1
+  fi
+  if echo "$out" | grep -q "enabledComponents: .*$other"; then echo "=== launcher alias check FAILED (dumpsys: both enabled)"; return 1; fi
+  echo "=== launcher alias is $want (dumpsys)"
+}
+
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
 # M12: 12_form_login_error before 11_form_login, which adds a second Dummy account; both after every other smoker flow.
-run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login
+# M13a: 13_appearance last (switching the icon can close the app), then the alias check, 13b back to Coral, and the check again.
+run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login \
+  13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral
 MAIN=$?
 
 INVITEE=skipped

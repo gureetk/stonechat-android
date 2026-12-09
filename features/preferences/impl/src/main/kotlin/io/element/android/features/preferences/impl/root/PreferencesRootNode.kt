@@ -47,6 +47,9 @@ class PreferencesRootNode(
 
         // STONECHAT: opens the Networks screen. Has a body so Element's other Callback implementations compile unchanged.
         fun navigateToNetworks() {}
+
+        // STONECHAT (M13a): opens the Appearance screen. Has a body for the same reason.
+        fun navigateToAppearance() {}
     }
 
     private val callback: Callback = callback()
@@ -96,8 +99,9 @@ class PreferencesRootNode(
             onDeactivateClick = callback::startAccountDeactivationFlow,
             // STONECHAT: Networks entry.
             onOpenNetworks = callback::navigateToNetworks,
-            // STONECHAT: dark only in this version, so no theme choice (see M6).
+            // STONECHAT (M13a): Element's theme dropdown stays hidden; the theme is chosen on Stonechat's Appearance screen, opened from the row below.
             showThemeChoice = false,
+            onOpenAppearance = callback::navigateToAppearance,
         )
     }
 }

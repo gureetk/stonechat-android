@@ -52,8 +52,9 @@ import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TextFieldValidity
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 
-/** M6: text styles in the three text colours, with the palette's greys. Built from Element's own components, Night only. */
+/** M6: text styles in the three text colours, with the palette's greys. Built from Element's own components, Night and Day (M13a). */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1450)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f, heightDp = 1450)
 @Composable
 internal fun TextSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
@@ -90,8 +91,9 @@ internal fun TextSheetPreview() = ElementPreview {
     }
 }
 
-/** M6: Element's own controls in the Stonechat palette: buttons, fields, switches, floating buttons, badges. Night only. */
+/** M6: Element's own controls in the Stonechat palette: buttons, fields, switches, floating buttons, badges. Night and Day (M13a). */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1080)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f, heightDp = 1080)
 @Composable
 internal fun ControlsSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
@@ -149,8 +151,9 @@ internal fun ControlsSheetPreview() = ElementPreview {
     }
 }
 
-/** M6: list items, section header, avatars. Night only. */
+/** M6: list items, section header, avatars. Night and Day (M13a). */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 440)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f, heightDp = 440)
 @Composable
 internal fun ListsSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
@@ -190,8 +193,9 @@ internal fun ListsSheetPreview() = ElementPreview {
     }
 }
 
-/** M6: a dialog, rendered through Element's own ConfirmationDialog. Night only. */
+/** M6: a dialog, rendered through Element's own ConfirmationDialog. Night and Day (M13a). */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f)
 @Composable
 internal fun DialogSamplePreview() = ElementPreview {
     ConfirmationDialog(

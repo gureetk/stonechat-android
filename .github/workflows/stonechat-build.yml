@@ -97,17 +97,30 @@ jobs:
         run: |
           ./gradlew :libraries:compound:testDebugUnitTest --tests 'ca.gureet.stonechat.compound.*' --tests '*ThemeTest*' --stacktrace --no-configuration-cache
           ./gradlew :features:preferences:impl:testDebugUnitTest --tests '*PreferencesRootViewTest*' --tests '*PreferencesRootPresenterTest*' --stacktrace --no-configuration-cache
-      # M6: the window and splash colours are XML and cannot read the Kotlin palette, so check they equal StonechatGraphite.canvas.
+      # M13a: the Appearance module (presenter, launcher icon switch) and the theme mirror in designsystem.
+      - name: Unit tests of the Appearance module and the theme mirror
+        if: ${{ !cancelled() }}
+        run: |
+          ./gradlew :features:appearance:impl:testDebugUnitTest --stacktrace --no-configuration-cache
+          ./gradlew :libraries:designsystem:testDebugUnitTest --tests 'ca.gureet.stonechat.designsystem.*' --stacktrace --no-configuration-cache
+      # M6: the window and splash colours are XML and cannot read the Kotlin palette, so check them against the palette file.
+      # M13a: the dark splash must equal StonechatGraphite.canvas and the light one StonechatStone.canvas (the app follows the user's theme).
       - name: Check the splash colours equal the canvas
         if: ${{ !cancelled() }}
         run: |
-          canvas=$(grep -E 'val canvas = Color\(0x[0-9A-Fa-f]{8}\)' libraries/compound/src/main/kotlin/ca/gureet/stonechat/compound/StonechatColors.kt | sed -E 's/.*0x([0-9A-Fa-f]{8}).*/\1/' | tr a-f A-F)
-          echo "canvas: $canvas"
-          test -n "$canvas"
-          for name in splashscreen_bg_dark splashscreen_bg_light; do
+          palette=libraries/compound/src/main/kotlin/ca/gureet/stonechat/compound/StonechatColors.kt
+          canvas_of() { # canvas_of ObjectName: the canvas value inside that object of the palette file
+            sed -n "/^object $1 {/,/^}/p" "$palette" | grep -E 'val canvas = Color\(0x[0-9A-Fa-f]{8}\)' | sed -E 's/.*0x([0-9A-Fa-f]{8}).*/\1/' | tr a-f A-F
+          }
+          dark=$(canvas_of StonechatGraphite)
+          light=$(canvas_of StonechatStone)
+          echo "dark canvas: $dark, light canvas: $light"
+          test -n "$dark" && test -n "$light"
+          for pair in "splashscreen_bg_dark:$dark" "splashscreen_bg_light:$light"; do
+            name=${pair%%:*}; want=${pair#*:}
             value=$(grep -E "name=\"$name\"" app/src/main/res/values/colors.xml | sed -E 's/.*>#([0-9A-Fa-f]{8})<.*/\1/' | tr a-f A-F)
-            echo "$name: $value"
-            test "$value" = "$canvas"
+            echo "$name: $value (want $want)"
+            test "$value" = "$want"
           done
       - name: Summarise unit test results
         if: always()
@@ -118,6 +131,9 @@ jobs:
           python3 -I stonechat/scripts/junit_summary.py features/networks --failures | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py libraries/compound >> "$GITHUB_STEP_SUMMARY"
+          # M13a: the Appearance module and the theme mirror, also in the log.
+          python3 -I stonechat/scripts/junit_summary.py features/appearance --failures | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py libraries/designsystem --failures | tee -a "$GITHUB_STEP_SUMMARY"
           # M5: also print the inbox counts to the log, which a builder can read.
           python3 -I stonechat/scripts/junit_summary.py features/inbox --failures | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload unit test reports
@@ -131,6 +147,8 @@ jobs:
             features/preferences/impl/build/test-results/
             libraries/compound/build/test-results/
             features/inbox/impl/build/test-results/
+            features/appearance/impl/build/test-results/
+            libraries/designsystem/build/test-results/
           if-no-files-found: warn
           retention-days: 30
 

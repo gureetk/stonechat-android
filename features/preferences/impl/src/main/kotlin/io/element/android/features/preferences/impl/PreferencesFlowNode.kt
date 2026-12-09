@@ -11,6 +11,7 @@ package io.element.android.features.preferences.impl
 import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ca.gureet.stonechat.features.appearance.api.AppearanceEntryPoint
 import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
@@ -71,6 +72,8 @@ class PreferencesFlowNode(
     private val accountDeactivationEntryPoint: AccountDeactivationEntryPoint,
     // STONECHAT: the Networks screen, opened from the Settings entry.
     private val networksEntryPoint: NetworksEntryPoint,
+    // STONECHAT (M13a): the Appearance screen (theme and app icon).
+    private val appearanceEntryPoint: AppearanceEntryPoint,
 ) : BaseFlowNode<PreferencesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<PreferencesEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -141,6 +144,10 @@ class PreferencesFlowNode(
         // STONECHAT: the Networks screen.
         @Parcelize
         data object Networks : NavTarget
+
+        // STONECHAT (M13a): the Appearance screen.
+        @Parcelize
+        data object Appearance : NavTarget
     }
 
     private val callback: PreferencesEntryPoint.Callback = callback()
@@ -188,6 +195,11 @@ class PreferencesFlowNode(
                     // STONECHAT: Networks entry.
                     override fun navigateToNetworks() {
                         backstack.push(NavTarget.Networks)
+                    }
+
+                    // STONECHAT (M13a): Appearance entry.
+                    override fun navigateToAppearance() {
+                        backstack.push(NavTarget.Appearance)
                     }
 
                     override fun navigateToBugReport() {
@@ -405,6 +417,9 @@ class PreferencesFlowNode(
             // STONECHAT: the Networks screen.
             NavTarget.Networks -> {
                 networksEntryPoint.createNode(this, buildContext)
+            }
+            NavTarget.Appearance -> {
+                appearanceEntryPoint.createNode(this, buildContext)
             }
         }
     }

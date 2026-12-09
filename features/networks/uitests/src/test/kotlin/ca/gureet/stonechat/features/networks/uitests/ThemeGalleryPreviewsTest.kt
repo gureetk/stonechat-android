@@ -47,9 +47,9 @@ object ThemeGalleryPreviewProvider : TestParameterValuesProvider() {
 }
 
 /**
- * M6: renders the theme gallery (palette sheet, component sheets, chat sample), Night only.
+ * M6: renders the theme gallery (palette sheet, component sheets, chat sample). Night only in M6; M13a added Day.
  * Like NetworksPreviewsTest, but a preview's heightDp sets the image height, so tall sheets are not cut off.
- * Images are named `stonechat_<Preview>_Night_0.png`.
+ * Images are named `stonechat_<Preview>_<Night|Day>_0.png`.
  */
 @RunWith(TestParameterInjector::class)
 class ThemeGalleryPreviewsTest(

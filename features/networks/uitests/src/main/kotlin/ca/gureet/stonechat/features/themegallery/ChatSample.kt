@@ -37,9 +37,10 @@ import io.element.android.libraries.designsystem.theme.messageFromOtherBackgroun
 /**
  * M6: an incoming and an outgoing bubble, the date chip and a composer with the send button.
  * The real timeline and composer live in features/messages/impl, which this module does not depend on, so the bubbles are drawn
- * with the ColorAliases colours (the ones the real bubbles use) and the composer from design-system parts. Night only.
+ * with the ColorAliases colours (the ones the real bubbles use) and the composer from design-system parts. Night and Day (M13a).
  */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 270)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f, heightDp = 270)
 @Composable
 internal fun ChatSamplePreview() = ElementPreview {
     val colors = ElementTheme.colors

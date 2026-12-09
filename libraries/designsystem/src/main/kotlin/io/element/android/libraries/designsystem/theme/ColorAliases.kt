@@ -11,6 +11,7 @@ package io.element.android.libraries.designsystem.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import ca.gureet.stonechat.compound.StonechatAliases
+import ca.gureet.stonechat.compound.StonechatAliasesLight
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.previews.ColorListPreview
 import io.element.android.compound.theme.ElementTheme
@@ -39,12 +40,12 @@ val SemanticColors.placeholderBackground
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
 val SemanticColors.messageFromMeBackground
-    get() = if (isLight) LightColorTokens.colorGray400 else StonechatAliases.messageFromMeBackground // STONECHAT: outgoing bubble, a tint of the accent (M6)
+    get() = if (isLight) StonechatAliasesLight.messageFromMeBackground else StonechatAliases.messageFromMeBackground // STONECHAT: outgoing bubble, a tint of the accent (M6, light M13a)
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
 val SemanticColors.messageFromOtherBackground
-    get() = if (isLight) LightColorTokens.colorGray300 else StonechatAliases.messageFromOtherBackground // STONECHAT (M6)
+    get() = if (isLight) StonechatAliasesLight.messageFromOtherBackground else StonechatAliases.messageFromOtherBackground // STONECHAT (M6, light M13a)
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
@@ -53,12 +54,12 @@ val SemanticColors.progressIndicatorTrackColor
 
 // Temporary color, which is not in the token right now
 val SemanticColors.temporaryColorBgSpecial
-    get() = if (isLight) Color(0xFFE4E8F0) else StonechatAliases.temporaryColorBgSpecial // STONECHAT (M6)
+    get() = if (isLight) StonechatAliasesLight.temporaryColorBgSpecial else StonechatAliases.temporaryColorBgSpecial // STONECHAT (M6, light M13a)
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
 val SemanticColors.pinDigitBg
-    get() = if (isLight) LightColorTokens.colorGray300 else StonechatAliases.pinDigitBg // STONECHAT (M6)
+    get() = if (isLight) StonechatAliasesLight.pinDigitBg else StonechatAliases.pinDigitBg // STONECHAT (M6, light M13a)
 
 @OptIn(CoreColorToken::class)
 val SemanticColors.pinnedMessageBannerIndicator

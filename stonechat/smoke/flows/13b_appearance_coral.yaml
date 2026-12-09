@@ -1,0 +1,51 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M13a: after 13_appearance (Graphite) and the harness's alias check: open the app again through the launcher (now the
+# graphite alias), go to Settings > Appearance if the app had closed, and switch back to Coral. The harness then checks
+# the coral alias again.
+appId: ca.gureet.stonechat.debug
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    text: "Wait"
+    optional: true
+# A cold start on the emulator shows Element's "No distributors available" notification error (first CI run of M13a):
+# wait for it or the app, then dismiss it, as the other flows do.
+- extendedWaitUntil:
+    visible:
+      id: "dialog-positive|stonechat-appearance-icon-coral|home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "dialog-positive"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-appearance-icon-coral|home_screen-settings"
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "home_screen-settings"
+    commands:
+      - tapOn:
+          id: "home_screen-settings"
+      - scrollUntilVisible:
+          element:
+            id: "stonechat-settings-appearance"
+          direction: DOWN
+          timeout: 20000
+      - tapOn:
+          id: "stonechat-settings-appearance"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-appearance-icon-coral"
+    timeout: 20000
+- takeScreenshot: build/maestro/132-AppearanceGraphite
+- tapOn:
+    id: "stonechat-appearance-icon-coral"
+- waitForAnimationToEnd:
+    timeout: 5000

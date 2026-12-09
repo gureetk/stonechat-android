@@ -13,6 +13,10 @@ Writes:
 - appicon/stonechat/src/main/res/...    vector drawables, legacy and round launcher PNGs
 - app/src/main/res/drawable/ic_notification.xml   notification icon (overrides Element's by resource merging)
 - stonechat/build-log/img/M01/*.png     rendered previews (only with --previews)
+- stonechat/build-log/img/M13a/*.png    rendered previews of both schemes (only with --previews-m13a)
+
+M13a: also writes the graphite scheme (ic_launcher_graphite_*), for the launcher alias the user picks in Settings > Appearance.
+Same geometry, same one-colour layer; only the colours differ (icon-spec.md, "Colours").
 """
 
 import sys
@@ -28,6 +32,7 @@ ICONS = ROOT / "stonechat" / "icons"
 RES = ROOT / "appicon" / "stonechat" / "src" / "main" / "res"
 APP_RES = ROOT / "app" / "src" / "main" / "res"
 IMG = ROOT / "stonechat" / "build-log" / "img" / "M01"
+IMG_M13A = ROOT / "stonechat" / "build-log" / "img" / "M13a"
 
 CORAL = "#FF8A73"
 GRAPHITE = "#1E1E20"
@@ -104,7 +109,7 @@ def circle_path(cx, cy, r) -> str:
     return f"M{cx - r:g},{cy:g} a{r:g},{r:g} 0 1,0 {2 * r:g},0 a{r:g},{r:g} 0 1,0 {-2 * r:g},0z"
 
 
-def foreground_xml() -> str:
+def foreground_xml(bird: str = BIRD_DARK, eye: str = CORAL) -> str:
     return XML_HEAD + f"""<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -112,24 +117,24 @@ def foreground_xml() -> str:
     android:viewportHeight="108">
     <path
         android:pathData="M55,67L52.33,108"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="2.6"
         android:strokeLineCap="round" />
     <path
         android:pathData="M45,63L36,75"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="6"
         android:strokeLineCap="round" />
     <path
-        android:fillColor="{BIRD_DARK}"
+        android:fillColor="{bird}"
         android:pathData="{circle_path(52, 56, 13)}" />
     <path
         android:pathData="M59,40.5L56.5,46"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="17"
         android:strokeLineCap="round" />
     <path
-        android:fillColor="{BIRD_DARK}"
+        android:fillColor="{bird}"
         android:pathData="M65.5,37.5L72.5,40.5L65.5,43.5Z" />
     <group
         android:pivotX="52.5"
@@ -140,7 +145,7 @@ def foreground_xml() -> str:
             android:pathData="M47.9,53.5 a4.6,2.4 0 1,0 9.2,0 a4.6,2.4 0 1,0 -9.2,0z" />
     </group>
     <path
-        android:fillColor="{CORAL}"
+        android:fillColor="{eye}"
         android:pathData="{circle_path(61.6, 38.6, 1.4)}" />
 </vector>
 """
@@ -160,34 +165,35 @@ def mono_xml(width_dp, viewport, dx, dy, shape) -> str:
 """
 
 
-def background_xml() -> str:
+def background_xml(color: str = CORAL) -> str:
     return XML_HEAD + f"""<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="{CORAL}"
+        android:fillColor="{color}"
         android:pathData="M0,0h108v108h-108z" />
 </vector>
 """
 
 
-def adaptive_xml() -> str:
-    return XML_HEAD + """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+def adaptive_xml(prefix: str = "ic_launcher") -> str:
+    # The one-colour layer is shared by both schemes.
+    return XML_HEAD + f"""<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/{prefix}_background" />
+    <foreground android:drawable="@drawable/{prefix}_foreground" />
     <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
 """
 
 
-def legacy_svg(round_icon: bool) -> str:
+def legacy_svg(round_icon: bool, ground: str = CORAL, bird: str = BIRD_DARK, eye: str = CORAL) -> str:
     clip = '<circle cx="54" cy="54" r="36"/>' if round_icon else '<rect x="18" y="18" width="72" height="72" rx="14"/>'
-    inner = foreground_svg(BIRD_DARK, CORAL).split("\n", 1)[1].rsplit("</svg>", 1)[0]
+    inner = foreground_svg(bird, eye).split("\n", 1)[1].rsplit("</svg>", 1)[0]
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
   <clipPath id="c">{clip}</clipPath>
-  <g clip-path="url(#c)"><rect width="108" height="108" fill="{CORAL}"/>
+  <g clip-path="url(#c)"><rect width="108" height="108" fill="{ground}"/>
 {inner}  </g>
 </svg>
 """
@@ -200,6 +206,7 @@ def write(path: Path, text: str):
 
 def main():
     previews = "--previews" in sys.argv
+    previews_m13a = "--previews-m13a" in sys.argv
     shape = mono_shape()
     # SVG sources
     write(ICONS / "foreground-coral.svg", foreground_svg(BIRD_DARK, CORAL))
@@ -219,6 +226,15 @@ def main():
             out = RES / f"mipmap-{density}" / f"{name}.png"
             out.parent.mkdir(parents=True, exist_ok=True)
             cairosvg.svg2png(bytestring=legacy_svg(rnd).encode(), write_to=str(out), output_width=px, output_height=px)
+    # M13a: the graphite scheme. Coral bird, graphite ground, graphite eye; the white neck patch and the one-colour layer are shared.
+    write(RES / "drawable" / "ic_launcher_graphite_background.xml", background_xml(GRAPHITE))
+    write(RES / "drawable" / "ic_launcher_graphite_foreground.xml", foreground_xml(CORAL, GRAPHITE))
+    write(RES / "mipmap-anydpi-v26" / "ic_launcher_graphite.xml", adaptive_xml("ic_launcher_graphite"))
+    write(RES / "mipmap-anydpi-v26" / "ic_launcher_graphite_round.xml", adaptive_xml("ic_launcher_graphite"))
+    for density, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
+        for name, rnd in (("ic_launcher_graphite", False), ("ic_launcher_graphite_round", True)):
+            out = RES / f"mipmap-{density}" / f"{name}.png"
+            cairosvg.svg2png(bytestring=legacy_svg(rnd, GRAPHITE, CORAL, GRAPHITE).encode(), write_to=str(out), output_width=px, output_height=px)
     # Notification icon: the one-colour layer cropped to viewBox 28 30 50 50
     write(APP_RES / "drawable" / "ic_notification.xml", mono_xml(24, 50, 28, 30, shape))
     if previews:
@@ -243,6 +259,18 @@ def main():
         # Reference render straight from the spec's SVG source (masked), to compare against the polygon render
         cairosvg.svg2png(bytestring=MONO_SVG.replace("<g mask", '<rect width="108" height="108" fill="#fff"/><g mask').encode(),
                          write_to=str(IMG / "spec-monochrome-reference.png"), output_width=432, output_height=432)
+
+    if previews_m13a:
+        IMG_M13A.mkdir(parents=True, exist_ok=True)
+        # Both schemes as adaptive icons seen through a circle and a rounded square, and the legacy PNG source (API 24 and 25).
+        for scheme, ground, bird, eye in (("coral", CORAL, BIRD_DARK, CORAL), ("graphite", GRAPHITE, CORAL, GRAPHITE)):
+            fg = foreground_svg(bird, eye).split("\n", 1)[1].rsplit("</svg>", 1)[0]
+            for shape, clip in (("circle", '<circle cx="54" cy="54" r="36"/>'), ("square", '<rect x="18" y="18" width="72" height="72" rx="14"/>')):
+                svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><clipPath id="c">{clip}</clipPath>'
+                       f'<g clip-path="url(#c)"><rect width="108" height="108" fill="{ground}"/>{fg}</g></svg>')
+                cairosvg.svg2png(bytestring=svg.encode(), write_to=str(IMG_M13A / f"launcher-{scheme}-{shape}.png"), output_width=432, output_height=432)
+            cairosvg.svg2png(bytestring=legacy_svg(True, ground, bird, eye).encode(), write_to=str(IMG_M13A / f"launcher-{scheme}-legacy-round-192px.png"),
+                             output_width=192, output_height=192)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ package io.element.android.compound.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.lightColorScheme
+import ca.gureet.stonechat.compound.StonechatStone
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.tokens.generated.SemanticColors
 import io.element.android.compound.tokens.generated.internal.LightColorTokens
@@ -39,8 +40,9 @@ fun SemanticColors.toMaterialColorSchemeLight(): ColorScheme = lightColorScheme(
     onSurface = textPrimary,
     surfaceVariant = bgSubtleSecondary,
     onSurfaceVariant = textSecondary,
-    surfaceTint = LightColorTokens.colorGray1000,
-    inverseSurface = LightColorTokens.colorGray1300,
+    // STONECHAT (M13a): the three Element greys below are Stonechat light ramp steps (same ramp step), not Element's blue-tinted greys.
+    surfaceTint = StonechatStone.gray1000,
+    inverseSurface = StonechatStone.gray1300,
     inverseOnSurface = textOnSolidPrimary,
     error = textCriticalPrimary,
     onError = textOnSolidPrimary,
@@ -49,5 +51,5 @@ fun SemanticColors.toMaterialColorSchemeLight(): ColorScheme = lightColorScheme(
     outline = borderInteractivePrimary,
     outlineVariant = LightColorTokens.colorAlphaGray400,
     // Note: for dark it will be colorGray300
-    scrim = LightColorTokens.colorGray1400,
+    scrim = StonechatStone.gray1400,
 )

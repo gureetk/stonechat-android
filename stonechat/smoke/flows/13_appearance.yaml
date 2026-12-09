@@ -1,0 +1,83 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M13a: Settings, Appearance. Theme: choose Light, see the row's second line change, screenshot, then back to Dark so the
+# flows after this one see the dark app. App icon: switch to Graphite last, because Android can close the app when the
+# launcher alias it was started from is disabled. The harness then checks which launcher alias is enabled
+# (run_on_emulator.sh, check_launcher_alias), and 13b switches back to Coral.
+# Texts are Stonechat's own strings (features/appearance/impl/src/main/res/values/stonechat_appearance_strings.xml).
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    id: "dialog-positive"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- scrollUntilVisible:
+    element:
+      id: "stonechat-settings-appearance"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "stonechat-settings-appearance"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-appearance-theme"
+    timeout: 20000
+- assertVisible: "App icon"
+- assertVisible: "Switching can close Stonechat for a moment. With themed icons turned on, both look the same."
+# The default theme is Dark.
+- assertVisible: "Dark"
+- takeScreenshot: build/maestro/130-AppearanceDark
+- tapOn:
+    id: "stonechat-appearance-theme"
+- extendedWaitUntil:
+    visible: "System default"
+    timeout: 10000
+- tapOn: "Light"
+- extendedWaitUntil:
+    notVisible: "System default"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Light"
+    timeout: 10000
+- assertNotVisible: "Dark"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: build/maestro/131-AppearanceLight
+# Back to Dark, so later flows and screenshots see the default.
+- tapOn:
+    id: "stonechat-appearance-theme"
+- extendedWaitUntil:
+    visible: "System default"
+    timeout: 10000
+- tapOn: "Dark"
+- extendedWaitUntil:
+    notVisible: "System default"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Dark"
+    timeout: 10000
+# The icon: Graphite. The app may close here; nothing is asserted after the tap.
+- tapOn:
+    id: "stonechat-appearance-icon-graphite"
+- waitForAnimationToEnd:
+    timeout: 5000
