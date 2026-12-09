@@ -14,10 +14,6 @@ appId: ca.gureet.stonechat.debug
 - tapOn:
     text: "Wait"
     optional: true
-# The push error dialog (no UnifiedPush distributor) hides the inbox until dismissed.
-- tapOn:
-    id: "dialog-positive"
-    optional: true
 # The app itself can show "isn't responding" at any point here: Element sets up its notification channels
 # with runBlocking on the main thread, which a slow emulator turns into an ANR (M4 run 6). Tap "Wait" each
 # time it shows, up to five times, then require the expected screen.
