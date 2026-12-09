@@ -147,6 +147,8 @@ class LoggedInPresenterTest {
             networkMonitor = networkMonitor,
             localNetworkPermissionAdvisor = FakeLocalNetworkPermissionAdvisor(),
             permissionsPresenterFactory = FakePermissionsPresenterFactory(),
+            // STONECHAT (M14): the push status recorder.
+            pushStatusRecorder = FakePushStatusRecorder(),
         ).test {
             encryptionService.emitRecoveryState(RecoveryState.UNKNOWN)
             encryptionService.emitRecoveryState(RecoveryState.INCOMPLETE)
