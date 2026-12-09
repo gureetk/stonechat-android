@@ -707,6 +707,22 @@ class ProvisioningClientTest {
     }
 
     @Test
+    fun `M12 a form submit runs on the wait client, and a proxy's 504 means TimedOut, to repeat`() = io {
+        answer(200, BridgeFixtures.STEP_USER_INPUT_V4)
+        val step = (client.startLogin(bridgeUrl, "password") as BridgeResult.Success).value as LoginStep.UserInput
+        // In this test the wait client gives up after 1 s and the ordinary one after 2 s: an answer after 1.5 s is a
+        // timeout only on the wait client.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(BridgeFixtures.STEP_COMPLETE).setHeadersDelay(1_500, TimeUnit.MILLISECONDS))
+        assertThat(client.submitUserInput(bridgeUrl, step, mapOf("username" to "name"))).isEqualTo(BridgeResult.Failure(BridgeError.TimedOut))
+        answer(504, "<html>gateway timeout</html>")
+        assertThat(client.submitUserInput(bridgeUrl, step, mapOf("username" to "name"))).isEqualTo(BridgeResult.Failure(BridgeError.TimedOut))
+        // An error with an errcode is the bridge's answer, not a timeout.
+        answer(500, BridgeFixtures.error("M_UNKNOWN", "Internal error in login step"))
+        assertThat(client.submitUserInput(bridgeUrl, step, mapOf("username" to "name")))
+            .isEqualTo(BridgeResult.Failure(BridgeError.ServerError(500, "M_UNKNOWN", "Internal error in login step")))
+    }
+
+    @Test
     fun `display and wait that gets no answer in time is TimedOut, to try again`() = io {
         answer(200, BridgeFixtures.STEP_DISPLAY_QR)
         val step = (client.startLogin(bridgeUrl, "qr") as BridgeResult.Success).value as LoginStep.DisplayAndWait
