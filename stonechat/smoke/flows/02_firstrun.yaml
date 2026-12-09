@@ -92,8 +92,14 @@ appId: ca.gureet.stonechat.debug
           visible: "Dummy"
           timeout: 90000
       - takeScreenshot: build/maestro/020-ChooseNetworks
+      # M11: whether the bridge already counts as connected when the picker is read varies with timing (and a retry after
+      # an ANR always finds it connected), so the button is "Skip for now" or "Done". Either leaves the picker.
       - tapOn:
           id: "stonechat-picker-skip"
+          optional: true
+      - tapOn:
+          id: "stonechat-picker-done"
+          optional: true
       - extendedWaitUntil:
           visible:
             id: "stonechat-inbox-search"
