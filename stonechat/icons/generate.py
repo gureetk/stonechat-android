@@ -117,24 +117,24 @@ def foreground_xml(bird: str = BIRD_DARK, eye: str = CORAL) -> str:
     android:viewportHeight="108">
     <path
         android:pathData="M55,67L52.33,108"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="2.6"
         android:strokeLineCap="round" />
     <path
         android:pathData="M45,63L36,75"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="6"
         android:strokeLineCap="round" />
     <path
-        android:fillColor="{BIRD_DARK}"
+        android:fillColor="{bird}"
         android:pathData="{circle_path(52, 56, 13)}" />
     <path
         android:pathData="M59,40.5L56.5,46"
-        android:strokeColor="{BIRD_DARK}"
+        android:strokeColor="{bird}"
         android:strokeWidth="17"
         android:strokeLineCap="round" />
     <path
-        android:fillColor="{BIRD_DARK}"
+        android:fillColor="{bird}"
         android:pathData="M65.5,37.5L72.5,40.5L65.5,43.5Z" />
     <group
         android:pivotX="52.5"
@@ -145,7 +145,7 @@ def foreground_xml(bird: str = BIRD_DARK, eye: str = CORAL) -> str:
             android:pathData="M47.9,53.5 a4.6,2.4 0 1,0 9.2,0 a4.6,2.4 0 1,0 -9.2,0z" />
     </group>
     <path
-        android:fillColor="{CORAL}"
+        android:fillColor="{eye}"
         android:pathData="{circle_path(61.6, 38.6, 1.4)}" />
 </vector>
 """

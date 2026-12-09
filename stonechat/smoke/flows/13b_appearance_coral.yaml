@@ -13,6 +13,15 @@ appId: ca.gureet.stonechat.debug
 - tapOn:
     text: "Wait"
     optional: true
+# A cold start on the emulator shows Element's "No distributors available" notification error (first CI run of M13a):
+# wait for it or the app, then dismiss it, as the other flows do.
+- extendedWaitUntil:
+    visible:
+      id: "dialog-positive|stonechat-appearance-icon-coral|home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "dialog-positive"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "stonechat-appearance-icon-coral|home_screen-settings"
