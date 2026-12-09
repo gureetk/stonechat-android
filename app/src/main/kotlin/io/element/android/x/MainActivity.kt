@@ -26,6 +26,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import ca.gureet.stonechat.features.privacy.impl.installStonechatPrivacy
 import com.bumble.appyx.core.integrationpoint.NodeActivity
 import com.bumble.appyx.core.plugin.NodeReadyObserver
 import io.element.android.compound.colors.SemanticColorsLightDark
@@ -33,7 +34,6 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.lockscreen.api.LockScreenEntryPoint
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.LockScreenService
-import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.appyx.DebugNavStateNodeHost
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.log.logger.LoggerTag
@@ -53,9 +53,12 @@ class MainActivity : NodeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Timber.tag(loggerTag.value).d("onCreate, with savedInstanceState: ${savedInstanceState != null}")
-        installSplashScreen()
+        // STONECHAT (M13b): the splash screen stays up until the start-up lock is decided (installStonechatPrivacy below).
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         appBindings = bindings()
+        val stonechatPrivacyGate = installStonechatPrivacy()
+        splashScreen.setKeepOnScreenCondition(stonechatPrivacyGate::keepSplashOnScreen)
         setupLockManagement(appBindings.lockScreenService(), appBindings.lockScreenEntryPoint())
         enableEdgeToEdge()
         setContent {
@@ -131,7 +134,7 @@ class MainActivity : NodeActivity() {
         lockScreenService: LockScreenService,
         lockScreenEntryPoint: LockScreenEntryPoint
     ) {
-        lockScreenService.handleSecureFlag(this)
+        // STONECHAT (M13b): Element's handleSecureFlag is replaced by the "Hide content in recent apps" switch (installStonechatPrivacy in onCreate).
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 lockScreenService.lockState.collect { state ->

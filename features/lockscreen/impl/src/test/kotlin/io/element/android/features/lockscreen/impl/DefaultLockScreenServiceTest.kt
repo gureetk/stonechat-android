@@ -9,6 +9,9 @@
 package io.element.android.features.lockscreen.impl
 
 import app.cash.turbine.test
+import ca.gureet.stonechat.features.privacy.api.AutoLockTimer
+import ca.gureet.stonechat.features.privacy.test.FakeAutoLockClock
+import ca.gureet.stonechat.features.privacy.test.FakePrivacySettings
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.lockscreen.impl.biometric.BiometricAuthenticatorManager
 import io.element.android.features.lockscreen.impl.biometric.FakeBiometricAuthenticatorManager
@@ -98,4 +101,6 @@ private fun TestScope.createDefaultLockScreenService(
     sessionObserver = sessionObserver,
     appForegroundStateService = appForegroundStateService,
     biometricAuthenticatorManager = biometricAuthenticatorManager,
+    // STONECHAT (M13b): the service's new auto-lock parameter (Stonechat's own tests are in StonechatAutoLockServiceTest).
+    stonechatAutoLock = AutoLockTimer(FakePrivacySettings(), FakeAutoLockClock()),
 )

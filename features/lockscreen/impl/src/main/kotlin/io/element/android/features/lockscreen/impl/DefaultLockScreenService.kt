@@ -8,6 +8,7 @@
 
 package io.element.android.features.lockscreen.impl
 
+import ca.gureet.stonechat.features.privacy.api.StonechatAutoLock
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
@@ -44,6 +45,8 @@ class DefaultLockScreenService(
     private val sessionObserver: SessionObserver,
     private val appForegroundStateService: AppForegroundStateService,
     private val biometricAuthenticatorManager: BiometricAuthenticatorManager,
+    // STONECHAT (M13b): the user's auto-lock choice and the elapsed-time rule (features/privacy). It replaces lockScreenConfig.gracePeriod.
+    private val stonechatAutoLock: StonechatAutoLock,
 ) : LockScreenService {
     private val _lockState = MutableStateFlow<LockScreenLockState>(LockScreenLockState.Unlocked)
     override val lockState: StateFlow<LockScreenLockState> = _lockState
@@ -68,7 +71,8 @@ class DefaultLockScreenService(
                 }
             }
         })
-        coroutineScope.lockIfNeeded()
+        // STONECHAT (M13b): tell MainActivity's splash gate when the start-up lock decision is made.
+        coroutineScope.lockIfNeeded().invokeOnCompletion { stonechatAutoLock.onStartupLockDecided() }
         observeAppForegroundState()
         observeSessionsState()
     }
@@ -94,10 +98,13 @@ class DefaultLockScreenService(
         coroutineScope.launch {
             appForegroundStateService.startObservingForeground()
             appForegroundStateService.isInForeground.collect { isInForeground ->
+                // STONECHAT (M13b): the timer (monotonic, stops in deep sleep) locks while away; on return the elapsed real time decides,
+                // whether or not the timer ran. The delay is the user's auto-lock choice.
                 if (isInForeground) {
                     lockJob?.cancel()
+                    if (stonechatAutoLock.shouldLockOnReturn() && isPinSetup().first()) _lockState.value = LockScreenLockState.Locked
                 } else {
-                    lockJob = lockIfNeeded(gracePeriod = lockScreenConfig.gracePeriod)
+                    lockJob = lockIfNeeded(gracePeriod = stonechatAutoLock.onAppBackgrounded())
                 }
             }
         }

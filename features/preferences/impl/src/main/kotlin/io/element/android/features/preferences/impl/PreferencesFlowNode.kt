@@ -12,6 +12,7 @@ import android.os.Parcelable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import ca.gureet.stonechat.features.appearance.api.AppearanceEntryPoint
+import ca.gureet.stonechat.features.privacy.api.PrivacyEntryPoint
 import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
@@ -74,6 +75,8 @@ class PreferencesFlowNode(
     private val networksEntryPoint: NetworksEntryPoint,
     // STONECHAT (M13a): the Appearance screen (theme and app icon).
     private val appearanceEntryPoint: AppearanceEntryPoint,
+    // STONECHAT (M13b): the Privacy and security screen.
+    private val privacyEntryPoint: PrivacyEntryPoint,
 ) : BaseFlowNode<PreferencesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<PreferencesEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -148,6 +151,14 @@ class PreferencesFlowNode(
         // STONECHAT (M13a): the Appearance screen.
         @Parcelize
         data object Appearance : NavTarget
+
+        // STONECHAT (M13b): the Privacy and security screen, with what the Settings root knew when it was opened.
+        @Parcelize
+        data class Privacy(
+            val showSecureBackup: Boolean,
+            val showSecureBackupBadge: Boolean,
+            val accountManagementUrl: String?,
+        ) : NavTarget
     }
 
     private val callback: PreferencesEntryPoint.Callback = callback()
@@ -200,6 +211,11 @@ class PreferencesFlowNode(
                     // STONECHAT (M13a): Appearance entry.
                     override fun navigateToAppearance() {
                         backstack.push(NavTarget.Appearance)
+                    }
+
+                    // STONECHAT (M13b): Privacy and security entry.
+                    override fun navigateToPrivacy(params: PrivacyEntryPoint.Params) {
+                        backstack.push(NavTarget.Privacy(params.showSecureBackup, params.showSecureBackupBadge, params.accountManagementUrl))
                     }
 
                     override fun navigateToBugReport() {
@@ -420,6 +436,27 @@ class PreferencesFlowNode(
             }
             NavTarget.Appearance -> {
                 appearanceEntryPoint.createNode(this, buildContext)
+            }
+            // STONECHAT (M13b): its rows open Element's screens of this flow.
+            is NavTarget.Privacy -> {
+                privacyEntryPoint.createNode(
+                    parentNode = this,
+                    buildContext = buildContext,
+                    params = PrivacyEntryPoint.Params(navTarget.showSecureBackup, navTarget.showSecureBackupBadge, navTarget.accountManagementUrl),
+                    callback = object : PrivacyEntryPoint.Callback {
+                        override fun navigateToSecureBackup() {
+                            callback.navigateToSecureBackup()
+                        }
+
+                        override fun navigateToAppLock() {
+                            backstack.push(NavTarget.LockScreenSettings)
+                        }
+
+                        override fun navigateToBlockedUsers() {
+                            backstack.push(NavTarget.ModerationAndSafety)
+                        }
+                    },
+                )
             }
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.core.StonechatHidden
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.startchat.api.ConfirmingStartDmWithMatrixUser
@@ -172,14 +173,16 @@ private fun CreateRoomActionButtonsList(
     LazyColumn(
         contentPadding = lazyColumnContentPadding,
     ) {
-        item {
+        // STONECHAT (M13b): "Create room" is hidden (StonechatHidden.CREATE_ROOM).
+        if (!StonechatHidden.CREATE_ROOM) item {
             CreateRoomActionButton(
                 iconRes = CompoundDrawables.ic_compound_plus,
                 text = stringResource(id = R.string.screen_create_room_action_create_room),
                 onClick = onNewRoomClick,
             )
         }
-        item {
+        // STONECHAT (M13b): the room directory is hidden (StonechatHidden.ROOM_DIRECTORY).
+        if (!StonechatHidden.ROOM_DIRECTORY) item {
             CreateRoomActionButton(
                 iconRes = CompoundDrawables.ic_compound_list_bulleted,
                 text = stringResource(id = R.string.screen_room_directory_search_title),

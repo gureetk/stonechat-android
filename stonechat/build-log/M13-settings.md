@@ -1,8 +1,8 @@
 # M13 Settings, appearance, privacy and hiding
 
-Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) continues this file
+Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) in progress
 Date: 2026-12-09
-Branch and pull request: `m/13a-settings`, [#18](https://github.com/gureetk/stonechat-android/pull/18) (M13a)
+Branch and pull request: `m/13a-settings`, [#18](https://github.com/gureetk/stonechat-android/pull/18) (M13a); `m/13b-settings` (M13b, pull request below)
 Upstream base: Element X v26.11.1, `stonechat` at `d9095185` (after M12)
 
 ## Result
@@ -82,3 +82,56 @@ Element files edited (ledger in `UPSTREAM.md`): `ElementThemeApp.kt`, `ElementXA
 7. Smoke: `13_appearance` and `13b_appearance_coral` run last for `smoker`, joined by `&&` with `check_launcher_alias` in `run_on_emulator.sh`. New smoker flows for M13b go before `13_appearance` (switching the icon closes the app), or after `13b`, which leaves the app open on Appearance with Coral.
 8. A cold start on the emulator shows Element's "No distributors available" notification dialog; flows that start the app dismiss `dialog-positive`.
 9. `AppearanceStateProvider` states 0 to 3 are M13a's; add new ones at the end.
+
+---
+
+# M13b: Settings root, Privacy and security, app lock, hiding
+
+Status: in progress
+Date: 2026-12-09
+Branch: `m/13b-settings`
+Upstream base: `stonechat` at `9a6e6b66` (after M13a, PR 18)
+
+## M13b inventory (Part 8)
+
+Every Settings row and every room, composer and new-chat entry point that Element offers, with what Stonechat does. "Root" means Stonechat's Settings root does not draw it (no Element edit); "edit" means a marked line reading `StonechatHidden` (`libraries/core`, `ca.gureet.stonechat.core`) or the one named.
+
+| Entry point | Decision | How | Reason |
+|---|---|---|---|
+| Settings: user card (edit profile) | keep | root | Mockup |
+| Settings: user status (emoji status) | hide | root | Not in the mockup; a Matrix presence feature bridges do not carry |
+| Settings: other accounts (multi-account) | hide | root | No multi-account in version 1 |
+| Settings: Networks | keep | root | Mockup; second line from the registry |
+| Settings: Notifications | keep | root | M14 builds on it |
+| Settings: Appearance | keep | root | M13a |
+| Settings: Media upload quality | keep | root | Useful on bridged media |
+| Settings: Screen lock | moved | root | Now "App lock" under Privacy and security |
+| Settings: Encryption (secure backup) | moved | root | Now "Verification and recovery" under Privacy and security, with Element's rule (shown once verified) |
+| Settings: Moderation and safety (blocked users) | moved | root | Now "Blocked users and safety" under Privacy and security |
+| Settings: Manage account and devices | moved | root | Under Privacy and security, only when the server has an account page (Element's rule) |
+| Settings: Link new device (QR login) | hide | root | Needs the homeserver's OIDC support; not in version 1 |
+| Settings: Report a problem | hide | root, and config | No bug-report service (`BUG_REPORT_APP_NAME` is null, so Element's rageshake availability is false and the shake prompt and crash prompt never ask) |
+| Settings: Delete account (deactivate) | hide | root | A server action nothing in Stonechat explains; it does not remove bridge data |
+| Settings: Location sharing | hide | root | Bridges do not carry it |
+| Settings: Analytics | hide | root | No telemetry service |
+| Settings: Labs | hide | root | Element's experiments |
+| Settings: About | keep | root | Mockup |
+| Settings: Developer options | keep behind eight taps | root | As Element: eight taps on the version line, then a row |
+| Settings: Sign out | keep | root | Element's sign-out flow |
+| Analytics opt-in prompt (first run) | hide | edit `plugins/.../ModulesConfig.kt` | No keys, so the no-op analytics service, which never asks |
+| Composer: Location | hide | edit `AttachmentsBottomSheet.kt` | Bridges do not carry it (a server's map config could otherwise turn it on) |
+| Composer: Poll | hide | edit `AttachmentsBottomSheet.kt` | Bridges do not carry polls; polls others send still show |
+| Composer: camera, gallery, files, text formatting | keep | | Used on bridged chats |
+| Room: call button, room details call, user profile call (Element Call) | hide | edit `DefaultSessionEnterpriseService.kt` (FOSS) | Matrix-native only, no service configured |
+| Room details: roles and permissions, aliases, knock requests, polls history, notifications, security and privacy | keep | | Reachable from room details; used by Matrix rooms |
+| Threads | keep as Element has it | | Feature flag, off by default |
+| New chat: Start a chat with a user | keep | | "Start a Matrix chat" |
+| New chat: Create room | hide | edit `StartChatView.kt` | Bridged chats are made on their own network |
+| New chat: Browse public rooms (room directory) | hide | edit `StartChatView.kt` | Matrix-native |
+| New chat: Join room by address | keep | | A Matrix room by its address is still a Matrix chat; no reason given to hide it (the brief names only create and browse) |
+| New chat: Invite friends to Stonechat | keep | | Shares a link to the app |
+| Spaces tab, create space, space screens from the home screen | hidden already | M5 | The inbox replaced Element's home screen; Element's room list filter (`NonSpace`) keeps joined spaces off the list |
+| Space invites under Requests | later | | Accepting one opens Element's space screen; rare, the Director may want them hidden from Requests |
+
+Element hiding edits: 6 (two in `StartChatView.kt`, two in `AttachmentsBottomSheet.kt`, one in the FOSS enterprise service, one in `ModulesConfig.kt`), within the brief's twelve.
+

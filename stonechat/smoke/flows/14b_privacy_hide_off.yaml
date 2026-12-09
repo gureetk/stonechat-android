@@ -1,0 +1,18 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M13b: turns "Hide content in recent apps" off. The harness then checks that MainActivity's window no longer carries
+# FLAG_SECURE (check_secure_flag off), and the screenshot after the switch shows the app instead of a black frame.
+appId: ca.gureet.stonechat.debug
+---
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-hide-in-recents"
+    timeout: 20000
+- tapOn:
+    id: "stonechat-privacy-hide-in-recents"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: build/maestro/142-PrivacyHideOff

@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import ca.gureet.stonechat.core.StonechatHidden
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.R
 import io.element.android.libraries.androidutils.ui.hideKeyboard
@@ -123,7 +124,8 @@ private fun AttachmentSourcePickerMenu(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Attachment())),
             content = { Text(stringResource(R.string.screen_room_attachment_source_files)) },
         )
-        if (state.canShareLocation) {
+        // STONECHAT (M13b): location sharing is hidden (StonechatHidden.LOCATION_SHARING).
+        if (state.canShareLocation && !StonechatHidden.LOCATION_SHARING) {
             ListItem(
                 modifier = Modifier.clickable {
                     state.eventSink(MessageComposerEvent.PickAttachmentSource.Location)
@@ -133,7 +135,8 @@ private fun AttachmentSourcePickerMenu(
                 content = { Text(stringResource(R.string.screen_room_attachment_source_location)) },
             )
         }
-        ListItem(
+        // STONECHAT (M13b): creating a poll is hidden (StonechatHidden.POLL_CREATION).
+        if (!StonechatHidden.POLL_CREATION) ListItem(
             modifier = Modifier.clickable {
                 state.eventSink(MessageComposerEvent.PickAttachmentSource.Poll)
                 onCreatePollClick()

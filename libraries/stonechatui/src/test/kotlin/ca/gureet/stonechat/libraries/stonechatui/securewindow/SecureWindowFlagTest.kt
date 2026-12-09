@@ -5,7 +5,7 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
-package ca.gureet.stonechat.features.networks.impl.ui
+package ca.gureet.stonechat.libraries.stonechatui.securewindow
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -80,5 +80,58 @@ class SecureWindowFlagTest {
         assertThat(first.isSecure).isFalse()
         assertThat(second.isSecure).isTrue()
         SecureWindowFlag.release(second)
+    }
+
+    // M13b: the "Hide content in recent apps" switch is one more holder.
+
+    @Test
+    fun `the switch holds the flag while it is on and releases it when turned off`() {
+        val window = FakeFlagWindow()
+        val switch = SecureWindowSwitch(window)
+        switch.set(true)
+        assertThat(window.isSecure).isTrue()
+        switch.set(true)
+        assertThat(window.isSecure).isTrue()
+        switch.set(false)
+        assertThat(window.isSecure).isFalse()
+        switch.set(false)
+        assertThat(window.isSecure).isFalse()
+    }
+
+    @Test
+    fun `the switch's flag survives a QR screen coming and going`() {
+        val window = FakeFlagWindow()
+        val switch = SecureWindowSwitch(window)
+        switch.set(true)
+        // The QR screen comes (SecureWindow acquires) and goes (releases).
+        SecureWindowFlag.acquire(window)
+        assertThat(window.isSecure).isTrue()
+        SecureWindowFlag.release(window)
+        assertThat(window.isSecure).isTrue()
+        switch.set(false)
+        assertThat(window.isSecure).isFalse()
+    }
+
+    @Test
+    fun `a QR screen that came first keeps the flag after the switch is turned off`() {
+        val window = FakeFlagWindow()
+        SecureWindowFlag.acquire(window)
+        val switch = SecureWindowSwitch(window)
+        switch.set(true)
+        switch.set(false)
+        assertThat(window.isSecure).isTrue()
+        SecureWindowFlag.release(window)
+        assertThat(window.isSecure).isFalse()
+    }
+
+    @Test
+    fun `a switch that is on sets the flag again when something else cleared it`() {
+        val window = FakeFlagWindow()
+        val switch = SecureWindowSwitch(window)
+        switch.set(true)
+        window.isSecure = false
+        switch.set(true)
+        assertThat(window.isSecure).isTrue()
+        switch.set(false)
     }
 }

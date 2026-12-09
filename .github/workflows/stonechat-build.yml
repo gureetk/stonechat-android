@@ -103,6 +103,17 @@ jobs:
         run: |
           ./gradlew :features:appearance:impl:testDebugUnitTest --stacktrace --no-configuration-cache
           ./gradlew :libraries:designsystem:testDebugUnitTest --tests 'ca.gureet.stonechat.designsystem.*' --stacktrace --no-configuration-cache
+      # M13b: Privacy and security (settings store, auto-lock rule, presenter, splash gate), Element's lock service with the
+      # auto-lock (Stonechat's tests and Element's own DefaultLockScreenServiceTest, whose constructor changed), the moved
+      # SecureWindowFlag tests, Stonechat's Settings root (view and presenter), and the one Element test of the hidden Element Call.
+      - name: Unit tests of Privacy and security, the app lock and the Settings root
+        if: ${{ !cancelled() }}
+        run: |
+          ./gradlew :features:privacy:api:testDebugUnitTest :features:privacy:impl:testDebugUnitTest --stacktrace --no-configuration-cache
+          ./gradlew :features:lockscreen:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --tests '*DefaultLockScreenServiceTest*' --stacktrace --no-configuration-cache
+          ./gradlew :libraries:stonechatui:testDebugUnitTest --stacktrace --no-configuration-cache
+          ./gradlew :features:preferences:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --stacktrace --no-configuration-cache
+          ./gradlew :features:enterprise:impl-foss:testDebugUnitTest --tests '*DefaultSessionEnterpriseServiceTest*' --stacktrace --no-configuration-cache
       # M6: the window and splash colours are XML and cannot read the Kotlin palette, so check them against the palette file.
       # M13a: the dark splash must equal StonechatGraphite.canvas and the light one StonechatStone.canvas (the app follows the user's theme).
       - name: Check the splash colours equal the canvas
@@ -129,7 +140,12 @@ jobs:
           # script's exit code through tee.
           set -o pipefail
           python3 -I stonechat/scripts/junit_summary.py features/networks --failures | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -I stonechat/scripts/junit_summary.py features/preferences >> "$GITHUB_STEP_SUMMARY"
+          # M13b: preferences (the Settings root) and the new modules print their failures to the log too.
+          python3 -I stonechat/scripts/junit_summary.py features/preferences --failures | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py features/privacy --failures | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py features/lockscreen --failures | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py libraries/stonechatui --failures | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I stonechat/scripts/junit_summary.py features/enterprise --failures | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -I stonechat/scripts/junit_summary.py libraries/compound >> "$GITHUB_STEP_SUMMARY"
           # M13a: the Appearance module and the theme mirror, also in the log.
           python3 -I stonechat/scripts/junit_summary.py features/appearance --failures | tee -a "$GITHUB_STEP_SUMMARY"
@@ -149,6 +165,10 @@ jobs:
             features/inbox/impl/build/test-results/
             features/appearance/impl/build/test-results/
             libraries/designsystem/build/test-results/
+            features/privacy/*/build/test-results/
+            features/lockscreen/impl/build/test-results/
+            libraries/stonechatui/build/test-results/
+            features/enterprise/impl-foss/build/test-results/
           if-no-files-found: warn
           retention-days: 30
 

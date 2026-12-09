@@ -116,11 +116,34 @@ check_launcher_alias() { # check_launcher_alias Coral|Graphite: fails unless the
   echo "=== launcher alias is $want (dumpsys)"
 }
 
+check_secure_flag() { # check_secure_flag on|off: fails unless the app's main window has FLAG_SECURE (on) or not (off)
+  # M13b: "Hide content in recent apps". dumpsys lists each window with its attributes; the flags line ("fl=" or
+  # "flags=") names SECURE when the flag is set. The main window is MainActivity's, or one of its launcher aliases'.
+  local want=$1 out got
+  echo "--- secure flag check, expecting $want"
+  out=$(adb shell dumpsys window windows | tr -d '\r' | awk '
+    /Window #[0-9]+ Window\{/ { inwin = ($0 ~ /ca\.gureet\.stonechat\.debug\/[^ }]*(MainActivity|LauncherCoral|LauncherGraphite)/) ; next }
+    inwin && /(^| )(fl|flags)=/ { print; exit }')
+  echo "main window flags: $out"
+  if [ -z "$out" ]; then
+    echo "=== secure flag check FAILED (main window not found in dumpsys window)"
+    adb shell dumpsys window windows | tr -d '\r' | grep -E "Window #|(^| )(fl|flags)=" | cut -c1-200 | head -n 30
+    return 1
+  fi
+  if echo "$out" | grep -qE '(^|[ =|])SECURE([ |]|$)'; then got=on; else got=off; fi
+  if [ "$got" = "$want" ]; then echo "=== secure flag is $got"; return 0; fi
+  echo "=== secure flag check FAILED (flag is $got)"
+  return 1
+}
+
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
 # M12: 12_form_login_error before 11_form_login, which adds a second Dummy account; both after every other smoker flow.
 # M13a: 13_appearance last (switching the icon can close the app), then the alias check, 13b back to Coral, and the check again.
+# M13b: then Settings and Privacy and security with the secure-flag check (on by default, then off), and the app lock last.
 run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login \
-  13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral
+  13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
+  && run_flows smoker 14_privacy && check_secure_flag on && run_flows smoker 14b_privacy_hide_off && check_secure_flag off \
+  && run_flows smoker 15_app_lock
 MAIN=$?
 
 INVITEE=skipped

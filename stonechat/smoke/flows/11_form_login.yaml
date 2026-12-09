@@ -26,10 +26,13 @@ appId: ca.gureet.stonechat.debug
     timeout: 60000
 - tapOn:
     id: "home_screen-settings"
+# M13b: Stonechat's Settings root; its Networks row also carries a second line, so it is found by its tag.
 - extendedWaitUntil:
-    visible: "Networks"
+    visible:
+      id: "stonechat-settings-networks"
     timeout: 20000
-- tapOn: "Networks"
+- tapOn:
+    id: "stonechat-settings-networks"
 - extendedWaitUntil:
     visible: "Dummy"
     timeout: 90000

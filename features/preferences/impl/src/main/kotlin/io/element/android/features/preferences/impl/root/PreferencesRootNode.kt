@@ -12,6 +12,9 @@ import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ca.gureet.stonechat.features.privacy.api.PrivacyEntryPoint
+import ca.gureet.stonechat.features.settings.StonechatSettingsPresenter
+import ca.gureet.stonechat.features.settings.StonechatSettingsRootView
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -33,6 +36,8 @@ class PreferencesRootNode(
     @Assisted plugins: List<Plugin>,
     private val presenter: PreferencesRootPresenter,
     private val emojiPickerRenderer: EmojiPickerRenderer,
+    // STONECHAT (M13b): the second lines of Stonechat's Settings rows.
+    private val stonechatSettingsPresenter: StonechatSettingsPresenter,
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : PreferencesAccountCallback, Plugin {
         fun navigateToAddAccount()
@@ -50,6 +55,9 @@ class PreferencesRootNode(
 
         // STONECHAT (M13a): opens the Appearance screen. Has a body for the same reason.
         fun navigateToAppearance() {}
+
+        // STONECHAT (M13b): opens the Privacy and security screen. Has a body for the same reason.
+        fun navigateToPrivacy(params: PrivacyEntryPoint.Params) {}
     }
 
     private val callback: Callback = callback()
@@ -74,34 +82,30 @@ class PreferencesRootNode(
         val activity = requireNotNull(LocalActivity.current)
         val isDark = ElementTheme.isLightTheme.not()
 
-        PreferencesRootView(
+        // STONECHAT (M13b): Stonechat's Settings root replaces Element's PreferencesRootView (kept, unused here), from the same state and
+        // callbacks. The rows it does not draw are listed in stonechat/build-log/M13-settings.md (Part 8 inventory).
+        StonechatSettingsRootView(
             state = state,
-            emojiPickerRenderer = emojiPickerRenderer,
+            stonechatState = stonechatSettingsPresenter.present(),
             modifier = modifier,
             onBackClick = this::navigateUp,
-            onAddAccountClick = callback::navigateToAddAccount,
-            onSwitchToSession = callback::navigateToSession,
-            onOpenAnalytics = callback::navigateToAnalyticsSettings,
+            onEditProfileClick = callback::navigateToUserProfile,
+            onOpenNetworks = callback::navigateToNetworks,
+            onOpenNotificationSettings = callback::navigateToNotificationSettings,
+            onOpenAppearance = callback::navigateToAppearance,
+            onOpenMediaSettings = callback::navigateToMediaSettings,
+            onOpenPrivacy = {
+                callback.navigateToPrivacy(
+                    PrivacyEntryPoint.Params(
+                        showSecureBackup = state.preferencesAccountState.showSecureBackup,
+                        showSecureBackupBadge = state.preferencesAccountState.showSecureBackupBadge,
+                        accountManagementUrl = state.preferencesAccountState.accountManagementUrl,
+                    )
+                )
+            },
             onOpenAbout = callback::navigateToAbout,
             onOpenDeveloperSettings = callback::navigateToDeveloperSettings,
-            onOpenMediaSettings = callback::navigateToMediaSettings,
-            onOpenLocationSettings = callback::navigateToLocationSettings,
-            onOpenLabs = callback::navigateToLabs,
-            onOpenLockScreenSettings = callback::navigateToLockScreenSettings,
-            onOpenRageShake = callback::navigateToBugReport,
-            onSecureBackupClick = callback::navigateToSecureBackup,
-            onModerationAndSafetyClick = callback::navigateToModerationAndSafety,
-            onLinkNewDeviceClick = callback::navigateToLinkNewDevice,
-            onManageAccountClick = { onManageAccountClick(activity, it, isDark) },
-            onOpenNotificationSettings = callback::navigateToNotificationSettings,
-            onEditProfileClick = callback::navigateToUserProfile,
             onSignOutClick = callback::startSignOutFlow,
-            onDeactivateClick = callback::startAccountDeactivationFlow,
-            // STONECHAT: Networks entry.
-            onOpenNetworks = callback::navigateToNetworks,
-            // STONECHAT (M13a): Element's theme dropdown stays hidden; the theme is chosen on Stonechat's Appearance screen, opened from the row below.
-            showThemeChoice = false,
-            onOpenAppearance = callback::navigateToAppearance,
         )
     }
 }

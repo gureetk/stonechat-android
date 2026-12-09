@@ -44,6 +44,8 @@ dependencies {
     implementation(projects.services.appnavstate.api)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.biometric)
+    // STONECHAT (M13b): the auto-lock choice and its elapsed-time rule.
+    implementation(projects.features.privacy.api)
 
     testCommonDependencies(libs, true)
     testImplementation(projects.features.lockscreen.test)
@@ -53,4 +55,6 @@ dependencies {
     testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.services.appnavstate.test)
     testImplementation(projects.features.logout.test)
+    // STONECHAT (M13b): fakes of the auto-lock setting and clock.
+    testImplementation(projects.features.privacy.test)
 }
