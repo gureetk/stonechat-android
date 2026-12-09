@@ -26,6 +26,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import ca.gureet.stonechat.features.privacy.impl.StonechatLockCover
 import ca.gureet.stonechat.features.privacy.impl.installStonechatPrivacy
 import com.bumble.appyx.core.integrationpoint.NodeActivity
 import com.bumble.appyx.core.plugin.NodeReadyObserver
@@ -104,6 +105,8 @@ class MainActivity : NodeActivity() {
                             modifier = Modifier,
                         )
                     }
+                    // STONECHAT (M13b audit S1): while locked, an opaque cover hides the last screen and takes its touches until the unlock screen shows.
+                    StonechatLockCover(appBindings.lockScreenService())
                 }
             }
         }

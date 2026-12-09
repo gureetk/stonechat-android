@@ -23,9 +23,13 @@ data class PrivacyState(
 ) {
     /** Brief decision 8: the choice appears only while a PIN is set. */
     val showAutoLock: Boolean get() = isPinSet
+
+    /** Audit S4 (owner's decision): with a PIN set, hiding in recent apps is always on and the switch cannot be changed. */
+    val isHideInRecentsForced: Boolean get() = isPinSet
 }
 
 sealed interface PrivacyEvent {
+    /** Audit S3: asks for the PIN first; the choice opens once it was entered. */
     data object OpenAutoLockDialog : PrivacyEvent
     data object DismissAutoLockDialog : PrivacyEvent
     data class SetAutoLock(val autoLock: AutoLock) : PrivacyEvent

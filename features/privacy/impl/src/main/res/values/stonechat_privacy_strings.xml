@@ -25,6 +25,7 @@
     <string name="stonechat_privacy_auto_lock_1_hour">1 hour</string>
     <string name="stonechat_privacy_hide_in_recents">Hide content in recent apps</string>
     <string name="stonechat_privacy_hide_in_recents_subtitle">Blanks Stonechat in the recent-apps screen and blocks screenshots and screen recording.</string>
+    <string name="stonechat_privacy_hide_in_recents_forced">Always on while a PIN is set. Blanks Stonechat in the recent-apps screen and blocks screenshots and screen recording.</string>
     <string name="stonechat_privacy_blocked_users">Blocked users and safety</string>
     <string name="stonechat_privacy_blocked_users_subtitle">People you blocked, media previews and invites</string>
     <string name="stonechat_privacy_manage_account">Manage account and devices</string>

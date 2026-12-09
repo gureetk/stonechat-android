@@ -8,6 +8,7 @@
 package ca.gureet.stonechat.features.privacy.impl
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,12 +28,13 @@ import kotlinx.coroutines.launch
 @AssistedInject
 class PrivacyPresenter(
     @Assisted private val params: PrivacyEntryPoint.Params,
+    @Assisted private val pinGate: AutoLockPinGate,
     private val privacySettings: PrivacySettings,
     private val lockScreenService: LockScreenService,
 ) : Presenter<PrivacyState> {
     @AssistedFactory
     interface Factory {
-        fun create(params: PrivacyEntryPoint.Params): PrivacyPresenter
+        fun create(params: PrivacyEntryPoint.Params, pinGate: AutoLockPinGate): PrivacyPresenter
     }
 
     @Composable
@@ -42,16 +44,25 @@ class PrivacyPresenter(
         val autoLock by remember { privacySettings.autoLock }.collectAsState(initial = AutoLock.DEFAULT)
         val hideInRecents by remember { privacySettings.hideInRecents }.collectAsState(initial = PrivacySettingsStore.DEFAULT_HIDE_IN_RECENTS)
         var showAutoLockDialog by remember { mutableStateOf(false) }
+        val isPinPassed by remember { pinGate.isPassed }.collectAsState()
+        // Audit S3: the choice opens only once the PIN was entered for it, and each pass opens it once.
+        LaunchedEffect(isPinPassed) {
+            if (isPinPassed) {
+                pinGate.consume()
+                showAutoLockDialog = true
+            }
+        }
 
         fun handleEvent(event: PrivacyEvent) {
             when (event) {
-                PrivacyEvent.OpenAutoLockDialog -> showAutoLockDialog = true
+                PrivacyEvent.OpenAutoLockDialog -> if (isPinSet) pinGate.requestPin()
                 PrivacyEvent.DismissAutoLockDialog -> showAutoLockDialog = false
                 is PrivacyEvent.SetAutoLock -> {
                     showAutoLockDialog = false
                     scope.launch { privacySettings.setAutoLock(event.autoLock) }
                 }
-                is PrivacyEvent.SetHideInRecents -> scope.launch { privacySettings.setHideInRecents(event.hide) }
+                // Audit S4: while a PIN is set the switch is shown on and cannot be changed.
+                is PrivacyEvent.SetHideInRecents -> if (!isPinSet) scope.launch { privacySettings.setHideInRecents(event.hide) }
             }
         }
 
@@ -60,7 +71,7 @@ class PrivacyPresenter(
             showSecureBackupBadge = params.showSecureBackupBadge,
             isPinSet = isPinSet,
             autoLock = autoLock,
-            hideInRecents = hideInRecents,
+            hideInRecents = isHiddenInRecents(switchOn = hideInRecents, isPinSet = isPinSet),
             canManageAccount = params.accountManagementUrl != null,
             showAutoLockDialog = showAutoLockDialog && isPinSet,
             eventSink = ::handleEvent,

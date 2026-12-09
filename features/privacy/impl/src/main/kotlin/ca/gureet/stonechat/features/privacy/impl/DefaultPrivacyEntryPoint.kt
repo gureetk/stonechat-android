@@ -22,6 +22,6 @@ class DefaultPrivacyEntryPoint : PrivacyEntryPoint {
         params: PrivacyEntryPoint.Params,
         callback: PrivacyEntryPoint.Callback,
     ): Node {
-        return parentNode.createNode<PrivacyNode>(buildContext, plugins = listOf(params, callback))
+        return parentNode.createNode<PrivacyFlowNode>(buildContext, plugins = listOf(params, callback))
     }
 }

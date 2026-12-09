@@ -190,8 +190,8 @@ Not verified: anything on a phone; the recent-apps thumbnail (FLAG_SECURE is che
 
 1. Settings: Stonechat's own list (Networks, Notifications, Appearance, Media upload quality, Privacy and security, About, Sign out in red); tap the version line eight times: Developer settings appears.
 2. Privacy and security > App lock: set a PIN; the row says "On" and Auto-lock ("2 minutes") appears.
-3. Auto-lock > Immediately; leave the app and come back: the PIN screen shows before any chat. Then try 1 minute and leave the phone locked for longer.
-4. Recent apps: with "Hide content in recent apps" on (the default) the Stonechat card is blank and a screenshot is refused; switch it off and both work.
+3. Auto-lock: the PIN is asked first, then the choices. Pick Immediately; leave the app and come back: the PIN screen shows, and no chat is visible or touchable before it. Open a notification while locked: still no chat before the PIN. Then try 1 minute, turn the screen off with the app open, and wait longer than a minute.
+4. Recent apps: with no PIN, "Hide content in recent apps" on (the default) blanks the Stonechat card and refuses screenshots; off, both work. With a PIN set the switch shows on and cannot be changed.
 5. New chat: no "Create room" or room directory; composer attachments: no Location or Poll; a room: no call button.
 
 ## Audit notes
@@ -204,6 +204,22 @@ Not verified: anything on a phone; the recent-apps thumbnail (FLAG_SECURE is che
   - Does the PIN or the attempt counter leak (logs, saved state, backups, the encrypted storage's key handling), and what does "three wrong PINs" delete?
   - Can the hide-in-recents flag be cleared by another screen, by a configuration change or by process restart?
   - Does the Settings replacement skip any guard Element's root had (for example, showing sign-out or developer settings when it should not)?
+
+## M13b audit fixes
+
+Audit: `antigravity/M13b-audit-report-fable.md` (no blocker; S1 to S5 should-fix). The owner chose: S3, changing the auto-lock time needs the PIN; S4, with a PIN set "Hide content in recent apps" is forced on, as Element does. All five are fixed in this pull request. Nits N1 to N6 are left as written in the report.
+
+- **S1, content visible while locked.** `MainActivity` draws `StonechatLockCover` (features/privacy) over all its content while the lock state is `Locked`: an opaque canvas that takes every touch and hides what is under it from accessibility. It covers the wait for the PIN activity on return, a notification tap or deep link that brings `MainActivity` over the PIN screen, and the split-screen case. The lock service keeps "a PIN exists" in a `StateFlow`, so the return decision no longer waits for the keystore. Test: `StonechatLockCoverTest` (cover drawn and touches blocked when locked; absent when not).
+- **S2, deep-sleep gap.** `ElementXApplication.onCreate` registers `installStonechatAutoLockTracker()`: activity callbacks that stamp the departure (last activity stopped, not for a configuration change) and the return (first activity started) on `elapsedRealtime` at the moment they happen. They reach the lock service as `StonechatAutoLock.events`, a non-conflated flow, which replaces `AppForegroundStateService.isInForeground` (still started for Element's other users). So neither `ProcessLifecycleOwner`'s 700 ms delay nor a sleep inside it can hide a departure, and a return that cancels the delayed report is still seen. The background timer also subtracts the time already gone when the service handles the departure late. Tests: `AutoLockTimerTest` (events and stamped decisions, 2 new), `StonechatAutoLockServiceTest` (late handling after deep sleep, timer from the stamp, configuration change, moving between activities: 4 new).
+- **S3, PIN for the auto-lock time.** Privacy and security is now a small flow (`PrivacyFlowNode`). Tapping Auto-lock opens Element's in-app PIN check (`PinUnlockNode`, as Element's lock settings open it, through a new `LockScreenEntryPoint.Target.Unlock`); the choice opens only after the PIN (or fingerprint, as Element allows there), once per pass. Test: `PrivacyPresenterTest` "the auto-lock choice opens only after the PIN".
+- **S4, recents with a PIN.** The window holds FLAG_SECURE while the switch is on or a PIN is set (`isHiddenInRecents`). The switch shows on and disabled while a PIN is set, with "Always on while a PIN is set." Test: `PrivacyPresenterTest` S4 case. The PIN screen's own window (N2) is unchanged.
+- **S5, cold start with a PIN.** `15_app_lock` now stops and starts the app with the PIN set, expects Element's unlock screen, enters the PIN and expects the app. It also enters the PIN before the auto-lock choice (S3) and no longer takes `150-AppLocked`, because the window is secure while a PIN is set (S4) and Maestro cannot screenshot it.
+- Element files edited for the fixes (ledger updated): `ElementXApplication.kt`, `MainActivity.kt`, `DefaultLockScreenService.kt` (all already in the ledger), and new: `LockScreenEntryPoint.kt` (one enum entry), `DefaultLockScreenEntryPoint.kt` (one line), `LockScreenFlowNode.kt` (one target, about ten lines). The workflow also runs Element's `DefaultLockScreenEntryPointTest`.
+- Verification: see "CI after the audit fixes" below.
+
+### CI after the audit fixes
+
+(filled in after the run)
 
 ## M13b handoff
 

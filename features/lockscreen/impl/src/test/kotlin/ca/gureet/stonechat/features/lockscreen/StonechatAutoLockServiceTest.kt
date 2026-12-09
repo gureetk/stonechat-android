@@ -58,6 +58,7 @@ class StonechatAutoLockServiceTest {
     private val lockScreenStore = InMemoryLockScreenStore()
     private val biometric = CapturingBiometricAuthenticatorManager()
     private val pinCodeManager = createDefaultPinCodeManager(lockScreenStore = lockScreenStore, secretKeyRepository = secretKeyRepository)
+    private val autoLock = AutoLockTimer(settings, clock)
 
     private fun TestScope.createService(): DefaultLockScreenService {
         val service = DefaultLockScreenService(
@@ -68,8 +69,11 @@ class StonechatAutoLockServiceTest {
             sessionObserver = FakeSessionObserver(),
             appForegroundStateService = foreground,
             biometricAuthenticatorManager = biometric,
-            stonechatAutoLock = AutoLockTimer(settings, clock),
+            stonechatAutoLock = autoLock,
         )
+        runCurrent()
+        // The app's first activity starts (what the activity callbacks report in the app).
+        autoLock.onActivityStarted()
         runCurrent()
         return service
     }
@@ -80,12 +84,12 @@ class StonechatAutoLockServiceTest {
     }
 
     private fun TestScope.goToBackground() {
-        foreground.givenIsInForeground(false)
+        autoLock.onActivityStopped(isChangingConfigurations = false)
         runCurrent()
     }
 
     private fun TestScope.comeBack() {
-        foreground.givenIsInForeground(true)
+        autoLock.onActivityStarted()
         runCurrent()
     }
 
@@ -198,5 +202,59 @@ class StonechatAutoLockServiceTest {
         runCurrent()
         assertThat(service.lockState.value).isEqualTo(LockScreenLockState.Unlocked)
         assertThat(lockScreenStore.getRemainingPinCodeAttemptsNumber()).isEqualTo(3)
+    }
+
+    @Test
+    fun `audit S2 - deep sleep before the service hears of the departure still locks on return`() = runTest {
+        settings.setAutoLock(AutoLock.Minute1)
+        val service = createService()
+        setPin()
+        // The last activity stops and the phone sleeps at once: nothing runs until it wakes.
+        autoLock.onActivityStopped(isChangingConfigurations = false)
+        clock.advanceBy(2.hours)
+        // On wake the activity starts again before the service has handled anything.
+        autoLock.onActivityStarted()
+        runCurrent()
+        assertThat(service.lockState.value).isEqualTo(LockScreenLockState.Locked)
+    }
+
+    @Test
+    fun `audit S2 - the background timer counts from the departure, not from when the service heard of it`() = runTest {
+        val service = createService()
+        setPin()
+        autoLock.onActivityStopped(isChangingConfigurations = false)
+        clock.advanceBy(90.seconds)
+        runCurrent()
+        // 2 minutes from the departure: 30 more seconds on the timer.
+        advanceTimeBy(30.seconds + 1.milliseconds)
+        runCurrent()
+        assertThat(service.lockState.value).isEqualTo(LockScreenLockState.Locked)
+    }
+
+    @Test
+    fun `a configuration change is not a departure`() = runTest {
+        settings.setAutoLock(AutoLock.Immediately)
+        val service = createService()
+        setPin()
+        autoLock.onActivityStopped(isChangingConfigurations = true)
+        autoLock.onActivityStarted()
+        runCurrent()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertThat(service.lockState.value).isEqualTo(LockScreenLockState.Unlocked)
+    }
+
+    @Test
+    fun `moving between the app's own activities is not a departure`() = runTest {
+        settings.setAutoLock(AutoLock.Immediately)
+        val service = createService()
+        setPin()
+        // A second activity starts before the first one stops.
+        autoLock.onActivityStarted()
+        autoLock.onActivityStopped(isChangingConfigurations = false)
+        runCurrent()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertThat(service.lockState.value).isEqualTo(LockScreenLockState.Unlocked)
     }
 }

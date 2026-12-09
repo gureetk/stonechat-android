@@ -7,6 +7,9 @@
 # Element's screens (not 0000 or 1234, which Element forbids), the row then says "On" and the auto-lock row appears; set
 # auto-lock to Immediately, go to the home screen, open the app again: Element's unlock screen shows; enter the PIN and the
 # app shows again. Then App lock again (Element asks for the PIN first), Remove PIN, and the row says "Off" again.
+# M13b audit: the auto-lock choice asks for the PIN first (S3); with a PIN set the window is always secure (S4), so no
+# screenshot is taken between setting and removing the PIN; a cold start with the PIN set shows the unlock screen, then
+# the app (S5).
 # Element's texts: features/lockscreen/impl/src/main/res/values/localazy.xml and libraries/ui-strings.
 appId: ca.gureet.stonechat.debug
 ---
@@ -43,9 +46,17 @@ appId: ca.gureet.stonechat.debug
 - assertVisible: "2 minutes"
 - tapOn:
     id: "stonechat-privacy-auto-lock"
+# Audit S3: Element's in-app PIN check comes first.
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?"
+    timeout: 20000
+- tapOn: "2"
+- tapOn: "5"
+- tapOn: "8"
+- tapOn: "0"
 - extendedWaitUntil:
     visible: "Immediately"
-    timeout: 10000
+    timeout: 20000
 - tapOn: "Immediately"
 - extendedWaitUntil:
     notVisible: "1 hour"
@@ -60,7 +71,6 @@ appId: ca.gureet.stonechat.debug
 - extendedWaitUntil:
     visible: "Forgot PIN\\?"
     timeout: 30000
-- takeScreenshot: build/maestro/150-AppLocked
 - tapOn: "2"
 - tapOn: "5"
 - tapOn: "8"
@@ -69,6 +79,22 @@ appId: ca.gureet.stonechat.debug
     visible:
       id: "stonechat-privacy-app-lock|home_screen-settings"
     timeout: 30000
+- assertNotVisible: "Forgot PIN\\?"
+# Audit S5: a cold start with the PIN set. The splash holds, then Element's unlock screen, then the app.
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?"
+    timeout: 60000
+- tapOn: "2"
+- tapOn: "5"
+- tapOn: "8"
+- tapOn: "0"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock|home_screen-settings"
+    timeout: 60000
 - assertNotVisible: "Forgot PIN\\?"
 # Back to Privacy and security if the app came back elsewhere.
 - runFlow:
@@ -129,4 +155,5 @@ appId: ca.gureet.stonechat.debug
 - assertVisible: "Off"
 - assertNotVisible:
     id: "stonechat-privacy-auto-lock"
+# The PIN is gone, so the window is no longer held secure (the harness stored the switch as off).
 - takeScreenshot: build/maestro/151-AppLockOff

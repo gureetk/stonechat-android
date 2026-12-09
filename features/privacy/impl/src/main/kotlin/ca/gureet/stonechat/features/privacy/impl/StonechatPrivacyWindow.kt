@@ -19,6 +19,7 @@ import dev.zacsweers.metro.ContributesTo
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.architecture.bindings
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -38,24 +39,31 @@ interface PrivacyBindings {
  * 1. "Hide content in recent apps": the window holds FLAG_SECURE while the switch is on, as one holder in the
  *    `SecureWindowFlag` scheme, so the login screens' own holds (QR and codes) can come and go without clearing it. The
  *    flag is held from the first moment, before the stored value arrives, and released only if the switch is off.
+ *    M13b audit S4 (owner's decision): while a PIN is set the flag is held whatever the switch says, as Element does, so a
+ *    locked app never shows its last screen in recent apps.
  * 2. The cold-start gate: the returned [StonechatPrivacyGate] tells the splash screen to stay up until Element's lock
  *    service has decided whether the app starts locked, and while it is locked, so no content draws before the lock.
  */
 fun ComponentActivity.installStonechatPrivacy(): StonechatPrivacyGate {
     val bindings = bindings<PrivacyBindings>()
+    // Asking for the service here also creates it, which starts its start-up lock check.
+    val lockScreenService = bindings.lockScreenService()
     val hideSwitch = SecureWindowSwitch(window.asFlagWindow())
     hideSwitch.set(true)
     lifecycleScope.launch {
-        bindings.privacySettings().hideInRecents.collect { hide -> hideSwitch.set(hide) }
+        combine(bindings.privacySettings().hideInRecents, lockScreenService.isPinSetup()) { hide, pin -> isHiddenInRecents(hide, pin) }
+            .collect { hide -> hideSwitch.set(hide) }
     }
     return StonechatPrivacyGate(
         autoLock = bindings.stonechatAutoLock(),
-        // Asking for the service here also creates it, which starts its start-up lock check.
-        lockScreenService = bindings.lockScreenService(),
+        lockScreenService = lockScreenService,
         startedAtMillis = SystemClock.elapsedRealtime(),
         nowMillis = SystemClock::elapsedRealtime,
     )
 }
+
+/** M13b audit S4: the switch, or a PIN, hides the app in recent apps. */
+fun isHiddenInRecents(switchOn: Boolean, isPinSet: Boolean): Boolean = switchOn || isPinSet
 
 /**
  * M13b: decides whether the splash screen stays up. True while the start-up lock decision is pending (for at most

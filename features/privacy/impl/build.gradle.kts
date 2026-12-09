@@ -37,7 +37,7 @@ dependencies {
     implementation(projects.libraries.uiStrings)
     implementation(libs.androidx.datastore.preferences)
 
-    testCommonDependencies(libs)
+    testCommonDependencies(libs, true)
     testImplementation(projects.features.privacy.test)
     testImplementation(projects.features.lockscreen.test)
     testImplementation(projects.libraries.preferences.test)

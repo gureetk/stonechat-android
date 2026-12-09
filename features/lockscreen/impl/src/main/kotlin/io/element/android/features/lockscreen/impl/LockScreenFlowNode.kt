@@ -22,6 +22,7 @@ import io.element.android.annotations.ContributesNode
 import io.element.android.features.lockscreen.api.LockScreenEntryPoint
 import io.element.android.features.lockscreen.impl.settings.LockScreenSettingsFlowNode
 import io.element.android.features.lockscreen.impl.setup.LockScreenSetupFlowNode
+import io.element.android.features.lockscreen.impl.unlock.PinUnlockNode
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.NodeInputs
@@ -52,6 +53,10 @@ class LockScreenFlowNode(
 
         @Parcelize
         data object Settings : NavTarget
+
+        // STONECHAT (M13b audit S3): the in-app PIN check alone, for Stonechat's auto-lock choice.
+        @Parcelize
+        data object Unlock : NavTarget
     }
 
     private class OnSetupDoneCallback(private val plugins: List<LockScreenEntryPoint.Callback>) : LockScreenSetupFlowNode.Callback {
@@ -70,6 +75,16 @@ class LockScreenFlowNode(
             }
             NavTarget.Settings -> {
                 createNode<LockScreenSettingsFlowNode>(buildContext)
+            }
+            // STONECHAT (M13b audit S3): Element's in-app PIN check, as its lock settings open it; success is reported as onSetupDone.
+            NavTarget.Unlock -> {
+                val callbacks = plugins<LockScreenEntryPoint.Callback>()
+                val callback = object : PinUnlockNode.Callback {
+                    override fun onUnlock() = callbacks.forEach { it.onSetupDone() }
+
+                    override fun onCancel() = Unit
+                }
+                createNode<PinUnlockNode>(buildContext, plugins = listOf(callback, PinUnlockNode.Inputs(forDeviceUnlock = false)))
             }
         }
     }

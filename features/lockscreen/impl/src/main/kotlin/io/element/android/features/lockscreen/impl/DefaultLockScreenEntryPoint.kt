@@ -33,6 +33,8 @@ class DefaultLockScreenEntryPoint : LockScreenEntryPoint {
                     when (navTarget) {
                         LockScreenEntryPoint.Target.Setup -> LockScreenFlowNode.NavTarget.Setup
                         LockScreenEntryPoint.Target.Settings -> LockScreenFlowNode.NavTarget.Settings
+                        // STONECHAT (M13b audit S3): the in-app PIN check for Stonechat's auto-lock choice.
+                        LockScreenEntryPoint.Target.Unlock -> LockScreenFlowNode.NavTarget.Unlock
                     }
                 ),
                 callback,

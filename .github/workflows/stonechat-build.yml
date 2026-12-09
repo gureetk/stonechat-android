@@ -110,7 +110,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           ./gradlew :features:privacy:api:testDebugUnitTest :features:privacy:impl:testDebugUnitTest --stacktrace --no-configuration-cache
-          ./gradlew :features:lockscreen:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --tests '*DefaultLockScreenServiceTest*' --stacktrace --no-configuration-cache
+          ./gradlew :features:lockscreen:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --tests '*DefaultLockScreenServiceTest*' --tests '*DefaultLockScreenEntryPointTest*' --stacktrace --no-configuration-cache
           ./gradlew :libraries:stonechatui:testDebugUnitTest --stacktrace --no-configuration-cache
           ./gradlew :features:preferences:impl:testDebugUnitTest --tests 'ca.gureet.stonechat.*' --stacktrace --no-configuration-cache
           ./gradlew :features:enterprise:impl-foss:testDebugUnitTest --tests '*DefaultSessionEnterpriseServiceTest*' --stacktrace --no-configuration-cache

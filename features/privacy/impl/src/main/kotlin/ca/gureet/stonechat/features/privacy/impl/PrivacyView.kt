@@ -108,9 +108,16 @@ fun PrivacyView(
         ListItem(
             modifier = Modifier.stonechatTestTag(StonechatPrivacyTestTag.HIDE_IN_RECENTS),
             content = { Text(stringResource(R.string.stonechat_privacy_hide_in_recents)) },
-            supportingContent = { Text(stringResource(R.string.stonechat_privacy_hide_in_recents_subtitle)) },
+            supportingContent = {
+                Text(
+                    stringResource(
+                        if (state.isHideInRecentsForced) R.string.stonechat_privacy_hide_in_recents_forced else R.string.stonechat_privacy_hide_in_recents_subtitle
+                    )
+                )
+            },
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.VisibilityOff())),
-            trailingContent = ListItemContent.Switch(checked = state.hideInRecents),
+            trailingContent = ListItemContent.Switch(checked = state.hideInRecents, enabled = !state.isHideInRecentsForced),
+            enabled = !state.isHideInRecentsForced,
             onClick = { state.eventSink(PrivacyEvent.SetHideInRecents(!state.hideInRecents)) },
         )
         HorizontalDivider()

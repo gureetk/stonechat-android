@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.privacy.api
 
+import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -143,5 +144,46 @@ class AutoLockTimerTest {
         assertThat(timer.isStartupLockDecided.value).isFalse()
         timer.onStartupLockDecided()
         assertThat(timer.isStartupLockDecided.value).isTrue()
+    }
+
+    @Test
+    fun `audit S2 - departures and returns are stamped when the activities stop and start`() = runTest {
+        val clock = Clock()
+        val timer = AutoLockTimer(Settings(AutoLock.Minute1), clock)
+        timer.events.test {
+            timer.onActivityStarted()
+            assertThat(awaitItem()).isEqualTo(AutoLockEvent.Returned(1.hours))
+            // A second activity on top, then the first one stops: still in the foreground.
+            timer.onActivityStarted()
+            timer.onActivityStopped(isChangingConfigurations = false)
+            expectNoEvents()
+            clock.now += 1.seconds
+            timer.onActivityStopped(isChangingConfigurations = false)
+            assertThat(awaitItem()).isEqualTo(AutoLockEvent.Left(1.hours + 1.seconds))
+            // A stop with nothing started (an activity from before the callbacks) is ignored.
+            timer.onActivityStopped(isChangingConfigurations = false)
+            expectNoEvents()
+            // Re-created for a configuration change: no departure, and its start is a return with nothing to decide.
+            timer.onActivityStarted()
+            assertThat(awaitItem()).isInstanceOf(AutoLockEvent.Returned::class.java)
+            timer.onActivityStopped(isChangingConfigurations = true)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `audit S2 - the decision uses the stamped times, not the time it is made`() = runTest {
+        val clock = Clock()
+        val timer = AutoLockTimer(Settings(AutoLock.Minute1), clock)
+        val leftAt = clock.now
+        // Handled late: 50 seconds of the minute are already gone.
+        clock.now += 50.seconds
+        assertThat(timer.onAppBackgrounded(leftAt)).isEqualTo(10.seconds)
+        // A return stamped 70 seconds after the departure locks, however late it is handled.
+        assertThat(timer.shouldLockOnReturn(leftAt + 70.seconds)).isTrue()
+        // A return stamped 30 seconds after does not, even when handled long after.
+        timer.onAppBackgrounded(leftAt)
+        clock.now += 1.hours
+        assertThat(timer.shouldLockOnReturn(leftAt + 30.seconds)).isFalse()
     }
 }

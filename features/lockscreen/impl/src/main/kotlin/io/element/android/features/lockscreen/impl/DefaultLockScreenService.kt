@@ -8,6 +8,7 @@
 
 package io.element.android.features.lockscreen.impl
 
+import ca.gureet.stonechat.features.privacy.api.AutoLockEvent
 import ca.gureet.stonechat.features.privacy.api.StonechatAutoLock
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -28,9 +29,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
@@ -52,6 +55,9 @@ class DefaultLockScreenService(
     override val lockState: StateFlow<LockScreenLockState> = _lockState
 
     private var lockJob: Job? = null
+
+    // STONECHAT (M13b audit S1): whether a PIN exists, kept in memory so the decision on return does not wait for the keystore.
+    private val isPinSetupNow: StateFlow<Boolean?> = isPinSetup().stateIn(coroutineScope, SharingStarted.Eagerly, null)
 
     init {
         pinCodeManager.addCallback(object : DefaultPinCodeManagerCallback() {
@@ -97,14 +103,16 @@ class DefaultLockScreenService(
     private fun observeAppForegroundState() {
         coroutineScope.launch {
             appForegroundStateService.startObservingForeground()
-            appForegroundStateService.isInForeground.collect { isInForeground ->
-                // STONECHAT (M13b): the timer (monotonic, stops in deep sleep) locks while away; on return the elapsed real time decides,
-                // whether or not the timer ran. The delay is the user's auto-lock choice.
-                if (isInForeground) {
-                    lockJob?.cancel()
-                    if (stonechatAutoLock.shouldLockOnReturn() && isPinSetup().first()) _lockState.value = LockScreenLockState.Locked
-                } else {
-                    lockJob = lockIfNeeded(gracePeriod = stonechatAutoLock.onAppBackgrounded())
+            // STONECHAT (M13b): Stonechat's activity callbacks (features/privacy) stamp the departure and the return on elapsedRealtime when
+            // they happen (audit S2). On leaving, the timer (monotonic, stops in deep sleep) locks while away; on return the time away
+            // decides, whether or not the timer ran. The delay is the user's auto-lock choice.
+            stonechatAutoLock.events.collect { event ->
+                lockJob?.cancel()
+                when (event) {
+                    is AutoLockEvent.Left -> lockJob = lockIfNeeded(gracePeriod = stonechatAutoLock.onAppBackgrounded(event.at))
+                    is AutoLockEvent.Returned -> if (stonechatAutoLock.shouldLockOnReturn(event.at) && (isPinSetupNow.value ?: isPinSetup().first())) {
+                        _lockState.value = LockScreenLockState.Locked
+                    }
                 }
             }
         }

@@ -15,6 +15,7 @@ import ca.gureet.stonechat.features.privacy.api.PrivacyEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
+import com.bumble.appyx.core.plugin.plugins
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
@@ -33,7 +34,7 @@ class PrivacyNode(
 ) : Node(buildContext, plugins = plugins) {
     private val params: PrivacyEntryPoint.Params = inputs()
     private val callback: PrivacyEntryPoint.Callback = callback()
-    private val presenter = presenterFactory.create(params)
+    private val presenter = presenterFactory.create(params, plugins<AutoLockPinGate>().first())
 
     /** As Element's Settings root opens it: a custom tab, themed like the app. */
     private fun openAccountPage(activity: Activity, isDark: Boolean) {
