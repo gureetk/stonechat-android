@@ -13,4 +13,6 @@
     </plurals>
     <!-- The hint in an empty composer. %1$s is the network. -->
     <string name="screen_stonechat_chat_composer_hint">Message on %1$s</string>
+    <!-- In the action sheet, under the sender's name: where the message was sent. %1$s is the network. -->
+    <string name="screen_stonechat_action_sent_on">Sent on %1$s</string>
 </resources>

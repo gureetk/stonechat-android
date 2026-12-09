@@ -156,8 +156,10 @@ Every Element file that Stonechat changes. Each edit in the file is marked with 
 | `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/timeline/components/MessageEventBubble.kt` | `BUBBLE_RADIUS` 12 dp to 16 dp. | M10 |
 | `features/messages/impl/build.gradle.kts` | Depends on `features:networks:api`; tests on `features:networks:test`. | M10 |
 | `features/messages/impl/src/test/kotlin/io/element/android/features/messages/impl/MessagesPresenterTest.kt` | The factory passes a `FakeRoomOrigins`; two tests added. | M10 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/actionlist/ActionListView.kt` | The sheet's scrim is Stonechat's graphite tint; optional `networkName` adds a "Sent on WhatsApp" line under the sender. About fifteen lines. | M11 |
+| `features/messages/impl/src/main/kotlin/io/element/android/features/messages/impl/MessagesView.kt` | The timeline is blurred while the action sheet shows; the chat's network name is passed to `ActionListView`. Two call sites and two imports. | M11 |
 
-M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows. M9 edited the two login files above; M10 edited the nine chat-screen files above (new code is in `features/messages/impl` under `ca.gureet.stonechat.features.messages.chatlook`); the rest is in the new module `libraries/stonechatui`, `features/networks`, `features/inbox` and the smoke flows.
+M7 (inbox badges and chips) edited no Element file: all of it is in `features/networks`, `features/inbox` and Stonechat's own scripts and workflows. M9 edited the two login files above; M10 edited the nine chat-screen files above, M11 two more (the action sheet and `MessagesView`) (new code is in `features/messages/impl` under `ca.gureet.stonechat.features.messages.chatlook`); the rest is in the new module `libraries/stonechatui`, `features/networks`, `features/inbox` and the smoke flows.
 
 ## Emulator smoke test
 
