@@ -12,7 +12,12 @@ M13a:
 - The same screen switches the launcher icon between Coral (default) and Graphite, with the mockup's warning.
 
 ## How it was verified
-(CI results are added when the runs end.)
+CI round 1 (commit `e9bf71cd`, run 48231006011):
+- Build fdroid debug APK: green. Unit tests green: `features:appearance:impl` 15 of 15 (`AppearancePresenterTest` 6, `LauncherIconSwitcherTest` 9), `StonechatThemeMirrorTest` 6 of 6, Compound's palette tests (dark and the 7 new light ones) and `ThemeTest`, the preferences tests (`DefaultPreferencesEntryPointTest`, `PreferencesRootViewTest`, `PreferencesRootPresenterTest`), networks 432 (6 rig tests skipped there as always), inbox, messages.
+- Splash check: `dark canvas: FF141415, light canvas: FFFAF8F7`, both splash colours equal.
+- Previews rendered and published (220 images). Six dark images compared byte for byte with earlier milestones' (InboxView_Night_0 with M09, NetworksListView_Night_0 with M06, StonechatChatBubbles_Night_0 with M10, PaletteSheet_Night_0 with M06, NetworkLoginView_Night_0 with M12, StonechatWelcomeView_Night_0 with M09): all identical, so dark did not change.
+- The previews showed a bug: the graphite tile drew the coral scheme's dark bird, because `generate.py`'s `foreground_xml` ignored its colour parameters. Fixed in round 2 (the legacy PNGs were already right).
+- Smoke: every earlier flow passed (02_firstrun needed its usual restart). `13_appearance` passed: Light then back to Dark, then Graphite; the app closed when the alias switched, as the screen warns. The harness check printed `ca.gureet.stonechat.debug/io.element.android.x.LauncherGraphite` from `cmd package resolve-activity --brief` (the dumpsys fallback was not needed). `13b` failed: after the cold start, Element's "No distributors available" notification error dialog covered the app. Fixed in round 2 by dismissing it as the other flows do.
 
 Not verified: anything on a phone; the light theme on Element's own screens (room details, member lists, lock screens) beyond what the palette gives them; the icon on a real launcher.
 
