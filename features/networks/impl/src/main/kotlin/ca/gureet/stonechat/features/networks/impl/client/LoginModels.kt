@@ -69,7 +69,13 @@ internal sealed interface LoginStep {
         override val instructions: LocalizedText?,
         val fields: List<InputField>,
         val canCancel: Boolean,
-    ) : LoginStep
+        /** M12: pictures and files to show with the fields (a captcha). Only images are shown. */
+        val attachments: List<LoginAttachment> = emptyList(),
+    ) : LoginStep {
+        // Default values can be the user's own phone number, and attachments can be large: counts only.
+        override fun toString() =
+            "UserInput(loginId=$loginId, stepId=$stepId, fields=${fields.size}, canCancel=$canCancel, attachments=${attachments.size})"
+    }
 
     /** Open a web view and extract cookies and other values. Decoded completely, not run yet. */
     data class Cookies(
@@ -124,9 +130,40 @@ internal data class InputField(
     val minLength: Int?,
     val maxLength: Int?,
     val options: List<SelectOption>,
-)
+    /** M12: the web domain a password manager could match the field to. A hint only. */
+    val autofillDomain: String? = null,
+) {
+    override fun toString() = "InputField(type=$type, id=$id, optional=$optional, defaultValue=${if (defaultValue == null) "null" else "<redacted>"})"
+}
 
-internal enum class InputFieldType { USERNAME, PHONE_NUMBER, EMAIL, PASSWORD, TWO_FACTOR_CODE, TOKEN, URL, DOMAIN, SELECT, UNKNOWN }
+internal enum class InputFieldType {
+    USERNAME,
+    PHONE_NUMBER,
+    EMAIL,
+    PASSWORD,
+    TWO_FACTOR_CODE,
+    TOKEN,
+    URL,
+    DOMAIN,
+    SELECT,
+
+    /** M12: the text in a captcha picture. */
+    CAPTCHA_CODE,
+    UNKNOWN,
+}
+
+/** M12: a file shown with a `user_input` step. [base64Content] is the file, as the bridge sent it. */
+internal data class LoginAttachment(
+    val type: String?,
+    val fileName: String?,
+    val base64Content: String,
+    val mimeType: String?,
+    val width: Int?,
+    val height: Int?,
+    val size: Long?,
+) {
+    override fun toString() = "LoginAttachment(type=$type, mimeType=$mimeType, content=<${base64Content.length} chars>)"
+}
 
 internal data class SelectOption(val value: String, val label: LocalizedText)
 

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +60,15 @@ object NetworkLoginTestTags {
     const val QR_CODE = "stonechat-login-qr"
     const val CODE = "stonechat-login-code"
     const val CONNECTED = "stonechat-login-connected"
+
+    // M12.
+    const val FORM = "stonechat-login-form"
+    const val SUBMIT = "stonechat-login-submit"
+    const val BACK = "stonechat-login-back"
+    const val FAILED = "stonechat-login-failed"
+    const val TRY_AGAIN = "stonechat-login-try-again"
+
+    fun field(id: String) = "stonechat-login-field-$id"
 }
 
 @Composable
@@ -71,10 +82,11 @@ fun NetworkLoginView(
     // A QR code or code on screen is a login secret: no screenshots, blank in recent apps. Set from Starting on, so
     // that the flag has reached the window manager before the first code is drawn.
     SecureWindow(enabled = step.mayShowSecret(), content = step)
-    val title = if (state.networkName.isEmpty()) {
-        stringResource(R.string.screen_stonechat_login_title_generic)
-    } else {
-        stringResource(R.string.screen_stonechat_login_title, state.networkName)
+    val title = when {
+        state.isReconnect && state.networkName.isEmpty() -> stringResource(R.string.screen_stonechat_login_reconnect_title_generic)
+        state.isReconnect -> stringResource(R.string.screen_stonechat_login_reconnect_title, state.networkName)
+        state.networkName.isEmpty() -> stringResource(R.string.screen_stonechat_login_title_generic)
+        else -> stringResource(R.string.screen_stonechat_login_title, state.networkName)
     }
     Scaffold(
         modifier = modifier,
@@ -85,6 +97,22 @@ fun NetworkLoginView(
             )
         },
     ) { padding ->
+        if (step is LoginScreenStep.Form) {
+            // M12: the form scrolls by itself and pins its button above the keyboard.
+            LoginFormView(
+                step = step,
+                networkName = state.networkName,
+                canChooseAnotherFlow = state.canChooseAnotherFlow,
+                onSubmit = { state.eventSink(NetworkLoginEvent.SubmitForm(it)) },
+                onGoBack = { state.eventSink(NetworkLoginEvent.GoBackOneStep) },
+                onChooseAnotherFlow = { state.eventSink(NetworkLoginEvent.ChooseAnotherFlow) },
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .padding(padding)
@@ -92,14 +120,16 @@ fun NetworkLoginView(
                 .verticalScroll(rememberScrollState()),
         ) {
             when (step) {
+                // Drawn above.
+                is LoginScreenStep.Form -> Unit
                 LoginScreenStep.ChooseFlow -> ChooseFlow(state)
                 LoginScreenStep.Starting -> Centered { CircularProgressIndicator() }
                 is LoginScreenStep.ShowQrCode -> ShowQrCode(state, step)
                 is LoginScreenStep.ShowCode -> ShowCode(state, step)
                 is LoginScreenStep.Waiting -> WaitingOnly(state, step.instructions)
-                LoginScreenStep.StepNotSupported -> Message(
+                is LoginScreenStep.StepNotSupported -> Message(
                     title = stringResource(R.string.screen_stonechat_login_step_not_supported_title),
-                    body = stringResource(R.string.screen_stonechat_login_step_not_supported_body),
+                    body = stringResource(step.kind.bodyRes()),
                     isError = true,
                 ) {
                     if (state.canChooseAnotherFlow) {
@@ -124,14 +154,24 @@ fun NetworkLoginView(
                     Button(text = stringResource(R.string.screen_stonechat_action_done), onClick = onDone, modifier = Modifier.fillMaxWidth())
                 }
                 is LoginScreenStep.Failed -> Message(
-                    title = stringResource(R.string.screen_stonechat_login_failed_title),
-                    body = step.describe(),
+                    title = step.title(),
+                    body = step.describe(state.networkName),
+                    detail = step.bridgeMessage?.takeIf { it.isNotBlank() && step.showsBridgeDetail() },
                     isError = true,
+                    modifier = Modifier.stonechatTestTag(NetworkLoginTestTags.FAILED),
                 ) {
+                    if (step.restartsFromFirstStep) {
+                        Text(
+                            text = stringResource(R.string.screen_stonechat_login_restart_note),
+                            style = ElementTheme.typography.fontBodySmRegular,
+                            color = ElementTheme.colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     Button(
                         text = stringResource(R.string.screen_stonechat_action_try_again),
                         onClick = { state.eventSink(NetworkLoginEvent.Retry) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().stonechatTestTag(NetworkLoginTestTags.TRY_AGAIN),
                     )
                     if (state.canChooseAnotherFlow) {
                         TextButton(
@@ -327,6 +367,8 @@ private fun Message(
     body: String,
     isError: Boolean,
     modifier: Modifier = Modifier,
+    /** M12: the bridge's own words, under Stonechat's. */
+    detail: String? = null,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -354,28 +396,89 @@ private fun Message(
             color = ElementTheme.colors.textSecondary,
             textAlign = TextAlign.Center,
         )
+        if (detail != null) {
+            Text(
+                text = stringResource(R.string.screen_stonechat_login_error_bridge, detail),
+                style = ElementTheme.typography.fontBodySmRegular,
+                color = ElementTheme.colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         actions()
     }
 }
 
+/** M12: the heading of a failure. M4's reasons keep M4's heading. */
 @Composable
-private fun LoginScreenStep.Failed.describe(): String = when (reason) {
+private fun LoginScreenStep.Failed.title(): String = stringResource(
+    when (reason) {
+        LoginFailureReason.CANNOT_REACH, LoginFailureReason.SIGN_IN_REFUSED, LoginFailureReason.NOT_ALLOWED,
+        LoginFailureReason.NOT_SUPPORTED -> R.string.screen_stonechat_login_failed_title
+        LoginFailureReason.EXPIRED -> R.string.screen_stonechat_login_error_ran_out_title
+        LoginFailureReason.BRIDGE_ERROR, LoginFailureReason.UNKNOWN -> R.string.screen_stonechat_login_error_generic_title
+        LoginFailureReason.WRONG_INPUT -> R.string.screen_stonechat_login_error_wrong_input_title
+        LoginFailureReason.ACCOUNT_REFUSED -> R.string.screen_stonechat_login_error_account_title
+        LoginFailureReason.RATE_LIMITED -> R.string.screen_stonechat_login_error_rate_limited_title
+        LoginFailureReason.BRIDGE_UNSUPPORTED -> R.string.screen_stonechat_login_error_unsupported_title
+        LoginFailureReason.BRIDGE_INTERNAL -> R.string.screen_stonechat_login_error_internal_title
+        LoginFailureReason.TOO_MANY_LOGINS -> R.string.screen_stonechat_login_error_too_many_logins_title
+        LoginFailureReason.ALREADY_FINISHED -> R.string.screen_stonechat_login_error_already_finished_title
+        LoginFailureReason.ANSWER_LOST -> R.string.screen_stonechat_login_error_answer_lost_title
+    }
+)
+
+@Composable
+private fun LoginScreenStep.Failed.describe(networkName: String): String = when (reason) {
     LoginFailureReason.CANNOT_REACH -> stringResource(R.string.screen_stonechat_error_cannot_reach)
     LoginFailureReason.SIGN_IN_REFUSED -> stringResource(R.string.screen_stonechat_error_sign_in_refused)
     LoginFailureReason.NOT_ALLOWED -> stringResource(R.string.screen_stonechat_error_not_allowed)
-    LoginFailureReason.EXPIRED -> stringResource(R.string.screen_stonechat_login_error_expired)
+    LoginFailureReason.EXPIRED -> stringResource(R.string.screen_stonechat_login_error_ran_out_body)
     LoginFailureReason.NOT_SUPPORTED -> stringResource(R.string.screen_stonechat_login_step_not_supported_body)
-    LoginFailureReason.BRIDGE_ERROR -> bridgeMessage?.takeIf { it.isNotBlank() }
-        ?.let { stringResource(R.string.screen_stonechat_login_error_bridge, it) }
-        ?: stringResource(R.string.screen_stonechat_error_unknown)
-    LoginFailureReason.UNKNOWN -> stringResource(R.string.screen_stonechat_error_unknown)
+    LoginFailureReason.BRIDGE_ERROR, LoginFailureReason.UNKNOWN -> stringResource(R.string.screen_stonechat_login_error_generic_body)
+    LoginFailureReason.WRONG_INPUT -> stringResource(R.string.screen_stonechat_login_error_wrong_input_body)
+    LoginFailureReason.ACCOUNT_REFUSED -> networkName.withName(
+        R.string.screen_stonechat_login_error_account_body,
+        R.string.screen_stonechat_login_error_account_body_generic,
+    )
+    LoginFailureReason.RATE_LIMITED -> networkName.withName(
+        R.string.screen_stonechat_login_error_rate_limited_body,
+        R.string.screen_stonechat_login_error_rate_limited_body_generic,
+    )
+    LoginFailureReason.BRIDGE_UNSUPPORTED -> stringResource(R.string.screen_stonechat_login_error_unsupported_body)
+    LoginFailureReason.BRIDGE_INTERNAL -> stringResource(R.string.screen_stonechat_login_error_internal_body)
+    LoginFailureReason.TOO_MANY_LOGINS -> networkName.withName(
+        R.string.screen_stonechat_login_error_too_many_logins_body,
+        R.string.screen_stonechat_login_error_too_many_logins_body_generic,
+    )
+    LoginFailureReason.ALREADY_FINISHED -> stringResource(R.string.screen_stonechat_login_error_already_finished_body)
+    LoginFailureReason.ANSWER_LOST -> stringResource(R.string.screen_stonechat_login_error_answer_lost_body)
+}
+
+/** The bridge's own text is shown for the bridge's errors, not for the ones Stonechat words fully itself. */
+private fun LoginScreenStep.Failed.showsBridgeDetail(): Boolean = when (reason) {
+    LoginFailureReason.BRIDGE_ERROR, LoginFailureReason.WRONG_INPUT, LoginFailureReason.ACCOUNT_REFUSED,
+    LoginFailureReason.RATE_LIMITED, LoginFailureReason.BRIDGE_UNSUPPORTED, LoginFailureReason.BRIDGE_INTERNAL,
+    LoginFailureReason.TOO_MANY_LOGINS -> true
+    LoginFailureReason.CANNOT_REACH, LoginFailureReason.SIGN_IN_REFUSED, LoginFailureReason.NOT_ALLOWED, LoginFailureReason.EXPIRED,
+    LoginFailureReason.NOT_SUPPORTED, LoginFailureReason.UNKNOWN, LoginFailureReason.ALREADY_FINISHED, LoginFailureReason.ANSWER_LOST -> false
+}
+
+@Composable
+private fun String.withName(named: Int, generic: Int): String = if (isEmpty()) stringResource(generic) else stringResource(named, this)
+
+private fun UnsupportedStepKind.bodyRes(): Int = when (this) {
+    UnsupportedStepKind.COOKIES -> R.string.screen_stonechat_login_step_cookies_body
+    UnsupportedStepKind.WEBAUTHN -> R.string.screen_stonechat_login_step_webauthn_body
+    UnsupportedStepKind.CLIENT_HTTP -> R.string.screen_stonechat_login_step_client_http_body
+    UnsupportedStepKind.UNKNOWN -> R.string.screen_stonechat_login_step_unknown_body
 }
 
 /** True from the start of a login until it ends: the steps that show, or are about to show, a QR code or a code. */
 internal fun LoginScreenStep.mayShowSecret(): Boolean = when (this) {
-    LoginScreenStep.Starting, is LoginScreenStep.ShowQrCode, is LoginScreenStep.ShowCode, is LoginScreenStep.Waiting -> true
-    LoginScreenStep.ChooseFlow, LoginScreenStep.StepNotSupported, LoginScreenStep.Connected, is LoginScreenStep.Failed,
+    // M12: the whole form, not only its password fields: a phone number and a code are as private.
+    LoginScreenStep.Starting, is LoginScreenStep.ShowQrCode, is LoginScreenStep.ShowCode, is LoginScreenStep.Waiting, is LoginScreenStep.Form -> true
+    LoginScreenStep.ChooseFlow, is LoginScreenStep.StepNotSupported, LoginScreenStep.Connected, is LoginScreenStep.Failed,
     LoginScreenStep.ReconnectLost, LoginScreenStep.NoSupportedFlow -> false
 }
 

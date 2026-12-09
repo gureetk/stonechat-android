@@ -1,0 +1,64 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M12, as `smoker`: a whole form login through the rig bridge's password flow (a `user_input` step with a username and
+# a password field, then `complete`). Adds a second Dummy account ("rig-form-login"), so it runs last of the smoker's
+# flows (after 12_form_login_error). The login screen sets FLAG_SECURE: its screenshots are black.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible: "Networks"
+    timeout: 20000
+- tapOn: "Networks"
+- extendedWaitUntil:
+    visible: "Dummy"
+    timeout: 90000
+- tapOn: "Dummy"
+- extendedWaitUntil:
+    visible: "Connect another account"
+    timeout: 20000
+- tapOn: "Connect another account"
+- extendedWaitUntil:
+    visible: "Choose how to sign in."
+    timeout: 30000
+- tapOn: "Password"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-form"
+    timeout: 60000
+- assertVisible: "Sign in"
+- tapOn:
+    id: "stonechat-login-field-username"
+- inputText: "rig-form-login"
+- tapOn:
+    id: "stonechat-login-field-password"
+- inputText: "rig-not-a-real-password"
+- hideKeyboard
+- tapOn:
+    id: "stonechat-login-submit"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-connected"
+    timeout: 90000
+- takeScreenshot: build/maestro/110-FormLoginConnected
+- tapOn: "Done"

@@ -11,6 +11,7 @@ import app.cash.turbine.TurbineTestContext
 import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.DisplayType
+import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.di.FakeNetworksBackend
 import ca.gureet.stonechat.features.networks.test.aNetwork
 import ca.gureet.stonechat.features.networks.test.aNetworkLoginFlow
@@ -299,6 +300,86 @@ class NetworkLoginPresenterTest {
         assertThat(LoginScreenStep.Connected.mayShowSecret()).isFalse()
         assertThat(LoginScreenStep.ChooseFlow.mayShowSecret()).isFalse()
         assertThat(LoginScreenStep.Failed(LoginFailureReason.EXPIRED).mayShowSecret()).isFalse()
+        assertThat(LoginScreenStep.StepNotSupported().mayShowSecret()).isFalse()
+    }
+
+    @Test
+    fun `M12 a form is shown, sent once on a double tap, and completes`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        val form = aFormStep(
+            stepId = "login",
+            fields = listOf(
+                anInputField("username", InputFieldType.USERNAME),
+                anInputField("password", InputFieldType.PASSWORD),
+            ),
+        )
+        backend.loginApi.startResults += BridgeResult.Success(form)
+        val gate = CompletableDeferred<Unit>()
+        backend.loginApi.submitGate = gate
+        backend.loginApi.submitResults += BridgeResult.Success(aCompleteStep())
+        aPresenter(backend).test {
+            val shown = awaitStep { it is LoginScreenStep.Form }
+            val step = shown.step as LoginScreenStep.Form
+            assertThat(step.fields.map { it.id }).containsExactly("username", "password").inOrder()
+            assertThat(step.heading).isEqualTo(FormHeading.SIGN_IN)
+            assertThat(step.submitting).isFalse()
+            assertThat(shown.isReconnect).isFalse()
+            val values = mapOf("username" to "name", "password" to "fake-password")
+            shown.eventSink(NetworkLoginEvent.SubmitForm(values))
+            shown.eventSink(NetworkLoginEvent.SubmitForm(values))
+            val sending = awaitStep { it is LoginScreenStep.Form && it.submitting }
+            assertThat(sending.step.mayShowSecret()).isTrue()
+            gate.complete(Unit)
+            awaitStep { it == LoginScreenStep.Connected }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.loginApi.submitCalls).hasSize(1)
+        assertThat(backend.requestRefreshCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M12 a reconnect says so, and back goes one step`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        val code = aFormStep(stepId = "code", canCancel = true)
+        backend.loginApi.startResults += BridgeResult.Success(code)
+        backend.loginApi.cancelStepResults += BridgeResult.Success(aFormStep(stepId = "phone"))
+        aPresenter(backend, existingLoginId = "login-1").test {
+            val shown = awaitStep { it is LoginScreenStep.Form }
+            assertThat(shown.isReconnect).isTrue()
+            assertThat((shown.step as LoginScreenStep.Form).canGoBack).isTrue()
+            shown.eventSink(NetworkLoginEvent.GoBackOneStep)
+            val back = awaitStep { it is LoginScreenStep.Form && it.formKey.contains("/phone/") }
+            assertThat((back.step as LoginScreenStep.Form).canGoBack).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.loginApi.cancelStepCalls).hasSize(1)
+        assertThat(backend.loginApi.startCalls).containsExactly("qr" to "login-1")
+    }
+
+    @Test
+    fun `M12 a wrong answer fails, and try again brings the form back with the username kept`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        val form = aFormStep(
+            stepId = "login",
+            fields = listOf(
+                anInputField("username", InputFieldType.USERNAME),
+                anInputField("password", InputFieldType.PASSWORD),
+            ),
+        )
+        backend.loginApi.startResults += BridgeResult.Success(form)
+        backend.loginApi.submitResults += BridgeResult.Failure(BridgeError.ServerError(500, "M_UNKNOWN", "Internal error in login step"))
+        backend.loginApi.startResults += BridgeResult.Success(form.copy(loginId = "process-2"))
+        aPresenter(backend).test {
+            val shown = awaitStep { it is LoginScreenStep.Form }
+            shown.eventSink(NetworkLoginEvent.SubmitForm(mapOf("username" to "rig-name", "password" to "incorrectpassword")))
+            val failed = awaitStep { it is LoginScreenStep.Failed }
+            assertThat(failed.step).isEqualTo(LoginScreenStep.Failed(LoginFailureReason.BRIDGE_ERROR, "Internal error in login step"))
+            failed.eventSink(NetworkLoginEvent.Retry)
+            val again = awaitStep { it is LoginScreenStep.Form }.step as LoginScreenStep.Form
+            assertThat(again.prefillNote).isTrue()
+            assertThat(again.fields.associate { it.id to it.defaultValue }).containsExactly("username", "rig-name", "password", "")
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

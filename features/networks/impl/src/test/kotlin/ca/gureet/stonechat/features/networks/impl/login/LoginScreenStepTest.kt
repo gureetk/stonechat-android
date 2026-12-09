@@ -53,7 +53,7 @@ class LoginScreenStepTest {
     @Test
     fun `outcomes map to their screens`() {
         assertThat(LoginProgress.Completed.toScreenStep(false)).isEqualTo(LoginScreenStep.Connected)
-        assertThat(LoginProgress.StepNotSupported("cookies").toScreenStep(false)).isEqualTo(LoginScreenStep.StepNotSupported)
+        assertThat(LoginProgress.StepNotSupported("cookies").toScreenStep(false)).isEqualTo(LoginScreenStep.StepNotSupported(UnsupportedStepKind.COOKIES))
         assertThat(LoginProgress.Failed(LoginFailure.Bridge("Bridge says no")).toScreenStep(false))
             .isEqualTo(LoginScreenStep.Failed(LoginFailureReason.BRIDGE_ERROR, "Bridge says no"))
         assertThat(LoginProgress.Failed(LoginFailure.Expired).toScreenStep(false))

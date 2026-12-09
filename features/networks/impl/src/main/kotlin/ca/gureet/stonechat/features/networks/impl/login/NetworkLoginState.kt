@@ -12,6 +12,8 @@ import kotlinx.collections.immutable.ImmutableList
 data class NetworkLoginState(
     /** The network's name, for example "WhatsApp". */
     val networkName: String,
+    /** M12: signing in again as an existing login: the title says "Reconnect" instead of "Connect". */
+    val isReconnect: Boolean = false,
     /** The ways to sign in that Stonechat supports, in the bridge's order. */
     val flows: ImmutableList<LoginFlowItem>,
     val step: LoginScreenStep,
@@ -46,12 +48,38 @@ sealed interface LoginScreenStep {
     /** Nothing to show, only wait. */
     data class Waiting(val instructions: String?) : LoginScreenStep
 
-    /** The bridge asked for a step Stonechat cannot show yet. */
-    data object StepNotSupported : LoginScreenStep
+    /**
+     * M12: a form from the bridge. The typed values live in the view only, never here: the presenter sees them only in
+     * [NetworkLoginEvent.SubmitForm]. [formKey] changes with every new step, so the view starts each step with fresh
+     * fields. [prefillNote] is true for the first step of a run that "Try again" started.
+     */
+    data class Form(
+        val formKey: String,
+        val heading: FormHeading,
+        val instructions: String?,
+        val fields: ImmutableList<FormField>,
+        val attachments: ImmutableList<FormAttachment>,
+        val canGoBack: Boolean,
+        val submitting: Boolean,
+        val prefillNote: Boolean,
+    ) : LoginScreenStep {
+        override fun toString() = "Form(fields=${fields.size})"
+    }
+
+    /** The bridge asked for a step Stonechat cannot run. M12: [kind] names what is missing. */
+    data class StepNotSupported(val kind: UnsupportedStepKind = UnsupportedStepKind.UNKNOWN) : LoginScreenStep
 
     data object Connected : LoginScreenStep
 
-    data class Failed(val reason: LoginFailureReason, val bridgeMessage: String? = null) : LoginScreenStep
+    /**
+     * [bridgeMessage] is the bridge's own text, shown under Stonechat's wording. [restartsFromFirstStep] (M12) is true
+     * when the login had gone past its first step: "Try again" then says that it starts from the beginning.
+     */
+    data class Failed(
+        val reason: LoginFailureReason,
+        val bridgeMessage: String? = null,
+        val restartsFromFirstStep: Boolean = false,
+    ) : LoginScreenStep
 
     /**
      * "Sign in again" was open when Android stopped the app. The login to sign in again is kept in memory only (login
@@ -64,7 +92,32 @@ sealed interface LoginScreenStep {
     data object NoSupportedFlow : LoginScreenStep
 }
 
-enum class LoginFailureReason { CANNOT_REACH, SIGN_IN_REFUSED, NOT_ALLOWED, EXPIRED, NOT_SUPPORTED, BRIDGE_ERROR, UNKNOWN }
+enum class LoginFailureReason {
+    CANNOT_REACH,
+    SIGN_IN_REFUSED,
+    NOT_ALLOWED,
+
+    /** The sign-in ran out: abandoned, timed out, or lost when the bridge restarted. */
+    EXPIRED,
+    NOT_SUPPORTED,
+
+    /** The bridge's error, of no kind or a kind this version does not know: "Sign-in failed". */
+    BRIDGE_ERROR,
+    UNKNOWN,
+
+    // M12, by the bridge's error kind (`com.beeper.login_error_kind`) or code.
+    WRONG_INPUT,
+    ACCOUNT_REFUSED,
+    RATE_LIMITED,
+    BRIDGE_UNSUPPORTED,
+    BRIDGE_INTERNAL,
+    TOO_MANY_LOGINS,
+    ALREADY_FINISHED,
+    ANSWER_LOST,
+}
+
+/** M12: steps Stonechat cannot run, each with its own explanation. */
+enum class UnsupportedStepKind { COOKIES, WEBAUTHN, CLIENT_HTTP, UNKNOWN }
 
 sealed interface NetworkLoginEvent {
     data class ChooseFlow(val flowId: String) : NetworkLoginEvent
@@ -73,4 +126,12 @@ sealed interface NetworkLoginEvent {
     data object ChooseAnotherFlow : NetworkLoginEvent
 
     data object Retry : NetworkLoginEvent
+
+    /** M12: sends the form on screen. The values are login secrets: kept out of `toString`. */
+    class SubmitForm(val values: Map<String, String>) : NetworkLoginEvent {
+        override fun toString() = "SubmitForm(${values.size} values)"
+    }
+
+    /** M12: back one step, where the form allows it. The top bar's back arrow still ends the whole login. */
+    data object GoBackOneStep : NetworkLoginEvent
 }

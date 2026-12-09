@@ -1,0 +1,82 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M12, as `smoker`: a form login through the rig bridge's password flow, with the password the bridge refuses
+# ("incorrectpassword", dummybridge's SubmitUserInput). The failure screen appears (the rig's bridge sends no error kind,
+# so the generic "Sign-in failed" is expected; the other wordings are accepted so that a newer bridge does not break
+# the flow), then "Try again" brings the form back with the username kept and the password empty (Continue disabled).
+# Runs before 11_form_login, which adds a second Dummy account, so that no flow sees two Dummy rows.
+# The login screen sets FLAG_SECURE: its screenshots are black. The screen dump after the flow still lists its text.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible: "Networks"
+    timeout: 20000
+- tapOn: "Networks"
+- extendedWaitUntil:
+    visible: "Dummy"
+    timeout: 90000
+- tapOn: "Dummy"
+- extendedWaitUntil:
+    visible: "Connect another account"
+    timeout: 20000
+- tapOn: "Connect another account"
+- extendedWaitUntil:
+    visible: "Choose how to sign in."
+    timeout: 30000
+- tapOn: "Password"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-form"
+    timeout: 60000
+- tapOn:
+    id: "stonechat-login-field-username"
+- inputText: "rig-form-login"
+- tapOn:
+    id: "stonechat-login-field-password"
+- inputText: "incorrectpassword"
+- hideKeyboard
+- tapOn:
+    id: "stonechat-login-submit"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-failed"
+    timeout: 90000
+- assertVisible: "Sign-in failed|That did not work|The bridge had a problem"
+- takeScreenshot: build/maestro/120-FormLoginFailed
+- tapOn:
+    id: "stonechat-login-try-again"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-form"
+    timeout: 60000
+- assertVisible: "rig-form-login"
+- assertVisible: "Signing in again from the start."
+- assertVisible:
+    id: "stonechat-login-submit"
+    enabled: false
+- hideKeyboard
+- back
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 20000

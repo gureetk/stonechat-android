@@ -41,6 +41,16 @@ internal interface BridgeLoginApi {
     /** Waits for the bridge to move past a display-and-wait step. [BridgeError.TimedOut] means "call again". */
     suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep>
 
+    /**
+     * M12: submits a form step: a map from field ID to value. Blocks until the bridge has the next step, which can take
+     * as long as the remote network takes. [BridgeError.TimedOut] means "the answer may still come": repeat with the
+     * same step, whose `txn_id` makes that safe.
+     */
+    suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep>
+
+    /** M12: goes back one step, without ending the login. Answers with the step to show now. */
+    suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep>
+
     /** Ends a login process. */
     suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit>
 
@@ -131,9 +141,12 @@ internal class ProvisioningClient(
         }.map { it.toLoginStep() }
     }
 
-    /** Submits a [LoginStep.UserInput] step: a map from field ID to value. */
-    suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>) =
-        submitStep(bridgeUrl, step, "user_input", values.toJsonBody())
+    /**
+     * Submits a [LoginStep.UserInput] step: a map from field ID to value. M12: on the wait client, because the bridge
+     * answers only once the remote network has (a phone code for Telegram can be slow).
+     */
+    override suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep> =
+        submitStep(bridgeUrl, step, "user_input", values.toJsonBody(), wait = true)
 
     /** Submits a [LoginStep.Cookies] step: a map from field name to value. Nothing in Stonechat runs this step yet. */
     suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>) =
@@ -147,9 +160,9 @@ internal class ProvisioningClient(
     override suspend fun waitForStep(bridgeUrl: String, step: LoginStep.DisplayAndWait): BridgeResult<LoginStep> =
         submitStep(bridgeUrl, step, "display_and_wait", body = null, wait = true)
 
-    /** Goes back one step, without cancelling the login. Answers with the step to show now. */
-    suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep> =
-        submitStep(bridgeUrl, step, "cancel", body = null)
+    /** Goes back one step, without cancelling the login. Answers with the step to show now. M12: on the wait client too. */
+    override suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep> =
+        submitStep(bridgeUrl, step, "cancel", body = null, wait = true)
 
     /** Cancels a whole login process. Only in v3. */
     override suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> = execute(

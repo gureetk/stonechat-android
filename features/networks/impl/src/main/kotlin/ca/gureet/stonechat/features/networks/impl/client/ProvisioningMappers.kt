@@ -92,6 +92,7 @@ internal fun LoginStepDto.toLoginStep(): LoginStep {
                 instructions = instructions,
                 fields = content.fields.map { it.toInputField() },
                 canCancel = content.canCancel,
+                attachments = content.attachments.orEmpty().mapNotNull { it?.toLoginAttachment() },
             )
         }
         "cookies" -> {
@@ -139,6 +140,7 @@ private fun InputFieldDto.toInputField() = InputField(
         "url" -> InputFieldType.URL
         "domain" -> InputFieldType.DOMAIN
         "select" -> InputFieldType.SELECT
+        "captcha_code" -> InputFieldType.CAPTCHA_CODE
         else -> InputFieldType.UNKNOWN
     },
     rawType = type,
@@ -152,7 +154,22 @@ private fun InputFieldDto.toInputField() = InputField(
     minLength = minLength,
     maxLength = maxLength,
     options = options.map { SelectOption(value = it.value, label = it.label.toLocalizedText()) },
+    autofillDomain = autofillDomain?.takeIf { it.isNotBlank() },
 )
+
+/** An attachment without content is dropped. */
+private fun AttachmentDto.toLoginAttachment(): LoginAttachment? {
+    val content = content?.takeIf { it.isNotEmpty() } ?: return null
+    return LoginAttachment(
+        type = type,
+        fileName = filename,
+        base64Content = content,
+        mimeType = info?.mimetype,
+        width = info?.w,
+        height = info?.h,
+        size = info?.size,
+    )
+}
 
 private fun CookieFieldDto.toCookieField() = CookieField(
     type = when (type) {
