@@ -219,7 +219,7 @@ Audit: `antigravity/M13b-audit-report-fable.md` (no blocker; S1 to S5 should-fix
 
 ### CI after the audit fixes
 
-(filled in after the run)
+Round A1 (commit `603bad6c`, run 48426753240): build and previews failed in `:features:privacy:impl:compileDebugKotlin` only: the new `PrivacyFlowNode` uses `@Parcelize` and the module lacked the `kotlin-parcelize` plugin. Round A2 adds it.
 
 ## M13b handoff
 
