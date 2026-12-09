@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -356,9 +357,11 @@ private fun AttachmentPicture(attachment: FormAttachment, modifier: Modifier = M
         bitmap = bitmap,
         contentDescription = stringResource(R.string.screen_stonechat_login_form_picture_a11y),
         contentScale = ContentScale.Fit,
+        // Scaled to the column (at most 320 dp wide, 200 dp tall): drawn at its pixel size, a captcha is tiny on a dense screen.
         modifier = modifier
             .widthIn(max = 320.dp)
-            .heightIn(max = 200.dp)
+            .fillMaxWidth()
+            .aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceAtLeast(320f / 200f))
             .clip(RoundedCornerShape(12.dp))
             .background(ElementTheme.colors.bgSubtleSecondary),
     )
