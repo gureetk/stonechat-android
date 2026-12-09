@@ -10,6 +10,8 @@ package io.element.android.libraries.pushproviders.unifiedpush
 
 import android.content.Context
 import android.content.Intent
+import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatEndpointHost
+import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatOwnGatewayGuard
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.log.logger.LoggerTag
@@ -38,6 +40,9 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
     @Inject lateinit var removedGatewayHandler: UnifiedPushRemovedGatewayHandler
     @Inject lateinit var endpointRegistrationHandler: EndpointRegistrationHandler
     @Inject lateinit var fetchPushForegroundServiceManager: FetchPushForegroundServiceManager
+
+    // STONECHAT (M14): "Only use my own push server" refuses the public gateway fallback.
+    @Inject lateinit var stonechatOwnGatewayGuard: StonechatOwnGatewayGuard
 
     @AppCoroutineScope
     @Inject lateinit var coroutineScope: CoroutineScope
@@ -90,12 +95,17 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
      * You should send the endpoint to your application server and sync for missing notifications.
      */
     override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
-        Timber.tag(loggerTag.value).w("onNewEndpoint: $endpoint")
+        // STONECHAT (M14): log the endpoint's host only. The URL holds the topic, which lets anyone send pushes to this phone.
+        Timber.tag(loggerTag.value).w("onNewEndpoint: ${StonechatEndpointHost.of(endpoint.url)}")
         coroutineScope.launch {
-            val gateway = unifiedPushGatewayResolver.getGateway(endpoint.url)
-                .let { gatewayResult ->
-                    unifiedPushGatewayUrlResolver.resolve(gatewayResult, instance)
-                }
+            // STONECHAT (M14): the resolver's result is kept, so the guard can refuse a fallback to the public gateway.
+            val gatewayResult = unifiedPushGatewayResolver.getGateway(endpoint.url)
+            stonechatOwnGatewayGuard.refusal(gatewayResult, instance)?.let { refusal ->
+                Timber.tag(loggerTag.value).w("onNewEndpoint: the public gateway is refused for this session")
+                endpointRegistrationHandler.registrationDone(RegistrationResult(clientSecret = instance, result = Result.failure(refusal)))
+                return@launch
+            }
+            val gateway = unifiedPushGatewayUrlResolver.resolve(gatewayResult, instance)
             unifiedPushStore.storePushGateway(instance, gateway)
             val result = newGatewayHandler.handle(endpoint.url, gateway, instance)
                 .onFailure {
