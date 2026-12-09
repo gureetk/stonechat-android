@@ -446,7 +446,7 @@ internal class LoginRunner(
             val error = (result as? BridgeResult.Failure)?.error
             if (error != BridgeError.TimedOut && error != BridgeError.Unreachable) return result
             if (repeats >= submitRepeatDelaysMs.size) return null
-            Timber.tag(TAG).d("login submit: no answer (${error?.javaClass?.simpleName}), repeating the same step")
+            Timber.tag(TAG).d("login submit: no answer (${if (error == BridgeError.TimedOut) "timed out" else "unreachable"}), repeating the same step")
             delay(submitRepeatDelaysMs[repeats])
             repeats++
         }

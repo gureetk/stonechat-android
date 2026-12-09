@@ -125,7 +125,7 @@
     <string name="screen_stonechat_login_error_unsupported_title">Not supported</string>
     <string name="screen_stonechat_login_error_unsupported_body">The bridge cannot do this sign-in step.</string>
     <string name="screen_stonechat_login_error_internal_title">The bridge had a problem</string>
-    <string name="screen_stonechat_login_error_internal_body">Check the bridge's log on your server, then try again.</string>
+    <string name="screen_stonechat_login_error_internal_body">Check the bridge\'s log on your server, then try again.</string>
     <string name="screen_stonechat_login_error_too_many_logins_title">No more accounts</string>
     <string name="screen_stonechat_login_error_too_many_logins_body">Your server allows only so many %1$s accounts. Sign out of one first.</string>
     <string name="screen_stonechat_login_error_too_many_logins_body_generic">Your server allows only so many accounts on this network. Sign out of one first.</string>
