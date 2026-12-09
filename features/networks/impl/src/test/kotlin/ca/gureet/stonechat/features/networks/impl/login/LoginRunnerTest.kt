@@ -88,6 +88,24 @@ internal class FakeBridgeLoginApi : BridgeLoginApi {
         logoutCalls += loginId
         return logoutResult
     }
+
+    // M12: forms. An empty queue suspends until cancelled, like a bridge that has not answered yet.
+    val submitResults = ArrayDeque<BridgeResult<LoginStep>>()
+    val submitCalls = mutableListOf<Pair<LoginStep.UserInput, Map<String, String>>>()
+    var submitGate: CompletableDeferred<Unit>? = null
+    val cancelStepResults = ArrayDeque<BridgeResult<LoginStep>>()
+    val cancelStepCalls = mutableListOf<LoginStep>()
+
+    override suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep> {
+        submitCalls += step to values
+        submitGate?.await()
+        return submitResults.removeFirstOrNull() ?: awaitCancellation()
+    }
+
+    override suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep> {
+        cancelStepCalls += step
+        return cancelStepResults.removeFirstOrNull() ?: awaitCancellation()
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -315,7 +333,8 @@ class LoginRunnerTest {
         advanceUntilIdle()
         assertThat(api.waitCalls).hasSize(5)
         assertThat(testScheduler.currentTime).isAtLeast(4 * 2_000L)
-        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
+        // Several different steps were shown, so "Try again" says it starts over.
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired, afterFirstStep = true))
         // Ended on the bridge, once.
         assertThat(api.cancelCalls).containsExactly("process-1")
     }
@@ -366,14 +385,16 @@ class LoginRunnerTest {
     }
 
     @Test
-    fun `a step Stonechat cannot run yet is reported by type, and ends the process`() = runTest {
-        api.startResults += BridgeResult.Success(
-            LoginStep.UserInput(loginId = "p", stepId = "s", txnId = null, instructions = null, fields = emptyList(), canCancel = true)
-        )
+    fun `M12 a form step is shown as a form, and leaving it ends the process`() = runTest {
+        val form = LoginStep.UserInput(loginId = "p", stepId = "s", txnId = null, instructions = null, fields = emptyList(), canCancel = true)
+        api.startResults += BridgeResult.Success(form)
         val runner = aRunner()
         runner.start("password", null)
         runCurrent()
-        assertThat(runner.state.value).isEqualTo(LoginProgress.StepNotSupported("user_input"))
+        assertThat(runner.state.value).isEqualTo(LoginProgress.NeedsInput(form))
+        assertThat(api.cancelCalls).isEmpty()
+        runner.abandon()
+        runCurrent()
         assertThat(api.cancelCalls).containsExactly("p")
     }
 

@@ -117,7 +117,15 @@ internal object OptionDtoSerializer : KSerializer<OptionDto> {
 internal data class ErrorDto(
     val errcode: String? = null,
     val error: String? = null,
-)
+    /**
+     * M12: mautrix-go since 2026-12-01 (`RespError.LoginErrorKind`). Absent from older bridges. Read as any JSON value, so
+     * that a value of an unexpected shape cannot make the whole error unreadable; see [loginErrorKindText].
+     */
+    @SerialName("com.beeper.login_error_kind") val loginErrorKind: JsonElement? = null,
+) {
+    val loginErrorKindText: String?
+        get() = (loginErrorKind as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
 
 // `network`, `login_flows`, `bridge_bot` and `logins` are required by the API and have no default here:
 // a 200 answer without them (a proxy page, a starting bridge) is a malformed answer, not "no logins".
@@ -220,6 +228,30 @@ internal data class DisplayAndWaitDto(
 internal data class UserInputDto(
     val fields: List<InputFieldDto> = emptyList(),
     @SerialName("can_cancel") val canCancel: Boolean = false,
+    // M12. Not `omitempty` in mautrix-go, so it can be null.
+    val attachments: List<AttachmentDto?>? = null,
+) {
+    override fun toString() = "UserInputDto(fields=${fields.size}, canCancel=$canCancel, attachments=${attachments?.size ?: 0})"
+}
+
+/** M12: a picture or file shown with a `user_input` step (a captcha, a QR code to scan elsewhere). */
+@Serializable
+internal data class AttachmentDto(
+    val type: String? = null,
+    val filename: String? = null,
+    /** Base64 (Go encodes `[]byte` that way). */
+    val content: String? = null,
+    val info: AttachmentInfoDto? = null,
+) {
+    override fun toString() = "AttachmentDto(type=$type, mimetype=${info?.mimetype}, content=<${content?.length ?: 0} chars>)"
+}
+
+@Serializable
+internal data class AttachmentInfoDto(
+    val mimetype: String? = null,
+    val w: Int? = null,
+    val h: Int? = null,
+    val size: Long? = null,
 )
 
 @Serializable
@@ -235,7 +267,12 @@ internal data class InputFieldDto(
     @SerialName("min_length") val minLength: Int? = null,
     @SerialName("max_length") val maxLength: Int? = null,
     val options: List<OptionDto> = emptyList(),
-)
+    // M12.
+    @SerialName("autofill_domain") val autofillDomain: String? = null,
+) {
+    // A default value can be the user's own phone number or username (reconnect).
+    override fun toString() = "InputFieldDto(type=$type, id=$id, optional=$optional, defaultValue=${if (defaultValue == null) "null" else "<redacted>"})"
+}
 
 @Serializable
 internal data class CookiesDto(

@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import ca.gureet.stonechat.features.networks.api.NetworksSessionStarter
 import ca.gureet.stonechat.features.networks.impl.client.DisplayType
+import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
 import ca.gureet.stonechat.features.networks.impl.di.NetworksBackend
 import ca.gureet.stonechat.features.networks.impl.di.NetworksSession
 import ca.gureet.stonechat.features.networks.impl.di.SessionNetworksBackend
@@ -153,6 +154,9 @@ internal class LoginScreenPresenter(
                     bridgeCheck == BridgeCheck.UNAVAILABLE -> checkAttempt++
                     canStart && runner.state.value.mayStartAgain() -> runner.retry()
                 }
+                // M12: the runner takes each only while its form is shown and not being sent, so a double tap sends once.
+                is NetworkLoginEvent.SubmitForm -> runner.submit(event.values)
+                NetworkLoginEvent.GoBackOneStep -> runner.goBack()
             }
         }
 
@@ -166,6 +170,7 @@ internal class LoginScreenPresenter(
         }
         return NetworkLoginState(
             networkName = network?.name.orEmpty(),
+            isReconnect = existingLoginId != null || reconnectLost,
             flows = flows,
             // Another way to sign in is offered only where the bridge can be asked.
             canChooseAnotherFlow = flows.size > 1 && bridgeCheck == BridgeCheck.READY,
@@ -192,15 +197,37 @@ internal fun LoginProgress.toScreenStep(hasSeveralFlows: Boolean): LoginScreenSt
             else -> LoginScreenStep.Waiting(instructions)
         }
     }
-    is LoginProgress.StepNotSupported -> LoginScreenStep.StepNotSupported
+    is LoginProgress.NeedsInput -> step.toFormStep(prefill = prefill, submitting = submitting, restarted = restarted)
+    is LoginProgress.StepNotSupported -> LoginScreenStep.StepNotSupported(
+        when (stepType) {
+            "cookies" -> UnsupportedStepKind.COOKIES
+            "webauthn" -> UnsupportedStepKind.WEBAUTHN
+            "client_http" -> UnsupportedStepKind.CLIENT_HTTP
+            else -> UnsupportedStepKind.UNKNOWN
+        }
+    )
     LoginProgress.Completed -> LoginScreenStep.Connected
     is LoginProgress.Failed -> when (val failure = reason) {
         LoginFailure.CannotReach -> LoginScreenStep.Failed(LoginFailureReason.CANNOT_REACH)
         LoginFailure.SignInRefused -> LoginScreenStep.Failed(LoginFailureReason.SIGN_IN_REFUSED)
         LoginFailure.NotAllowed -> LoginScreenStep.Failed(LoginFailureReason.NOT_ALLOWED)
-        LoginFailure.Expired -> LoginScreenStep.Failed(LoginFailureReason.EXPIRED)
+        LoginFailure.Expired, LoginFailure.LoginLost -> LoginScreenStep.Failed(LoginFailureReason.EXPIRED)
         LoginFailure.NotSupported -> LoginScreenStep.Failed(LoginFailureReason.NOT_SUPPORTED)
-        is LoginFailure.Bridge -> LoginScreenStep.Failed(LoginFailureReason.BRIDGE_ERROR, failure.message)
+        is LoginFailure.Bridge -> LoginScreenStep.Failed(failure.kind.toFailureReason(), failure.message)
+        is LoginFailure.TooManyLogins -> LoginScreenStep.Failed(LoginFailureReason.TOO_MANY_LOGINS, failure.message)
+        LoginFailure.AlreadyFinished -> LoginScreenStep.Failed(LoginFailureReason.ALREADY_FINISHED)
+        LoginFailure.AnswerLost -> LoginScreenStep.Failed(LoginFailureReason.ANSWER_LOST)
         LoginFailure.Unknown -> LoginScreenStep.Failed(LoginFailureReason.UNKNOWN)
-    }
+    }.copy(restartsFromFirstStep = afterFirstStep)
+}
+
+/** M12: errors are worded by the bridge's own error kind first; no kind (older bridges) is the generic wording. */
+private fun LoginErrorKind.toFailureReason(): LoginFailureReason = when (this) {
+    LoginErrorKind.USER_INPUT -> LoginFailureReason.WRONG_INPUT
+    LoginErrorKind.USER_ACCOUNT -> LoginFailureReason.ACCOUNT_REFUSED
+    LoginErrorKind.ABANDONED -> LoginFailureReason.EXPIRED
+    LoginErrorKind.REMOTE_LIMIT -> LoginFailureReason.RATE_LIMITED
+    LoginErrorKind.UNSUPPORTED -> LoginFailureReason.BRIDGE_UNSUPPORTED
+    LoginErrorKind.INTERNAL -> LoginFailureReason.BRIDGE_INTERNAL
+    LoginErrorKind.UNKNOWN -> LoginFailureReason.BRIDGE_ERROR
 }

@@ -11,8 +11,12 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeLoginApi
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.DisplayType
+import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
+import ca.gureet.stonechat.features.networks.impl.client.LoginErrorCodes
+import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -28,7 +32,7 @@ import timber.log.Timber
 
 private const val TAG = "StonechatBridges"
 
-/** Where a login is. Holds the login's secret (QR data or code) only in memory; see [LoginStep.DisplayAndWait]. */
+/** Where a login is. Holds the login's secrets (QR data, codes, typed answers) only in memory; see [LoginStep.DisplayAndWait]. */
 internal sealed interface LoginProgress {
     data object Idle : LoginProgress
     data object Starting : LoginProgress
@@ -36,12 +40,28 @@ internal sealed interface LoginProgress {
     /** Show the step's QR code, code or emoji, and wait for the person to act on their phone. */
     data class Waiting(val step: LoginStep.DisplayAndWait) : LoginProgress
 
-    /** The bridge asked for a step Stonechat cannot run yet: `user_input` (M12), `cookies` (M15) or another. */
+    /**
+     * M12: the bridge asks for a form. [prefill] holds the person's own non-secret answers from an earlier run of this
+     * screen (a phone number, a username), by field ID. [restarted] is true for the first step of a run that "Try again"
+     * started, so the screen can say that it signs in again from the start. [submitting] is true from the tap on
+     * Continue (or Back) until the bridge has answered.
+     */
+    data class NeedsInput(
+        val step: LoginStep.UserInput,
+        val submitting: Boolean = false,
+        val prefill: Map<String, String> = emptyMap(),
+        val restarted: Boolean = false,
+    ) : LoginProgress {
+        override fun toString() = "NeedsInput(step=$step, submitting=$submitting, prefill=${prefill.size} values, restarted=$restarted)"
+    }
+
+    /** The bridge asked for a step Stonechat cannot run: `cookies` (M15), `webauthn`, `client_http` or another. */
     data class StepNotSupported(val stepType: String) : LoginProgress
 
     data object Completed : LoginProgress
 
-    data class Failed(val reason: LoginFailure) : LoginProgress
+    /** [afterFirstStep] is true when the login had gone past its first step, so "Try again" goes back further. */
+    data class Failed(val reason: LoginFailure, val afterFirstStep: Boolean = false) : LoginProgress
 }
 
 internal sealed interface LoginFailure {
@@ -49,27 +69,97 @@ internal sealed interface LoginFailure {
     data object SignInRefused : LoginFailure
     data object NotAllowed : LoginFailure
 
-    /** The bridge forgot the login, or the person took too long. */
+    /** The bridge forgot the login, or the person took too long (`abandoned`, a cancelled or timed-out process). */
     data object Expired : LoginFailure
 
     /** The flow needs something Stonechat cannot do. */
     data object NotSupported : LoginFailure
 
-    /** The bridge's own error text, shortened. Shown as is: it comes from a bridge on the user's own server. */
-    data class Bridge(val message: String?) : LoginFailure
+    /**
+     * The bridge's own error text, shortened, and its error kind (M12). Shown as is: it comes from a bridge on the user's
+     * own server.
+     */
+    data class Bridge(val message: String?, val kind: LoginErrorKind = LoginErrorKind.UNKNOWN) : LoginFailure
+
+    /** M12: `FI.MAU.BRIDGE.TOO_MANY_LOGINS`. */
+    data class TooManyLogins(val message: String?) : LoginFailure
+
+    /** M12: `FI.MAU.BRIDGE.LOGIN_LOST`: the bridge restarted while the login was open. */
+    data object LoginLost : LoginFailure
+
+    /** M12: `FI.MAU.BRIDGE.LOGIN_ALREADY_FINISHED`: an answer reached a login that had already finished. */
+    data object AlreadyFinished : LoginFailure
+
+    /** M12: a form's answer was sent and repeated, and no answer came back. It may have arrived. */
+    data object AnswerLost : LoginFailure
 
     data object Unknown : LoginFailure
 }
 
-internal fun BridgeError.toLoginFailure(): LoginFailure = when (this) {
-    BridgeError.Unreachable, BridgeError.TimedOut -> LoginFailure.CannotReach
-    BridgeError.Unauthorised -> LoginFailure.SignInRefused
-    is BridgeError.NotAllowed -> LoginFailure.NotAllowed
-    is BridgeError.NotFound -> LoginFailure.Expired
-    is BridgeError.MissingCapability, BridgeError.NotSupported -> LoginFailure.NotSupported
-    is BridgeError.BadStep -> LoginFailure.Bridge(message?.take(MAX_BRIDGE_MESSAGE))
-    is BridgeError.ServerError -> LoginFailure.Bridge(message?.take(MAX_BRIDGE_MESSAGE))
-    BridgeError.MalformedAnswer, BridgeError.RefusedRequest -> LoginFailure.Unknown
+internal fun BridgeError.toLoginFailure(): LoginFailure {
+    // Specific codes first (M12), then the bridge's error kind, then M4's mapping by error type.
+    val errcode = when (this) {
+        is BridgeError.ServerError -> errcode
+        is BridgeError.BadStep -> errcode
+        else -> null
+    }
+    when (errcode) {
+        LoginErrorCodes.TOO_MANY_LOGINS -> return LoginFailure.TooManyLogins(bridgeMessage())
+        LoginErrorCodes.LOGIN_LOST -> return LoginFailure.LoginLost
+        LoginErrorCodes.LOGIN_ALREADY_FINISHED -> return LoginFailure.AlreadyFinished
+        LoginErrorCodes.LOGIN_CANCELLED, LoginErrorCodes.LOGIN_TIMED_OUT -> return LoginFailure.Expired
+    }
+    return when (this) {
+        BridgeError.Unreachable, BridgeError.TimedOut -> LoginFailure.CannotReach
+        BridgeError.Unauthorised -> LoginFailure.SignInRefused
+        is BridgeError.NotAllowed -> if (kind == LoginErrorKind.UNKNOWN) LoginFailure.NotAllowed else LoginFailure.Bridge(bridgeMessage(), kind)
+        is BridgeError.NotFound -> when (kind) {
+            LoginErrorKind.UNKNOWN, LoginErrorKind.ABANDONED -> LoginFailure.Expired
+            else -> LoginFailure.Bridge(bridgeMessage(), kind)
+        }
+        is BridgeError.MissingCapability, BridgeError.NotSupported -> LoginFailure.NotSupported
+        is BridgeError.BadStep -> LoginFailure.Bridge(bridgeMessage(), kind)
+        is BridgeError.ServerError -> LoginFailure.Bridge(bridgeMessage(), kind)
+        BridgeError.MalformedAnswer, BridgeError.RefusedRequest -> LoginFailure.Unknown
+    }
+}
+
+private fun BridgeError.bridgeMessage(): String? = when (this) {
+    is BridgeError.NotAllowed -> message
+    is BridgeError.NotFound -> message
+    is BridgeError.BadStep -> message
+    is BridgeError.ServerError -> message
+    is BridgeError.MissingCapability -> message
+    else -> null
+}?.take(MAX_BRIDGE_MESSAGE)
+
+/**
+ * M12: the answers kept for "Try again" (decision 4 of the brief): the person's own identifiers and choices, never a
+ * password, code, token, captcha or a field of a type this version does not know.
+ */
+internal fun InputFieldType.isKeptForRetry(): Boolean = when (this) {
+    InputFieldType.USERNAME, InputFieldType.PHONE_NUMBER, InputFieldType.EMAIL, InputFieldType.SELECT,
+    InputFieldType.URL, InputFieldType.DOMAIN -> true
+    InputFieldType.PASSWORD, InputFieldType.TWO_FACTOR_CODE, InputFieldType.TOKEN, InputFieldType.CAPTCHA_CODE,
+    InputFieldType.UNKNOWN -> false
+}
+
+/**
+ * M12: the values to send for a form, checked against its field list. IDs the step does not have are dropped, an empty
+ * optional field is left out, and an empty required field refuses the whole submit (null). Values are sent as typed:
+ * the bridge cleans and checks them itself (a phone number, a pattern).
+ */
+internal fun cleanFormValues(step: LoginStep.UserInput, values: Map<String, String>): Map<String, String>? {
+    val cleaned = LinkedHashMap<String, String>()
+    for (field in step.fields) {
+        val value = values[field.id].orEmpty()
+        if (value.isEmpty()) {
+            if (!field.optional) return null
+            continue
+        }
+        cleaned[field.id] = value
+    }
+    return cleaned
 }
 
 private const val MAX_BRIDGE_MESSAGE = 300
@@ -89,20 +179,32 @@ internal const val MAX_QR_DATA_CHARS = 2_953
 internal fun isDrawableQrData(data: String?): Boolean = data != null && data.length <= MAX_QR_DATA_CHARS && data.all { it <= '\u00FF' }
 
 /**
- * Runs one login on one bridge: starts it, shows each display-and-wait step and waits for the bridge to move on, until
- * the login is complete, fails, or reaches a step Stonechat cannot run.
+ * Runs one login on one bridge: starts it, shows each step, and carries on with the bridge's answer, until the login is
+ * complete, fails, or reaches a step Stonechat cannot run.
  *
+ * Display-and-wait steps (M4):
  * - A wait that times out ([BridgeError.TimedOut]) is asked again with the same step (its `txn_id` makes that safe),
  *   up to [maxTimeoutsInARow] times in a row.
  * - A new display-and-wait step replaces the shown one: WhatsApp refreshes its QR code this way.
  * - Two waits start at least [minWaitIntervalMs] apart, so a bridge or proxy that answers at once is not called in a
  *   tight loop, and one login makes at most [maxWaitCalls] waits before it ends as expired.
- * - Whenever a run ends without completing (it failed, reached a step Stonechat cannot run, or was stopped by [abandon]
- *   or a new [start]), the login process it opened is ended on the bridge from [cleanupScope], which outlives the screen.
- *   The bridge opens the process before it answers the start call, so that call runs in [cleanupScope] too: a run
- *   stopped while it is in flight ends the process once the answer arrives.
  *
- * Nothing is logged except the step's type and the outcome. The QR data and codes are never logged.
+ * Form steps (M12):
+ * - A `user_input` step is published as [LoginProgress.NeedsInput], and the run waits for [submit], [goBack] or
+ *   [abandon]. Each is taken once per step: a second tap does nothing.
+ * - A submit that times out or cannot reach the bridge is repeated with the same step (the same `txn_id`, which the
+ *   bridge answers with its earlier result), after each pause in [submitRepeatDelaysMs], then the run fails as
+ *   [LoginFailure.AnswerLost].
+ * - Any error answer to a submit is final: the bridge has ended the process ("errors from other methods are always
+ *   treated as fatal"). [retry] starts a fresh process, and its forms are prefilled with the person's non-secret
+ *   answers from the failed run ([isKeptForRetry]). Those answers live in this object only, until [start] or [abandon].
+ *
+ * Whenever a run ends without completing (it failed, reached a step Stonechat cannot run, or was stopped by [abandon]
+ * or a new [start]), the login process it opened is ended on the bridge from [cleanupScope], which outlives the screen.
+ * The bridge opens the process before it answers the start call, so that call runs in [cleanupScope] too: a run
+ * stopped while it is in flight ends the process once the answer arrives.
+ *
+ * Nothing is logged except the step's type, field counts and the outcome. QR data, codes and typed answers never are.
  */
 internal class LoginRunner(
     private val api: BridgeLoginApi,
@@ -112,6 +214,8 @@ internal class LoginRunner(
     private val maxTimeoutsInARow: Int = 10,
     private val maxWaitCalls: Int = 60,
     private val minWaitIntervalMs: Long = 2_000,
+    /** M12: the pauses before each repeat of a submit that got no answer. Its size is the number of repeats. */
+    private val submitRepeatDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000),
     /** Milliseconds from any fixed point. Tests pass the test scheduler's virtual time. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /**
@@ -127,24 +231,66 @@ internal class LoginRunner(
 
     private var lastStart: Pair<String, String?>? = null
 
+    /** What the person did with the form on screen. Completed once per form step. */
+    private var formAnswer: CompletableDeferred<FormAnswer>? = null
+
+    /** The person's non-secret answers in this screen, by field ID, for the forms of a retried run. Memory only. */
+    private val remembered = mutableMapOf<String, String>()
+
     fun start(flowId: String, existingLoginId: String?) {
-        // Stopping the previous run ends its login process (see run()).
-        job?.cancel()
-        lastStart = flowId to existingLoginId
-        progress.value = LoginProgress.Starting
-        job = scope.launch { run(flowId, existingLoginId) }
+        // Another way to sign in, or a new screen: earlier answers do not belong to it.
+        remembered.clear()
+        launchRun(flowId, existingLoginId, restarted = false)
     }
 
-    /** Starts the same flow again, after a failure or an expired code. */
+    /** Starts the same flow again from its first step, after a failure or an expired code. */
     fun retry() {
         val (flowId, existingLoginId) = lastStart ?: return
-        start(flowId, existingLoginId)
+        launchRun(flowId, existingLoginId, restarted = true)
     }
 
-    /** Stops waiting, which ends the login process on the bridge unless it completed. Safe to call more than once. */
+    private fun launchRun(flowId: String, existingLoginId: String?, restarted: Boolean) {
+        // Stopping the previous run ends its login process (see run()).
+        job?.cancel()
+        formAnswer = null
+        lastStart = flowId to existingLoginId
+        progress.value = LoginProgress.Starting
+        job = scope.launch { run(flowId, existingLoginId, restarted) }
+    }
+
+    /**
+     * Sends the form on screen. Taken only while a form is shown and not already being sent, and only when every
+     * required field has a value ([cleanFormValues]). Returns whether it was taken.
+     */
+    fun submit(values: Map<String, String>): Boolean {
+        val current = progress.value as? LoginProgress.NeedsInput ?: return false
+        val answer = formAnswer ?: return false
+        if (current.submitting || answer.isCompleted) return false
+        val cleaned = cleanFormValues(current.step, values) ?: return false
+        progress.value = current.copy(submitting = true)
+        answer.complete(FormAnswer.Submit(cleaned))
+        return true
+    }
+
+    /** Goes back one step, when the form on screen allows it (`can_cancel`). Returns whether it was taken. */
+    fun goBack(): Boolean {
+        val current = progress.value as? LoginProgress.NeedsInput ?: return false
+        val answer = formAnswer ?: return false
+        if (current.submitting || answer.isCompleted || !current.step.canCancel) return false
+        progress.value = current.copy(submitting = true)
+        answer.complete(FormAnswer.GoBack)
+        return true
+    }
+
+    /**
+     * Stops the login, which ends the login process on the bridge unless it completed, and forgets the answers kept for
+     * a retry. Safe to call more than once.
+     */
     fun abandon() {
         job?.cancel()
         job = null
+        formAnswer = null
+        remembered.clear()
         if (progress.value !is LoginProgress.Completed) progress.value = LoginProgress.Idle
     }
 
@@ -189,9 +335,14 @@ internal class LoginRunner(
         }
     }
 
-    private suspend fun run(flowId: String, existingLoginId: String?) {
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private suspend fun run(flowId: String, existingLoginId: String?, restarted: Boolean) {
         // The login process the bridge has open for this run. Ended in `finally` unless the login completed.
         var openProcessId: String? = null
+        // How many different steps this run has shown, for "Try again goes back to the first step".
+        var stepsShown = 0
+        var lastShownStepId: String? = null
+        fun failRun(failure: LoginFailure, logLine: String) = fail(failure, logLine, afterFirstStep = stepsShown > 1)
         try {
             var result = startProcess(flowId, existingLoginId) ?: return fail(LoginFailure.Unknown, "login failed: start")
             var timeoutsInARow = 0
@@ -203,20 +354,24 @@ internal class LoginRunner(
                     is BridgeResult.Failure -> {
                         // The bridge no longer knows the process: nothing to end.
                         if (current.error is BridgeError.NotFound) openProcessId = null
-                        return fail(current.error.toLoginFailure(), "login failed: ${current.error.javaClass.simpleName}")
+                        return failRun(current.error.toLoginFailure(), "login failed: ${current.error.javaClass.simpleName}")
                     }
                 }
                 openProcessId = step.loginId
+                if (step.stepId != lastShownStepId) {
+                    stepsShown++
+                    lastShownStepId = step.stepId
+                }
                 when (step) {
                     is LoginStep.DisplayAndWait -> {
                         if (step.displayType == DisplayType.QR && !step.data.isNullOrEmpty() && !isDrawableQrData(step.data)) {
-                            return fail(LoginFailure.NotSupported, "login failed: QR data cannot be drawn")
+                            return failRun(LoginFailure.NotSupported, "login failed: QR data cannot be drawn")
                         }
                         if ((progress.value as? LoginProgress.Waiting)?.step != step) {
                             Timber.tag(TAG).d("login step: display_and_wait ${step.displayType}")
                             progress.value = LoginProgress.Waiting(step)
                         }
-                        if (waitCalls >= maxWaitCalls) return fail(LoginFailure.Expired, "login expired: too many waits")
+                        if (waitCalls >= maxWaitCalls) return failRun(LoginFailure.Expired, "login expired: too many waits")
                         lastWaitAt?.let { last ->
                             val pause = last + minWaitIntervalMs - clock()
                             if (pause > 0) delay(pause)
@@ -226,12 +381,37 @@ internal class LoginRunner(
                         val next = api.waitForStep(bridgeUrl, step)
                         if (next is BridgeResult.Failure && next.error == BridgeError.TimedOut) {
                             timeoutsInARow++
-                            if (timeoutsInARow > maxTimeoutsInARow) return fail(LoginFailure.Expired, "login expired: no answer")
+                            if (timeoutsInARow > maxTimeoutsInARow) return failRun(LoginFailure.Expired, "login expired: no answer")
                             // Nobody has acted yet. Ask again with the same step.
                             result = BridgeResult.Success(step)
                         } else {
                             timeoutsInARow = 0
                             result = next
+                        }
+                    }
+                    is LoginStep.UserInput -> {
+                        timeoutsInARow = 0
+                        val answer = CompletableDeferred<FormAnswer>()
+                        formAnswer = answer
+                        Timber.tag(TAG).d("login step: user_input, ${step.fields.size} fields, canCancel=${step.canCancel}")
+                        progress.value = LoginProgress.NeedsInput(
+                            step = step,
+                            submitting = false,
+                            prefill = prefillFor(step),
+                            restarted = restarted && stepsShown == 1,
+                        )
+                        val action = answer.await()
+                        formAnswer = null
+                        result = when (action) {
+                            is FormAnswer.Submit -> {
+                                rememberAnswers(step, action.values)
+                                submitWithRepeats(step, action.values)
+                                    ?: return failRun(LoginFailure.AnswerLost, "login failed: no answer to a submit")
+                            }
+                            FormAnswer.GoBack -> {
+                                Timber.tag(TAG).d("login step: back")
+                                api.cancelStep(bridgeUrl, step)
+                            }
                         }
                     }
                     is LoginStep.Complete -> {
@@ -241,7 +421,6 @@ internal class LoginRunner(
                         onCompleted()
                         return
                     }
-                    is LoginStep.UserInput -> return notSupported("user_input")
                     is LoginStep.Cookies -> return notSupported("cookies")
                     is LoginStep.Unsupported -> return notSupported(step.type)
                 }
@@ -250,19 +429,56 @@ internal class LoginRunner(
             throw e
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
             // Never let a bug here crash the screen.
-            fail(LoginFailure.Unknown, "login failed: ${e.javaClass.simpleName}")
+            failRun(LoginFailure.Unknown, "login failed: ${e.javaClass.simpleName}")
         } finally {
             openProcessId?.let(::endProcess)
         }
     }
 
-    private fun fail(failure: LoginFailure, logLine: String) {
+    /**
+     * Sends a form, and repeats it with the same step when no answer came (a timeout or a lost connection). Null when
+     * every repeat went unanswered. An error answer is returned as it is: it is final.
+     */
+    private suspend fun submitWithRepeats(step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep>? {
+        var repeats = 0
+        while (true) {
+            val result = api.submitUserInput(bridgeUrl, step, values)
+            val error = (result as? BridgeResult.Failure)?.error
+            if (error != BridgeError.TimedOut && error != BridgeError.Unreachable) return result
+            if (repeats >= submitRepeatDelaysMs.size) return null
+            Timber.tag(TAG).d("login submit: no answer (${if (error == BridgeError.TimedOut) "timed out" else "unreachable"}), repeating the same step")
+            delay(submitRepeatDelaysMs[repeats])
+            repeats++
+        }
+    }
+
+    private fun rememberAnswers(step: LoginStep.UserInput, values: Map<String, String>) {
+        step.fields.filter { it.type.isKeptForRetry() }.forEach { field ->
+            values[field.id]?.let { remembered[field.id] = it }
+        }
+    }
+
+    private fun prefillFor(step: LoginStep.UserInput): Map<String, String> = step.fields
+        .filter { it.type.isKeptForRetry() }
+        .mapNotNull { field -> remembered[field.id]?.let { field.id to it } }
+        .toMap()
+
+    private fun fail(failure: LoginFailure, logLine: String, afterFirstStep: Boolean = false) {
         Timber.tag(TAG).d(logLine)
-        progress.value = LoginProgress.Failed(failure)
+        progress.value = LoginProgress.Failed(failure, afterFirstStep)
     }
 
     private fun notSupported(type: String) {
         Timber.tag(TAG).d("login step not supported yet: $type")
         progress.value = LoginProgress.StepNotSupported(type)
     }
+}
+
+/** What the person did with a form. The values are login secrets: kept out of `toString`. */
+private sealed interface FormAnswer {
+    class Submit(val values: Map<String, String>) : FormAnswer {
+        override fun toString() = "Submit(${values.size} values)"
+    }
+
+    data object GoBack : FormAnswer
 }

@@ -90,7 +90,8 @@ run_flows() { # run_flows label flows...  (extra env, such as another username, 
 }
 
 RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
-run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions
+# M12: 12_form_login_error before 11_form_login, which adds a second Dummy account; both after every other smoker flow.
+run_flows smoker 01_signin 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 12_form_login_error 11_form_login
 MAIN=$?
 
 INVITEE=skipped

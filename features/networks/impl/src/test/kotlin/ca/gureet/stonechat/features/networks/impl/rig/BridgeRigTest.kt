@@ -10,6 +10,7 @@ package ca.gureet.stonechat.features.networks.impl.rig
 import ca.gureet.stonechat.features.networks.api.BridgeReachability
 import ca.gureet.stonechat.features.networks.api.DiscoveryOutcome
 import ca.gureet.stonechat.features.networks.api.OriginSource
+import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
@@ -19,6 +20,9 @@ import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveredBridges
 import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
+import ca.gureet.stonechat.features.networks.impl.login.LoginProgress
+import ca.gureet.stonechat.features.networks.impl.login.LoginRunner
+import ca.gureet.stonechat.features.networks.impl.login.toLoginFailure
 import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoChoice
 import ca.gureet.stonechat.features.networks.impl.origin.HomeserverStateClient
 import ca.gureet.stonechat.features.networks.impl.origin.StateAnswer
@@ -40,8 +44,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assume.assumeTrue
@@ -158,6 +164,55 @@ class BridgeRigTest {
         val loggedOut = (client.whoami(bridge) as BridgeResult.Success).value
         assertThat(loggedOut.logins.map { it.id }).doesNotContain(loginId)
         report("logout: login removed; versions used: whoami/flows/start/step ${client.knownVersion(bridge)}, logins/logout v3")
+    }
+
+    @Test
+    fun `M12 a wrong password fails with the bridge's error, back is refused, and the runner completes a form login`() = io {
+        val bridge = bridgeUrl()
+        val client = client(freshUser, freshToken)
+        fun describe(result: BridgeResult<LoginStep>): String = when (result) {
+            is BridgeResult.Success -> "step ${result.value.javaClass.simpleName}"
+            is BridgeResult.Failure -> when (val e = result.error) {
+                is BridgeError.ServerError -> "ServerError HTTP ${e.httpStatus} ${e.errcode} \"${e.message}\" kind ${e.kind}"
+                is BridgeError.BadStep -> "BadStep ${e.errcode} \"${e.message}\" kind ${e.kind}"
+                is BridgeError.NotFound -> "NotFound \"${e.message}\" kind ${e.kind}"
+                else -> e.javaClass.simpleName
+            }
+        }
+
+        // A wrong password: the rig's bridge fails it (dummybridge answers an error for the password "incorrectpassword").
+        val step = (client.startLogin(bridge, "password") as BridgeResult.Success).value as LoginStep.UserInput
+        report("M12 password step: fields ${step.fields.map { "${it.id}:${it.rawType}" }}, canCancel ${step.canCancel}, txn_id ${step.txnId != null}")
+        val back = client.cancelStep(bridge, step)
+        report("M12 cancelStep (Back) on the password step: ${describe(back)}")
+        val values = step.fields.associate { it.id to if (it.type == InputFieldType.PASSWORD) "incorrectpassword" else "rig-m12-wrong" }
+        val wrong = client.submitUserInput(bridge, step, values)
+        report("M12 wrong password: ${describe(wrong)} -> ${(wrong as? BridgeResult.Failure)?.error?.toLoginFailure()}")
+        assertThat(wrong).isInstanceOf(BridgeResult.Failure::class.java)
+        val again = client.submitUserInput(bridge, step, values)
+        report("M12 the same submit again (same txn_id): ${describe(again)}")
+        val cancelled = client.cancelLogin(bridge, step.loginId)
+        report("M12 cancel after the failure: ${if (cancelled is BridgeResult.Success) "ok" else (cancelled as BridgeResult.Failure).error.javaClass.simpleName}")
+
+        // The runner, as the screen drives it: the form, the answer, the end.
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val runner = LoginRunner(client, bridge, scope, scope)
+            runner.start("password", null)
+            val form = withTimeout(60_000) { runner.state.first { it is LoginProgress.NeedsInput || it is LoginProgress.Failed } }
+            assertThat(form).isInstanceOf(LoginProgress.NeedsInput::class.java)
+            val fields = (form as LoginProgress.NeedsInput).step.fields
+            // The runner's state is written before the form is published, so another thread may answer it here.
+            val taken = runner.submit(fields.associate { it.id to if (it.type == InputFieldType.PASSWORD) "rig-not-a-real-password" else "rig-m12-runner" })
+            assertThat(taken).isTrue()
+            val end = withTimeout(60_000) { runner.state.first { it == LoginProgress.Completed || it is LoginProgress.Failed } }
+            report("M12 runner: form with ${fields.size} fields -> $end")
+            assertThat(end).isEqualTo(LoginProgress.Completed)
+        } finally {
+            scope.cancel()
+            val logins = (client.whoami(bridge) as? BridgeResult.Success)?.value?.logins.orEmpty()
+            logins.filter { it.id == "rig-m12-runner" }.forEach { client.logout(bridge, it.id) }
+        }
     }
 
     @Test
