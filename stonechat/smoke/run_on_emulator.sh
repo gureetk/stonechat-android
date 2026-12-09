@@ -161,13 +161,14 @@ wait_for_screen() { # wait_for_screen regex seconds: waits until a text on scree
 hide_in_recents_off() { # hide_in_recents_off label: stores the "Hide content in recent apps" switch as off, then restarts the app
   # M13b: the switch is on by default, and while it is on Maestro's takeScreenshot fails (gRPC UNKNOWN: Android gives no
   # image of a secure window), which broke 02_firstrun in the first M13b run. So after sign-in, once the session is saved
-  # (any first-run screen, the inbox, or the "isn't responding" dialog shows), the harness writes the switch's DataStore
+  # (any first-run screen, the inbox, Element's "No distributors available" error dialog that covers the app after
+  # sign-in on the emulator (round 2 waited for the screens under it), or the "isn't responding" dialog), the harness writes the switch's DataStore
   # file through run-as (a debug build) and restarts the app. The bytes are a protobuf PreferenceMap with one entry,
   # "hide_in_recents" = false (map entry 0x0a, key 0x0a, value 0x12 holding boolean field 1 = 0). 14_privacy turns the
   # switch on through the screen and 14b off again, each followed by check_secure_flag.
   local label=$1
   echo "--- [$label] storing Hide content in recent apps = off"
-  wait_for_screen "Confirm your digital identity|Choose your networks|Search|Help improve|Allow notifications|isn't responding" 180 || return 1
+  wait_for_screen "Confirm your digital identity|Choose your networks|Search|Help improve|Allow notifications|No distributors available|isn't responding" 180 || return 1
   adb shell am force-stop "$APP"
   printf '\x0a\x15\x0a\x0fhide_in_recents\x12\x02\x08\x00' \
     | adb shell "run-as $APP sh -c 'mkdir -p files/datastore && cat > files/datastore/stonechat_privacy.preferences_pb'" || return 1
