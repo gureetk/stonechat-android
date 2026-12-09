@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 gureet
+
+  SPDX-License-Identifier: AGPL-3.0-only
+  Please see LICENSE files in the repository root for full details.
+-->
+<resources>
+    <!-- Under the chat name: the network and, for a group, how many people are in it. %1$s is the network, %2$d the people. -->
+    <plurals name="screen_stonechat_chat_subtitle_people">
+        <item quantity="one">%1$s · %2$d person</item>
+        <item quantity="other">%1$s · %2$d people</item>
+    </plurals>
+    <!-- The hint in an empty composer. %1$s is the network. -->
+    <string name="screen_stonechat_chat_composer_hint">Message on %1$s</string>
+</resources>

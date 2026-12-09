@@ -134,6 +134,8 @@ fun TextComposer(
     showTextFormatting: Boolean = false,
     isInThreadTimeline: Boolean = false,
     onAddEmoji: (() -> Unit)? = null,
+    // STONECHAT (M10): replaces the hint "Message" of an empty composer in the normal mode (not in threads, edits or captions).
+    normalModePlaceholder: String? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -161,7 +163,7 @@ fun TextComposer(
     } else if (composerMode is MessageComposerMode.Attachment || composerMode is MessageComposerMode.EditCaption) {
         stringResource(id = R.string.rich_text_editor_composer_caption_placeholder)
     } else {
-        stringResource(id = R.string.rich_text_editor_composer_placeholder)
+        normalModePlaceholder ?: stringResource(id = R.string.rich_text_editor_composer_placeholder)
     }
     val canSendTextMessage = markdown.isNotBlank() || composerMode is MessageComposerMode.Attachment
 

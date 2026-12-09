@@ -58,6 +58,8 @@ internal fun MessageComposerView(
     state: MessageComposerState,
     voiceMessageState: VoiceMessageComposerState,
     modifier: Modifier = Modifier,
+    // STONECHAT (M10): the hint of an empty composer in the normal mode, for example "Message on WhatsApp".
+    normalModeHint: String? = null,
 ) {
     val view = LocalView.current
     fun sendMessage() {
@@ -142,6 +144,7 @@ internal fun MessageComposerView(
         onTyping = ::onTyping,
         onSelectRichContent = ::sendUri,
         onAddEmoji = onToggleEmojiPicker,
+        normalModePlaceholder = normalModeHint,
     )
 
     AsyncActionView(

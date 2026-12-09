@@ -21,6 +21,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import ca.gureet.stonechat.features.messages.chatlook.chatNetworkLabel
+import ca.gureet.stonechat.features.networks.api.RoomOrigins
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -138,6 +140,8 @@ class MessagesPresenter(
     private val markAsFullyRead: MarkAsFullyRead,
     private val liveLocationShareManager: ActiveLiveLocationShareManager,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
+    // STONECHAT (M10): the chat's network, for the title and the composer hint.
+    private val roomOrigins: RoomOrigins,
 ) : Presenter<MessagesState> {
     @AssistedFactory
     interface Factory {
@@ -191,6 +195,11 @@ class MessagesPresenter(
 
         val roomAvatar by remember {
             derivedStateOf { roomInfo.avatarData() }
+        }
+        // STONECHAT (M10): "WhatsApp · 4 people" under the chat name and "Message on WhatsApp" in the composer.
+        val networkBadges by roomOrigins.badges.collectAsState()
+        val chatNetwork = remember(networkBadges, roomInfo.isDm, roomInfo.joinedMembersCount) {
+            chatNetworkLabel(networkBadges[room.roomId], roomInfo.isDm, roomInfo.joinedMembersCount)
         }
         val heroes by remember {
             derivedStateOf { roomInfo.heroes().toImmutableList() }
@@ -365,6 +374,7 @@ class MessagesPresenter(
                 timelineState.timelineMode !is Timeline.Mode.Thread &&
                 !timelineState.isSelectionModeActive,
             redactEventAction = redactEventAction.value,
+            chatNetwork = chatNetwork, // STONECHAT (M10)
             eventSink = ::handleEvent,
         )
     }

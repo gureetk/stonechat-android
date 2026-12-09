@@ -11,6 +11,8 @@
 package io.element.android.features.messages.impl
 
 import androidx.lifecycle.Lifecycle
+import ca.gureet.stonechat.features.networks.api.NetworkBadge
+import ca.gureet.stonechat.features.networks.test.FakeRoomOrigins
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.PinUnpinAction
 import io.element.android.features.location.test.FakeActiveLiveLocationShareManager
@@ -153,6 +155,27 @@ class MessagesPresenterTest {
             assertThat(initialState.inviteProgress).isEqualTo(AsyncData.Uninitialized)
             assertThat(initialState.showReinvitePrompt).isFalse()
             assertThat(initialState.showLiveLocationShareBanner).isFalse()
+        }
+    }
+
+    // STONECHAT (M10)
+    @Test
+    fun `present - exposes the network of the chat from the room origins`() = runTest {
+        val roomOrigins = FakeRoomOrigins(badges = mapOf(A_ROOM_ID to NetworkBadge(networkId = "whatsapp", name = "WhatsApp", iconMxcUrl = null)))
+        val presenter = createMessagesPresenter(roomOrigins = roomOrigins)
+        presenter.testWithLifecycleOwner {
+            val state = consumeItemsUntilTimeout().last()
+            assertThat(state.chatNetwork?.networkName).isEqualTo("WhatsApp")
+        }
+    }
+
+    // STONECHAT (M10)
+    @Test
+    fun `present - a chat outside every network has no network label`() = runTest {
+        val presenter = createMessagesPresenter(roomOrigins = FakeRoomOrigins())
+        presenter.testWithLifecycleOwner {
+            val state = consumeItemsUntilTimeout().last()
+            assertThat(state.chatNetwork).isNull()
         }
     }
 
@@ -1607,6 +1630,7 @@ class MessagesPresenterTest {
         addRecentEmoji: AddRecentEmoji = AddRecentEmoji { _ -> lambdaError() },
         markAsFullyRead: MarkAsFullyRead = FakeMarkAsFullyRead(),
         liveLocationShareManager: FakeActiveLiveLocationShareManager = FakeActiveLiveLocationShareManager(),
+        roomOrigins: FakeRoomOrigins = FakeRoomOrigins(), // STONECHAT (M10)
     ): MessagesPresenter {
         return MessagesPresenter(
             navigator = navigator,
@@ -1643,6 +1667,7 @@ class MessagesPresenterTest {
             markAsFullyRead = markAsFullyRead,
             liveLocationShareManager = liveLocationShareManager,
             sessionCoroutineScope = backgroundScope,
+            roomOrigins = roomOrigins, // STONECHAT (M10)
         )
     }
 }

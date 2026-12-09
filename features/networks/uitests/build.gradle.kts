@@ -40,6 +40,8 @@ dependencies {
     implementation(projects.libraries.designsystem)
     // M9: the welcome screen's previews.
     implementation(projects.libraries.stonechatui)
+    // M10: the chat title, bubbles and composer previews live in the messages module (some of what they draw is internal to it).
+    implementation(projects.features.messages.impl)
 
     testImplementation(libs.test.junit)
     testImplementation(libs.test.parameter.injector)
