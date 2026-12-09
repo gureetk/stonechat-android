@@ -91,10 +91,22 @@ appId: ca.gureet.stonechat.debug
 - tapOn: "5"
 - tapOn: "8"
 - tapOn: "0"
+# After a cold start Element shows its "No distributors available" error dialog on the CI emulator (no push distributor),
+# as in 02_firstrun: dismiss it with OK.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock|home_screen-settings|dialog-positive"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: ".*No distributors available.*"
+    commands:
+      - tapOn:
+          id: "dialog-positive"
 - extendedWaitUntil:
     visible:
       id: "stonechat-privacy-app-lock|home_screen-settings"
-    timeout: 60000
+    timeout: 30000
 - assertNotVisible: "Forgot PIN\\?"
 # Back to Privacy and security if the app came back elsewhere.
 - runFlow:

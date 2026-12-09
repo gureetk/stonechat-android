@@ -221,6 +221,8 @@ Audit: `antigravity/M13b-audit-report-fable.md` (no blocker; S1 to S5 should-fix
 
 Round A1 (commit `603bad6c`, run 48426753240): build and previews failed in `:features:privacy:impl:compileDebugKotlin` only: the new `PrivacyFlowNode` uses `@Parcelize` and the module lacked the `kotlin-parcelize` plugin. Round A2 adds it.
 
+Round A2 (commit `0d3c82fa`, run 48428555370): build, unit tests, previews and publish green. Smoke: every flow up to `15_app_lock` passed; in 15 the PIN was asked before the auto-lock choice (S3), the warm return locked and unlocked, and the cold start with the PIN showed Element's unlock screen and took the PIN (S5). It then failed waiting for the app because Element's "No distributors available" error dialog covered it after the cold start (the CI emulator has no push distributor; `02_firstrun` dismisses the same dialog). Round A3 dismisses it in 15 too (harness only).
+
 ## M13b handoff
 
 1. Branch `m/13b-settings`, PR 19 (draft) into `stonechat`, opened through the REST API. Code is complete for Parts 5 to 9.
