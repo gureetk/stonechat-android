@@ -87,7 +87,7 @@ Element files edited (ledger in `UPSTREAM.md`): `ElementThemeApp.kt`, `ElementXA
 
 # M13b: Settings root, Privacy and security, app lock, hiding
 
-Status: in progress (CI round 2; audit hold applies when green)
+Status: ready for audit, waiting for the owner (CI green on round 3; not merged, no audit started)
 Date: 2026-12-09
 Branch and pull request: `m/13b-settings`, [#19](https://github.com/gureetk/stonechat-android/pull/19) (draft, audit hold)
 Upstream base: `stonechat` at `9a6e6b66` (after M13a, PR 18)
@@ -150,9 +150,11 @@ CI round 1 (commit `8eebd36f`, runs 48248911421 and 48248911323; `238dbce0`'s ru
 
 CI round 2 (commit `355d3970`, run 48252761287): build, unit tests, rig and previews green again. Smoke: `01_signin` passed and `check_secure_flag on` printed `fl=DIM_BEHIND SECURE SPLIT_TOUCH HARDWARE_ACCELERATED` for the main window (the default works on a fresh install). Then `hide_in_recents_off` waited 180 s in vain: after sign-in Element's "No distributors available" error dialog covered the app, and the wait did not list it. Round 3 adds it to the wait (the session is saved once that dialog shows; `02_firstrun` dismisses it after the restart, as before).
 
+CI round 3 (commit `1d47603a`, runs 48256724503 and 48256724610): **every job green.** Build, the same unit tests (privacy 23, lockscreen 12, stonechatui 10, preferences 8, enterprise 1, networks 428 with 6 rig skips, appearance 15, mirror 6, inbox 91), splash check, rig, previews and publish. Smoke, `smoker`: 01, then `check_secure_flag on` (`fl=DIM_BEHIND SECURE SPLIT_TOUCH HARDWARE_ACCELERATED`: the first window the check found was the "No distributors" dialog over MainActivity, which inherits the flag; the main window itself is read in the 14 and 14b checks), `hide_in_recents_off` (file written, 23 bytes; flag then off), 02 (first try, no freeze), 03, 04, 06, 07, 08, 09, 10, 12, 11, 13 (alias check `LauncherGraphite`), 13b (alias check `LauncherCoral`), `14_privacy` then `check_secure_flag on` on the main window (`fl=LAYOUT_IN_SCREEN SECURE LAYOUT_INSET_DECOR ...`), `14b` then `off` (`fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR ...`), `15_app_lock` (PIN set, auto-lock Immediately, Home and back: the unlock screen with "Forgot PIN?", screenshot `150-AppLocked`, PIN entered, PIN removed, row "Off"). `invitee`: 01, `hide_in_recents_off`, 02, 05 passed. Result: exit 0. Screenshots 140, 141, 142, 150, 151 are in the run's smoke artifact.
+
 Images in `img/M13b/` (56 files, Day and Night): `StonechatSettingsRootView` 0 to 3, `PrivacyView` 0 to 3, Element's lock screens through Stonechat's previews in `features/lockscreen/impl` (`StonechatPinUnlock` 0 to 10, `StonechatSetupPin` 0 to 4, `StonechatSetupBiometric` 0, `StonechatLockScreenSettings` 0 to 2). The other 220 renders are earlier milestones' screens.
 
-Not verified: smoke flows `14_privacy`, `14b_privacy_hide_off`, `15_app_lock` and the edited flows 06, 11, 12 (round 2); anything on a phone.
+Not verified: anything on a phone; the recent-apps thumbnail (FLAG_SECURE is checked in `dumpsys window`, not by looking at recents); biometric unlock (the emulator has no fingerprint); the auto-lock after a real deep sleep (unit tests with a fake clock only); the cold-start splash gate by eye.
 
 ## M13b changes
 
@@ -186,7 +188,11 @@ Not verified: smoke flows `14_privacy`, `14b_privacy_hide_off`, `15_app_lock` an
 
 ## M13b for the next hand test
 
-Not ready: CI has not run. Once green: Settings, then Privacy and security; set a PIN, set Auto-lock to Immediately, leave and return (PIN asked); turn Hide in recents off and on and check the recents thumbnail.
+1. Settings: Stonechat's own list (Networks, Notifications, Appearance, Media upload quality, Privacy and security, About, Sign out in red); tap the version line eight times: Developer settings appears.
+2. Privacy and security > App lock: set a PIN; the row says "On" and Auto-lock ("2 minutes") appears.
+3. Auto-lock > Immediately; leave the app and come back: the PIN screen shows before any chat. Then try 1 minute and leave the phone locked for longer.
+4. Recent apps: with "Hide content in recent apps" on (the default) the Stonechat card is blank and a screenshot is refused; switch it off and both work.
+5. New chat: no "Create room" or room directory; composer attachments: no Location or Poll; a room: no call button.
 
 ## Audit notes
 
@@ -202,7 +208,7 @@ Not ready: CI has not run. Once green: Settings, then Privacy and security; set 
 ## M13b handoff
 
 1. Branch `m/13b-settings`, PR 19 (draft) into `stonechat`, opened through the REST API. Code is complete for Parts 5 to 9.
-2. CI round 1 read (build, unit tests, rig, previews green; smoke fixed in the harness for round 2). Five rounds at most.
+2. CI green on round 3 (see verification). Audit hold: the owner decides on the audit; fixes from it go in this PR, then CI again.
 3. Audit hold: when green, do not merge and do not request an audit. Report "ready for audit, waiting for the owner".
 4. Preview images: round 1's M13b renders are in `img/M13b/` (56). Copy again only if a later round changes a Stonechat screen.
 5. Smoke `02_firstrun` has a known flaky Element start-up freeze; re-run before blaming M13b.
