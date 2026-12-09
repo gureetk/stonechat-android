@@ -1,6 +1,6 @@
 # M13 Settings, appearance, privacy and hiding
 
-Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) in progress
+Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) partial, see the M13b section
 Date: 2026-12-09
 Branch and pull request: `m/13a-settings`, [#18](https://github.com/gureetk/stonechat-android/pull/18) (M13a); `m/13b-settings` (M13b, pull request below)
 Upstream base: Element X v26.11.1, `stonechat` at `d9095185` (after M12)
@@ -87,9 +87,9 @@ Element files edited (ledger in `UPSTREAM.md`): `ElementThemeApp.kt`, `ElementXA
 
 # M13b: Settings root, Privacy and security, app lock, hiding
 
-Status: in progress
+Status: partial (code complete and pushed; CI not yet read)
 Date: 2026-12-09
-Branch: `m/13b-settings`
+Branch and pull request: `m/13b-settings`, [#19](https://github.com/gureetk/stonechat-android/pull/19) (draft, audit hold)
 Upstream base: `stonechat` at `9a6e6b66` (after M13a, PR 18)
 
 ## M13b inventory (Part 8)
@@ -134,4 +134,56 @@ Every Settings row and every room, composer and new-chat entry point that Elemen
 | Space invites under Requests | later | | Accepting one opens Element's space screen; rare, the Director may want them hidden from Requests |
 
 Element hiding edits: 6 (two in `StartChatView.kt`, two in `AttachmentsBottomSheet.kt`, one in the FOSS enterprise service, one in `ModulesConfig.kt`), within the brief's twelve.
+
+## M13b result
+
+Settings opens Stonechat's own root (mockup rows, Element's sign-out). Privacy and security is a new screen with verification and recovery, App lock (Element's PIN screens), Auto-lock, Hide in recents (on by default), Blocked users and safety, and Manage account. Element's lock service follows Stonechat's auto-lock timer, which counts deep sleep. Hide in recents sets FLAG_SECURE on the main window from the first frame. Six marked edits hide create room, room directory, location, polls, Element Call and the analytics prompt.
+
+## M13b verification
+
+Nothing has run yet. The first CI run starts on pull request 19 with commit `238dbce0`. Its result was not read in this chat: the chat was compacted and stopped under rule 8.
+Not verified: build, unit tests, previews, smoke flows `14_privacy`, `14b_privacy_hide_off`, `15_app_lock`, and the edited flows 06, 11, 12.
+
+## M13b changes
+
+- New modules `features/privacy/api`, `impl`, `test`.
+- `SecureWindow.kt` and its test moved from `features/networks/impl` to `libraries/stonechatui` (`securewindow` package), plus `SecureWindowSwitch`.
+- Settings root in `features/preferences/impl`, package `ca.gureet.stonechat.features.settings`.
+- `NetworksSummary` (networks api, impl), `LauncherIconSummary` (appearance api, impl), `StonechatHidden` (`libraries/core`).
+- Workflow: a unit-test step for privacy, lockscreen (Stonechat tests and `DefaultLockScreenServiceTest`), stonechatui, preferences (Stonechat tests) and the FOSS enterprise service test; uitests now cover preferences, privacy and lockscreen previews.
+- Smoke flows 14, 14b, 15; flows 06, 11, 12 open Networks by the new row's id; harness `check_secure_flag`.
+- Element files edited: `MainActivity.kt`, `DefaultLockScreenService.kt` and its test, `lockscreen/impl/build.gradle.kts`, `PreferencesRootNode.kt`, `PreferencesFlowNode.kt`, `preferences/impl/build.gradle.kts`, `DefaultPreferencesEntryPointTest.kt`, `StartChatView.kt`, `AttachmentsBottomSheet.kt`, `DefaultSessionEnterpriseService.kt` (FOSS) and its test, `plugins/src/main/kotlin/ModulesConfig.kt`. All in the ledger.
+
+## M13b decisions
+
+- The Settings root lives in preferences impl, because it needs `PreferencesRootState`; Element's view is no longer called.
+- Sign out is drawn destructive, as the brief says; the mockup draws it neutral. The mockup's "Chats" row is not built (nothing behind it yet).
+- Privacy row's "This device is verified" uses `showSecureBackup`, which is true until the verification state is known.
+- Element's PIN setup already says a forgotten PIN signs you out, so that screen is not edited; Privacy shows "Three wrong PINs sign you out."
+- `LockScreenConfig.gracePeriod` is now unused; it equals the two-minute default and its binding was left alone.
+- The splash gate gives up after 5 s with a warning, so a stuck lock service cannot keep the splash forever.
+- Hide in recents makes smoke screenshots black while on, so the harness checks the flag with `dumpsys` and 14b turns it off before later flows.
+- "Blocked users" opens Element's Moderation and safety screen, labelled "Blocked users and safety".
+- Join by address and Invite friends stay; space invites under Requests stay (see inventory).
+
+## M13b open questions for the Director
+
+- A return-from-background lock shows MainActivity's last frame until Element's PIN activity starts (Element behaviour). With hide in recents off this could flash content.
+- The native call screen still calls Element's `handleSecureFlag` on its own window; calls are hidden, so it is unreachable.
+- Space invites under Requests open Element's space screen.
+
+## M13b for the next hand test
+
+Not ready: CI has not run. Once green: Settings, then Privacy and security; set a PIN, set Auto-lock to Immediately, leave and return (PIN asked); turn Hide in recents off and on and check the recents thumbnail.
+
+## M13b handoff
+
+1. Branch `m/13b-settings`, PR 19 (draft) into `stonechat`, opened through the REST API. Code is complete for Parts 5 to 9.
+2. First job: read the CI run of PR 19 and fix every error in one push. Five rounds at most.
+3. Audit hold: when green, do not merge and do not request an audit. Report "ready for audit, waiting for the owner".
+4. Preview images: copy the M13b renders CI publishes under `ci-previews/M13b` into `stonechat/build-log/img/M13b/` and list them here.
+5. Smoke `02_firstrun` has a known flaky Element start-up freeze; re-run before blaming M13b.
+6. `15_app_lock` types PIN 2580 and taps "Forgot PIN?" only as the lock-screen marker; check its keypad taps first if it fails.
+7. Ledger in `stonechat/UPSTREAM.md` already lists every M13b edit (16 M13b mentions).
+8. Then complete this section (status, verification) and add the BUILD_LOG.md index line.
 
