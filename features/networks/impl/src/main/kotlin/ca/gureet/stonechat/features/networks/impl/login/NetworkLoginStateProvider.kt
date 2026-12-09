@@ -137,7 +137,7 @@ class NetworkLoginStateProvider : PreviewParameterProvider<NetworkLoginState> {
                 step = aPhoneForm(field = aFormField(id = "phone", kind = FormFieldKind.PHONE_NUMBER, label = "Phone number", defaultValue = "+1 555 0100"))
                     .copy(canGoBack = true, prefillNote = true, instructions = "WhatsApp will show a pairing code to type on your phone."),
             ),
-            // 22 to 33: the failure screens, by the bridge's error kind and code.
+            // 22 to 31: the failure screens, by the bridge's error kind and code.
             aNetworkLoginState(
                 networkName = "Telegram",
                 step = LoginScreenStep.Failed(LoginFailureReason.WRONG_INPUT, bridgeMessage = "Invalid code", restartsFromFirstStep = true),
