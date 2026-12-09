@@ -10,7 +10,7 @@ Upstream base: Element X v26.11.1 (`stonechat` at `4d4f00ad`, M11)
 
 ## How it was verified
 CI on pull request #17.
-- Run 1 (`8b5bd0e3`): the networks rig workflow green, with the new rig test (lines quoted below); the `fdroid` build failed on one string (an unescaped apostrophe in `screen_stonechat_login_error_internal_body`, "Invalid unicode escape sequence"). The Kotlin of `features/networks/impl` compiled (one warning, fixed).
+- Run 1 (`a4a6e60e`): the networks rig workflow green, with the new rig test (lines quoted below); the `fdroid` build failed on one string (an unescaped apostrophe in `screen_stonechat_login_error_internal_body`, "Invalid unicode escape sequence"). The Kotlin of `features/networks/impl` compiled (one warning, fixed).
 - The rig test `M12 a wrong password fails with the bridge's error, back is refused, and the runner completes a form login` reported, against dummybridge `main` (mautrix-go of 2026-11-24):
   - `password step: fields [username:username, password:password], canCancel false, txn_id true`
   - `cancelStep (Back) on the password step: BadStep M_BAD_STATE "Login process does not support cancelling steps" kind UNKNOWN`: **`cancelStep` reaches the rig bridge and is refused there**, because dummybridge's login process does not implement step cancelling. A working Back could not be shown on the rig.

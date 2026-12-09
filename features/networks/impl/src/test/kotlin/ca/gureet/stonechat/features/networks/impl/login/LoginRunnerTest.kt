@@ -333,7 +333,8 @@ class LoginRunnerTest {
         advanceUntilIdle()
         assertThat(api.waitCalls).hasSize(5)
         assertThat(testScheduler.currentTime).isAtLeast(4 * 2_000L)
-        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired))
+        // Several different steps were shown, so "Try again" says it starts over.
+        assertThat(runner.state.value).isEqualTo(LoginProgress.Failed(LoginFailure.Expired, afterFirstStep = true))
         // Ended on the bridge, once.
         assertThat(api.cancelCalls).containsExactly("process-1")
     }
