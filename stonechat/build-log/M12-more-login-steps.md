@@ -1,6 +1,6 @@
 # M12 More login steps
 
-Status: in progress
+Status: done
 Date: 2026-12-09
 Branch and pull request: `m/12-more-login-steps`, pull request #17
 Upstream base: Element X v26.11.1 (`stonechat` at `4d4f00ad`, M11)
@@ -24,6 +24,7 @@ CI on pull request #17.
   - `runner: form with 2 fields -> Completed`: `LoginRunner` with the real `ProvisioningClient` completed a form login on the rig.
 - Run 2 (`8eee4f77`): the `fdroid` debug APK built (both APKs uploaded); 431 of 432 networks unit tests passed, 1 failed: `LoginRunnerTest` "a bridge that answers every wait at once with a new step ... ends as expired" expected `afterFirstStep=false`, but five different QR steps had been shown, so `true` is the intended result. The test was corrected. Previews rendered and were published; the rig workflow was green again.
 - Run 2 emulator smoke test: green. Every flow passed for both accounts (smoker 01, 02, 03, 04, 06, 07, 08, 09, 10, 12, 11; invitee 01, 02, 05), 02_firstrun first time. Flow `12_form_login_error` typed a wrong password, reached the failure screen with the generic wording ("Sign-in failed" group of the assertion), tapped Try again, and saw the form again with the username kept, the note "Signing in again from the start." and Sign in disabled. Flow `11_form_login` signed in through the username and password form and reached the Connected screen.
+- Run 3 (`36321857`, the captcha picture scaled to the column): `fdroid` debug APK built, all networks unit tests passed, the rig workflow green, previews rendered and published (the images in this folder are from this run).
 - Previews: `NetworkLoginView` rendered by Paparazzi in CI and published to `ci-previews/M12`; all 72 images (Day and Night, states 0 to 35) are under `stonechat/build-log/img/M12/`. Night is the one to compare. M12's states: 12 the mockup (Reconnect Telegram, phone number), 13 code with Back, 14 username and password, 15 two-step password filled in, 16 token, 17 choice as radio rows, 18 captcha with its picture, 19 the pattern hint, 20 submitting, 21 Back with a kept phone number and the restart note, 22 to 31 the failure screens (wrong input, account refused, rate limited, ran out, unsupported, bridge internal, too many logins, generic with the rig's own words, answer lost, already finished), 32 to 34 the unsupported step kinds (cookies, passkey, a request the app would have to make itself; 7 is the generic one), 35 a dropdown choice with more than five options. States 0 to 11 are M4's, unchanged apart from 7 (now `StepNotSupported()`).
 - Not verified: anything on a real phone; a bridge that sends `com.beeper.login_error_kind`; a working Back on a real bridge (the rig refuses step cancels); autofill from a password manager; a real captcha.
 
