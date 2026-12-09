@@ -16,7 +16,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import ca.gureet.stonechat.compound.alwaysDark
+import androidx.compose.ui.platform.LocalContext
+import ca.gureet.stonechat.designsystem.StonechatThemeMirror
+import ca.gureet.stonechat.designsystem.withStonechatDefaultTheme
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.Theme
 import io.element.android.compound.theme.mapToTheme
@@ -65,10 +67,14 @@ fun ElementThemeApp(
     val isBlackThemeAllowed by remember {
         featureFlagService.isFeatureEnabledFlow(FeatureFlags.AllowBlackTheme)
     }.collectAsState(initial = false)
+    // STONECHAT (M13a): the stored choice is used again (M6 forced dark); no stored choice means Dark. The first frame takes the
+    // start-up mirror, so a light user does not see one dark frame; the mirror is written back on every collection.
+    val context = LocalContext.current
     val theme by remember(isBlackThemeAllowed) {
-        appPreferencesStore.getThemeFlow().mapToTheme(allowBlackTheme = isBlackThemeAllowed).alwaysDark() // STONECHAT: dark only in this version (M6)
-    }.collectAsState(initial = Theme.Dark)
+        appPreferencesStore.getThemeFlow().withStonechatDefaultTheme().mapToTheme(allowBlackTheme = isBlackThemeAllowed)
+    }.collectAsState(initial = remember { StonechatThemeMirror.read(context) })
     LaunchedEffect(theme) {
+        StonechatThemeMirror.write(context, theme) // STONECHAT (M13a)
         AppCompatDelegate.setDefaultNightMode(
             when (theme) {
                 Theme.System -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM

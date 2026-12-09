@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ca.gureet.stonechat.compound.StonechatGraphite
+import ca.gureet.stonechat.compound.StonechatStone
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -33,34 +34,57 @@ import io.element.android.libraries.designsystem.theme.messageFromMeBackground
 import io.element.android.libraries.designsystem.theme.messageFromOtherBackground
 import io.element.android.libraries.designsystem.theme.pinDigitBg
 
-/** M6: every Stonechat colour of the milestone's tables as a labelled swatch, on the canvas. Night only: the day palette is not designed. */
+/**
+ * M6: every Stonechat colour of the milestone's tables as a labelled swatch, on the canvas.
+ * M13a: also in Day, where the ramp rows show the light ramp (StonechatStone) and every token row shows the light palette.
+ */
 @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 1f, heightDp = 1170)
+@Preview(name = "Day", uiMode = Configuration.UI_MODE_NIGHT_NO, fontScale = 1f, heightDp = 1170)
 @Composable
 internal fun PaletteSheetPreview() = ElementPreview {
     val colors = ElementTheme.colors
+    val isLight = ElementTheme.isLightTheme
     Column(
         modifier = Modifier
             .background(colors.bgCanvasDefault)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text("Stonechat palette (Night)", style = ElementTheme.typography.fontHeadingSmMedium, color = colors.textPrimary)
-        Section("Graphite ramp")
+        Text(if (isLight) "Stonechat palette (Day)" else "Stonechat palette (Night)", style = ElementTheme.typography.fontHeadingSmMedium, color = colors.textPrimary)
+        Section(if (isLight) "Stone ramp (light)" else "Graphite ramp")
         Swatch("canvas / bgCanvasDefault", colors.bgCanvasDefault)
-        Swatch("gray100", StonechatGraphite.gray100)
-        Swatch("gray200 / bgCanvasDisabled", StonechatGraphite.gray200)
-        Swatch("gray300 / bgSubtleSecondary", StonechatGraphite.gray300)
-        Swatch("gray400 / bgSubtlePrimary", StonechatGraphite.gray400)
-        Swatch("gray500 / borderDisabled", StonechatGraphite.gray500)
-        Swatch("gray600", StonechatGraphite.gray600)
-        Swatch("gray700", StonechatGraphite.gray700)
-        Swatch("gray800 / textDisabled", StonechatGraphite.gray800)
-        Swatch("gray900 / textSecondary", StonechatGraphite.gray900)
-        Swatch("gray1000", StonechatGraphite.gray1000)
-        Swatch("gray1100", StonechatGraphite.gray1100)
-        Swatch("gray1200", StonechatGraphite.gray1200)
-        Swatch("gray1300", StonechatGraphite.gray1300)
-        Swatch("gray1400 / textPrimary", StonechatGraphite.gray1400)
+        if (isLight) {
+            Swatch("white / bgCanvasDefaultLevel1", StonechatStone.white)
+            Swatch("gray100", StonechatStone.gray100)
+            Swatch("gray200 / bgCanvasDisabled", StonechatStone.gray200)
+            Swatch("gray300 / bgSubtleSecondary", StonechatStone.gray300)
+            Swatch("gray400 / bgSubtlePrimary", StonechatStone.gray400)
+            Swatch("gray500 / borderDisabled", StonechatStone.gray500)
+            Swatch("gray600", StonechatStone.gray600)
+            Swatch("gray700", StonechatStone.gray700)
+            Swatch("gray800 / textDisabled", StonechatStone.gray800)
+            Swatch("gray900 / textSecondary", StonechatStone.gray900)
+            Swatch("gray1000", StonechatStone.gray1000)
+            Swatch("gray1100", StonechatStone.gray1100)
+            Swatch("gray1200", StonechatStone.gray1200)
+            Swatch("gray1300", StonechatStone.gray1300)
+            Swatch("gray1400 / textPrimary", StonechatStone.gray1400)
+        } else {
+            Swatch("gray100", StonechatGraphite.gray100)
+            Swatch("gray200 / bgCanvasDisabled", StonechatGraphite.gray200)
+            Swatch("gray300 / bgSubtleSecondary", StonechatGraphite.gray300)
+            Swatch("gray400 / bgSubtlePrimary", StonechatGraphite.gray400)
+            Swatch("gray500 / borderDisabled", StonechatGraphite.gray500)
+            Swatch("gray600", StonechatGraphite.gray600)
+            Swatch("gray700", StonechatGraphite.gray700)
+            Swatch("gray800 / textDisabled", StonechatGraphite.gray800)
+            Swatch("gray900 / textSecondary", StonechatGraphite.gray900)
+            Swatch("gray1000", StonechatGraphite.gray1000)
+            Swatch("gray1100", StonechatGraphite.gray1100)
+            Swatch("gray1200", StonechatGraphite.gray1200)
+            Swatch("gray1300", StonechatGraphite.gray1300)
+            Swatch("gray1400 / textPrimary", StonechatGraphite.gray1400)
+        }
         Section("Coral accent")
         Swatch("bgAccentRest", colors.bgAccentRest)
         Swatch("bgAccentHovered", colors.bgAccentHovered)

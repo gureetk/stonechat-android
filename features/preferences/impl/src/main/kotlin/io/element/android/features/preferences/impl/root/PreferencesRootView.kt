@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag as semanticsTestTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
@@ -86,6 +90,8 @@ fun PreferencesRootView(
     onOpenNetworks: () -> Unit = {},
     // STONECHAT: the theme row is hidden until M13 builds the Appearance screen (the app is dark only). Defaulted to true so tests keep the row.
     showThemeChoice: Boolean = true,
+    // STONECHAT (M13a): opens Stonechat's Appearance screen (theme and app icon). When set, an Appearance row replaces the hidden theme row.
+    onOpenAppearance: (() -> Unit)? = null,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
 
@@ -146,6 +152,7 @@ fun PreferencesRootView(
                 onOpenMediaSettings = onOpenMediaSettings,
                 onOpenLocationSettings = onOpenLocationSettings,
                 showThemeChoice = showThemeChoice,
+                onOpenAppearance = onOpenAppearance,
             )
             // General section
             GeneralSection(
@@ -219,14 +226,16 @@ private fun ColumnScope.MultiAccountSection(
     )
 }
 
+@OptIn(ExperimentalComposeUiApi::class) // STONECHAT (M13a): testTagsAsResourceId on the Appearance row.
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
-    // STONECHAT: see showThemeChoice on PreferencesRootView.
+    // STONECHAT: see showThemeChoice and onOpenAppearance on PreferencesRootView.
     showThemeChoice: Boolean,
+    onOpenAppearance: (() -> Unit)?,
 ) {
     PreferenceCategory(
         title = stringResource(CommonStrings.common_app_settings),
@@ -241,6 +250,17 @@ private fun AppSettingsSection(
                 onSelectOption = { themeOption ->
                     state.eventSink(PreferencesRootEvent.SetTheme(themeOption))
                 }
+            )
+        } else if (onOpenAppearance != null) {
+            // STONECHAT (M13a): Stonechat's Appearance screen.
+            ListItem(
+                modifier = Modifier.semantics {
+                    semanticsTestTag = "stonechat-settings-appearance"
+                    testTagsAsResourceId = true
+                },
+                content = { Text(stringResource(id = CommonStrings.common_appearance)) },
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.DarkMode())),
+                onClick = onOpenAppearance,
             )
         }
         ListItem(

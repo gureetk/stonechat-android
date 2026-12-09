@@ -14,6 +14,7 @@ import io.element.android.compound.tokens.generated.SemanticColors
 import io.element.android.compound.tokens.generated.compoundColorsDark
 import io.element.android.compound.tokens.generated.compoundColorsLight
 import io.element.android.compound.tokens.generated.internal.DarkColorTokens
+import io.element.android.compound.tokens.generated.internal.LightColorTokens
 import org.junit.Test
 import kotlin.math.pow
 
@@ -98,14 +99,87 @@ class StonechatColorsTest {
     }
 
     @Test
-    fun `light palette accent text on white is readable and has no Element green`() {
+    fun `light palette is light with the mockup canvas, surfaces and text`() {
         assertThat(stonechatColorsLight.isLight).isTrue()
-        val white = Color(0xFFFFFFFF)
-        assertThat(contrast(stonechatColorsLight.textActionAccent, white)).isAtLeast(4.5)
-        assertThat(contrast(stonechatColorsLight.iconAccentPrimary, white)).isAtLeast(4.5)
+        assertThat(stonechatColorsLight.bgCanvasDefault).isEqualTo(Color(0xFFFAF8F7))
+        assertThat(stonechatColorsLight.bgSubtleSecondary).isEqualTo(Color(0xFFF1EEEC))
+        assertThat(stonechatColorsLight.bgCanvasDefaultLevel1).isEqualTo(Color(0xFFFFFFFF))
+        assertThat(stonechatColorsLight.textPrimary).isEqualTo(Color(0xFF1C1B1B))
+        assertThat(stonechatColorsLight.textSecondary).isEqualTo(Color(0xFF6B6563))
+        assertThat(stonechatColorsLight.bgAccentRest).isEqualTo(Color(0xFFC2412A))
+        assertThat(stonechatColorsLight.textActionAccent).isEqualTo(Color(0xFFC2412A))
+        assertThat(StonechatAliasesLight.messageFromMeBackground).isEqualTo(Color(0xFFFFE3DC))
+        assertThat(StonechatAliasesLight.messageFromOtherBackground).isEqualTo(Color(0xFFF1EEEC))
+    }
+
+    @Test
+    fun `light tokens outside the override tables follow Compound, with the ramp for greys and the canvas`() {
+        val compound = tokens(compoundColorsLight)
+        val stonechat = tokens(stonechatColorsLight)
+        assertThat(stonechat.keys).isEqualTo(compound.keys)
+        val wrong = compound.filterKeys { it !in overriddenTokens && it !in lightWhiteTokens }.filter { (name, value) ->
+            stonechat[name] != (lightRamp[value] ?: value)
+        }.keys
+        assertThat(wrong).isEmpty()
+        lightWhiteTokens.forEach { name -> assertThat(stonechat[name]).isEqualTo(StonechatStone.white) }
+    }
+
+    @Test
+    fun `light accent tokens are not Element green`() {
         val compound = tokens(compoundColorsLight)
         val stonechat = tokens(stonechatColorsLight)
         accentTokens.filter { it !in lightUnchanged }.forEach { name -> assertThat(stonechat[name]).isNotEqualTo(compound[name]) }
+        val greens = setOf(LightColorTokens.colorGreen900, LightColorTokens.colorGreen1000, LightColorTokens.colorGreen1100)
+        accentTokens.forEach { name -> assertThat(greens).doesNotContain(stonechat[name]) }
+    }
+
+    @Test
+    fun `light success, critical and info tokens still equal Element's`() {
+        val compound = tokens(compoundColorsLight)
+        val stonechat = tokens(stonechatColorsLight)
+        val semantic = compound.filter { (name, value) ->
+            value !in lightRamp && (listOf("Success", "Critical", "Info").any { name.contains(it) } || name == "borderFocused" || name == "textLinkExternal")
+        }.keys
+        assertThat(semantic).isNotEmpty()
+        semantic.forEach { name -> assertThat(stonechat[name]).isEqualTo(compound[name]) }
+    }
+
+    @Test
+    fun `light text tokens are readable on the surfaces`() {
+        val surfaces = mapOf(
+            "bgCanvasDefault" to stonechatColorsLight.bgCanvasDefault,
+            "bgSubtleSecondary" to stonechatColorsLight.bgSubtleSecondary,
+            "bgCanvasDefaultLevel1" to stonechatColorsLight.bgCanvasDefaultLevel1,
+        )
+        val texts = mapOf(
+            "textPrimary" to stonechatColorsLight.textPrimary,
+            "textSecondary" to stonechatColorsLight.textSecondary,
+            "textActionAccent" to stonechatColorsLight.textActionAccent,
+            "textWarningPrimary" to stonechatColorsLight.textWarningPrimary,
+            "textCriticalPrimary" to stonechatColorsLight.textCriticalPrimary,
+        )
+        texts.forEach { (textName, text) ->
+            surfaces.forEach { (surfaceName, surface) ->
+                // The mockups' coral #C2412A reaches 4.45 on the raised surface #F1EEEC (4.86 on the canvas, 5.14 on white): recorded in the
+                // M13 log, kept because it is the mockup value. The same 4.4 floor as the one exception in dark.
+                val minimum = if (textName == "textActionAccent" && surfaceName == "bgSubtleSecondary") 4.4 else 4.5
+                assertThat(contrast(text, surface)).isAtLeast(minimum)
+            }
+        }
+    }
+
+    @Test
+    fun `light disabled text and tertiary icons are visible on the canvas`() {
+        val canvas = stonechatColorsLight.bgCanvasDefault
+        assertThat(contrast(stonechatColorsLight.textDisabled, canvas)).isAtLeast(3.0)
+        assertThat(contrast(stonechatColorsLight.iconTertiary, canvas)).isAtLeast(3.0)
+    }
+
+    @Test
+    fun `text on the light coral accent is readable`() {
+        assertThat(contrast(stonechatColorsLight.textOnSolidPrimary, stonechatColorsLight.bgAccentRest)).isAtLeast(4.5)
+        assertThat(contrast(stonechatColorsLight.iconOnSolidPrimary, stonechatColorsLight.bgAccentRest)).isAtLeast(4.5)
+        assertThat(contrast(stonechatColorsLight.textPrimary, stonechatColorsLight.bgAccentSubtle)).isAtLeast(4.5)
     }
 
     @Test
@@ -139,6 +213,27 @@ class StonechatColorsTest {
         "gradientActionStop1", "gradientActionStop2", "gradientActionStop3", "gradientActionStop4",
         "gradientSubtleStop1", "gradientSubtleStop2", "gradientSubtleStop3", "gradientSubtleStop4", "gradientSubtleStop5",
     )
+
+    private val lightRamp = mapOf(
+        LightColorTokens.colorThemeBg to StonechatStone.canvas,
+        LightColorTokens.colorGray100 to StonechatStone.gray100,
+        LightColorTokens.colorGray200 to StonechatStone.gray200,
+        LightColorTokens.colorGray300 to StonechatStone.gray300,
+        LightColorTokens.colorGray400 to StonechatStone.gray400,
+        LightColorTokens.colorGray500 to StonechatStone.gray500,
+        LightColorTokens.colorGray600 to StonechatStone.gray600,
+        LightColorTokens.colorGray700 to StonechatStone.gray700,
+        LightColorTokens.colorGray800 to StonechatStone.gray800,
+        LightColorTokens.colorGray900 to StonechatStone.gray900,
+        LightColorTokens.colorGray1000 to StonechatStone.gray1000,
+        LightColorTokens.colorGray1100 to StonechatStone.gray1100,
+        LightColorTokens.colorGray1200 to StonechatStone.gray1200,
+        LightColorTokens.colorGray1300 to StonechatStone.gray1300,
+        LightColorTokens.colorGray1400 to StonechatStone.gray1400,
+    )
+
+    /** In the light palette these are the mockups' white instead of the canvas Compound gives them. */
+    private val lightWhiteTokens = setOf("bgCanvasDefaultLevel1", "textOnSolidPrimary", "iconOnSolidPrimary")
 
     /** In the light palette these keep a Compound value: none today, the set exists so a deliberate exception is explicit. */
     private val lightUnchanged = emptySet<String>()

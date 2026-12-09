@@ -10,11 +10,11 @@ package io.element.android.x
 
 import android.app.Application
 import android.os.StrictMode
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.material3.ComposeMaterial3Flags.isAnchoredDraggableComponentsStrictOffsetCheckEnabled
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.startup.AppInitializer
 import androidx.work.Configuration
+import ca.gureet.stonechat.designsystem.StonechatThemeMirror
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.createGraphFactory
 import io.element.android.call.ui.ElementCallActivity
@@ -55,8 +55,9 @@ class ElementXApplication private constructor(
 
         enableStrictMode()
 
-        // STONECHAT (M6): dark only. Set before any activity, so a phone in light mode does not recreate the activity at cold start.
-        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        // STONECHAT (M13a): night mode from the user's theme choice (a SharedPreferences mirror, default Dark), set before any activity
+        // so the window and splash match. M6 forced MODE_NIGHT_YES here.
+        StonechatThemeMirror.applyAtStart(this)
 
         AppInitializer.getInstance(this).apply {
             initializeComponent(CrashInitializer::class.java)

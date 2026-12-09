@@ -6,8 +6,9 @@
   ~ Please see LICENSE files in the repository root for full details.
   -->
 <resources>
-    <!-- STONECHAT (M6): both must be equal to StonechatGraphite.canvas (libraries/compound, StonechatColors.kt): the app is dark only, so a
-         phone in light mode must not flash white at start. A CI step in stonechat-build.yml checks this. -->
+    <!-- STONECHAT (M13a): the dark splash must equal StonechatGraphite.canvas and the light one StonechatStone.canvas
+         (libraries/compound, StonechatColors.kt), so the window matches the first Compose frame. A CI step in stonechat-build.yml checks
+         both. The night mode comes from the user's theme choice (StonechatThemeMirror), so values-night picks the dark one. -->
     <color name="splashscreen_bg_dark">#FF141415</color>
-    <color name="splashscreen_bg_light">#FF141415</color>
+    <color name="splashscreen_bg_light">#FFFAF8F7</color>
 </resources>

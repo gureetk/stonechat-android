@@ -81,6 +81,8 @@ dependencies {
     implementation(projects.features.invite.api)
     // STONECHAT: Settings entry to the Networks screen.
     implementation(projects.features.networks.api)
+    // STONECHAT (M13a): Settings entry to the Appearance screen.
+    implementation(projects.features.appearance.api)
     implementation(projects.libraries.emoji.api)
     implementation(projects.services.analytics.api)
     implementation(projects.services.analytics.compose)
@@ -117,6 +119,8 @@ dependencies {
     testImplementation(projects.features.logout.test)
     // STONECHAT: fake Networks entry point for DefaultPreferencesEntryPointTest.
     testImplementation(projects.features.networks.test)
+    // STONECHAT (M13a): fake Appearance entry point for DefaultPreferencesEntryPointTest.
+    testImplementation(projects.features.appearance.test)
     testImplementation(projects.libraries.indicator.test)
     testImplementation(projects.libraries.pushproviders.test)
     testImplementation(projects.libraries.sessionStorage.test)

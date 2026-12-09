@@ -9,6 +9,7 @@
 package io.element.android.features.preferences.impl
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
+import ca.gureet.stonechat.features.appearance.test.FakeAppearanceEntryPoint
 import ca.gureet.stonechat.features.networks.test.FakeNetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.testing.junit4.util.MainDispatcherRule
@@ -52,6 +53,8 @@ class DefaultPreferencesEntryPointTest {
                 accountDeactivationEntryPoint = FakeAccountDeactivationEntryPoint(),
                 // STONECHAT: Networks entry point.
                 networksEntryPoint = FakeNetworksEntryPoint(),
+                // STONECHAT (M13a): Appearance entry point.
+                appearanceEntryPoint = FakeAppearanceEntryPoint(),
             )
         }
         val callback = object : PreferencesEntryPoint.Callback {
