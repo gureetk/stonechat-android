@@ -63,6 +63,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.messages.actionlook.actionBackdrop
 import ca.gureet.stonechat.features.messages.chatlook.composerHint
 import ca.gureet.stonechat.features.messages.chatlook.subtitle
 import io.element.android.compound.theme.ElementTheme
@@ -70,6 +71,7 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.location.api.LiveLocationSharingBanner
 import io.element.android.features.messages.api.timeline.voicemessages.composer.VoiceMessageComposerEvent
 import io.element.android.features.messages.impl.actionlist.ActionListEvent
+import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.actionlist.ActionListView
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemAction
 import io.element.android.features.messages.impl.crypto.identity.IdentityChangeStateView
@@ -488,6 +490,7 @@ fun MessagesView(
         onVerifiedUserSendFailureClick = { event ->
             state.timelineState.eventSink(TimelineEvent.ComputeVerifiedUserSendFailure(event))
         },
+        networkName = state.chatNetwork?.networkName, // STONECHAT (M11)
     )
 
     customReactionBottomSheet()
@@ -657,6 +660,8 @@ private fun MessagesViewContent(
                 forceJumpToBottomVisibility = forceJumpToBottomVisibility,
                 nestedScrollConnection = scrollBehavior.nestedScrollConnection,
                 floatingDateTopOffset = topBannersHeightDp,
+                // STONECHAT (M11): the chat is softened behind the action sheet
+                modifier = Modifier.actionBackdrop(active = state.actionListState.target is ActionListState.Target.Success),
             )
 
             if (state.timelineState.timelineMode !is Timeline.Mode.Thread) {

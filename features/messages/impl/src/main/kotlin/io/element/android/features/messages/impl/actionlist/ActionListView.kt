@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import ca.gureet.stonechat.features.messages.actionlook.actionScrimColor
+import ca.gureet.stonechat.features.messages.actionlook.actionSentOnLine
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.R
@@ -112,6 +114,7 @@ fun ActionListView(
     onCustomReactionClick: (TimelineItem.Event) -> Unit,
     onVerifiedUserSendFailureClick: (TimelineItem.Event) -> Unit,
     modifier: Modifier = Modifier,
+    networkName: String? = null, // STONECHAT (M11): the chat's network, named in the sheet
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -163,9 +166,11 @@ fun ActionListView(
             onDismissRequest = ::onDismiss,
             modifier = modifier,
             scrollable = false,
+            scrimColor = actionScrimColor(), // STONECHAT (M11): graphite tint instead of Material's black
         ) {
             ActionListViewContent(
                 state = state,
+                networkName = networkName,
                 onActionClick = ::onItemActionClick,
                 onEmojiReactionClick = ::onEmojiReactionClick,
                 onCustomReactionClick = ::onCustomReactionClick,
@@ -181,6 +186,7 @@ fun ActionListView(
 @Composable
 private fun ActionListViewContent(
     state: ActionListState,
+    networkName: String?,
     onActionClick: (TimelineItemAction) -> Unit,
     onEmojiReactionClick: (String) -> Unit,
     onCustomReactionClick: () -> Unit,
@@ -204,6 +210,7 @@ private fun ActionListViewContent(
                         MessageSummary(
                             event = target.event,
                             sentTimeFull = target.sentTimeFull,
+                            networkName = networkName,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
@@ -269,6 +276,7 @@ private fun ActionListViewContent(
 private fun MessageSummary(
     event: TimelineItem.Event,
     sentTimeFull: String,
+    networkName: String?,
     modifier: Modifier = Modifier,
 ) {
     val content: @Composable () -> Unit
@@ -353,6 +361,14 @@ private fun MessageSummary(
                     style = ElementTheme.typography.fontBodyXsRegular,
                     color = ElementTheme.colors.textSecondary,
                     textAlign = TextAlign.End,
+                )
+            }
+            if (networkName != null) {
+                // STONECHAT (M11): where the message was sent
+                Text(
+                    text = actionSentOnLine(networkName),
+                    style = ElementTheme.typography.fontBodyXsRegular,
+                    color = ElementTheme.colors.textSecondary,
                 )
             }
             content()
@@ -519,6 +535,7 @@ internal fun ActionListViewContentPreview(
 ) = ElementPreview {
     ActionListViewContent(
         state = state,
+        networkName = null,
         onActionClick = {},
         onEmojiReactionClick = {},
         onCustomReactionClick = {},
