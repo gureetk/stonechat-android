@@ -7,6 +7,8 @@
 
 package ca.gureet.stonechat.features.settings
 
+import ca.gureet.stonechat.features.push.api.PushStatus
+import ca.gureet.stonechat.features.push.test.FakePushStatusService
 import app.cash.turbine.TurbineTestContext
 import ca.gureet.stonechat.features.appearance.test.FakeLauncherIconSummary
 import ca.gureet.stonechat.features.networks.api.NetworksCount
@@ -36,7 +38,7 @@ private suspend fun TurbineTestContext<StonechatSettingsState>.awaitState(predic
 class StonechatSettingsPresenterTest {
     @Test
     fun `nothing stored means Dark and Coral, and no networks line until the registry answers`() = runTest {
-        val presenter = StonechatSettingsPresenter(FakeNetworksSummary(), InMemoryAppPreferencesStore(), FakeLauncherIconSummary())
+        val presenter = StonechatSettingsPresenter(FakeNetworksSummary(), InMemoryAppPreferencesStore(), FakeLauncherIconSummary(), FakePushStatusService())
         presenter.test {
             val state = awaitItem()
             assertThat(state.networks).isNull()
@@ -49,15 +51,21 @@ class StonechatSettingsPresenterTest {
     @Test
     fun `the counts, the stored theme and the icon are shown`() = runTest {
         val networks = FakeNetworksSummary(NetworksCount(connected = 3, needsAttention = 1))
+        val pushStatusService = FakePushStatusService(initialStatus = PushStatus.NotSetUp)
         val presenter = StonechatSettingsPresenter(
             networks,
             InMemoryAppPreferencesStore(theme = Theme.Light.name),
             FakeLauncherIconSummary(graphite = true),
+            pushStatusService,
         )
         presenter.test {
             val state = awaitState { it.networks != null && it.theme == Theme.Light }
             assertThat(state.networks).isEqualTo(NetworksCount(3, 1))
             assertThat(state.isGraphiteIcon).isTrue()
+            // M14: the Notifications row follows the push status.
+            assertThat(state.pushStatus).isEqualTo(PushStatus.NotSetUp)
+            pushStatusService.emitStatus(PushStatus.Active("ntfy", null))
+            awaitState { it.pushStatus == PushStatus.Active("ntfy", null) }
             networks.counts.value = NetworksCount(connected = 4, needsAttention = 0)
             awaitState { it.networks == NetworksCount(4, 0) }
             cancelAndIgnoreRemainingEvents()

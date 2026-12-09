@@ -10,6 +10,7 @@
 
 package io.element.android.appnav.loggedin
 
+import ca.gureet.stonechat.features.push.test.FakePushStatusRecorder
 import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.CryptoSessionStateChange
@@ -206,6 +207,26 @@ class LoggedInPresenterTest {
         }
     }
 
+    // STONECHAT (M14): the registration result is handed to the push status, not to a dialog.
+    @Test
+    fun `present - the registration result is recorded for the push status`() = runTest {
+        val recorder = FakePushStatusRecorder()
+        createLoggedInPresenter(
+            pushService = createFakePushService(
+                ensurePusherIsRegisteredResult = lambdaRecorder<Result<Unit>> { Result.failure(AN_EXCEPTION) },
+            ),
+            sessionVerificationService = FakeSessionVerificationService(
+                initialSessionVerifiedStatus = SessionVerifiedStatus.Verified
+            ),
+            pushStatusRecorder = recorder,
+        ).test {
+            awaitFirstItem()
+            assertThat(recorder.results).hasSize(1)
+            assertThat(recorder.results.single().exceptionOrNull()).isEqualTo(AN_EXCEPTION)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - ensure default pusher is registered with default provider - fail to register`() = runTest {
         val lambda = lambdaRecorder<Result<Unit>> { Result.failure(AN_EXCEPTION) }
@@ -376,6 +397,7 @@ class LoggedInPresenterTest {
             accountManagementUrlResult = { Result.success(null) },
         ),
         networkMonitor: FakeNetworkMonitor = FakeNetworkMonitor(),
+        pushStatusRecorder: FakePushStatusRecorder = FakePushStatusRecorder(),
     ): LoggedInPresenter {
         return LoggedInPresenter(
             matrixClient = matrixClient,
@@ -387,6 +409,8 @@ class LoggedInPresenterTest {
             networkMonitor = networkMonitor,
             localNetworkPermissionAdvisor = FakeLocalNetworkPermissionAdvisor(),
             permissionsPresenterFactory = FakePermissionsPresenterFactory(),
+            // STONECHAT (M14): the push status recorder.
+            pushStatusRecorder = pushStatusRecorder,
         )
     }
 }

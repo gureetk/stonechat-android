@@ -103,6 +103,8 @@ fun InboxView(
     leaveRoomView: @Composable () -> Unit = {},
     // M9: the empty inbox's "Connect a network" button.
     onConnectNetworkClick: () -> Unit = {},
+    // M14: the push banner's "Set up".
+    onSetUpPushClick: () -> Unit = {},
 ) {
     // Above the search switch, so the list keeps its place while the search is open.
     val lazyListState = rememberLazyListState()
@@ -110,6 +112,9 @@ fun InboxView(
         when (banner) {
             InboxBanner.SET_UP_RECOVERY -> onSetUpRecoveryClick()
             InboxBanner.CONFIRM_RECOVERY_KEY -> onConfirmRecoveryKeyClick()
+            InboxBanner.PUSH_NOT_SET_UP,
+            InboxBanner.PUSH_NOTIFICATIONS_OFF,
+            InboxBanner.PUSH_DISTRIBUTOR_GONE -> onSetUpPushClick()
             InboxBanner.OFFLINE,
             InboxBanner.FULL_SCREEN_INTENT,
             InboxBanner.BATTERY_OPTIMIZATION -> state.eventSink(InboxEvent.BannerAction(banner))

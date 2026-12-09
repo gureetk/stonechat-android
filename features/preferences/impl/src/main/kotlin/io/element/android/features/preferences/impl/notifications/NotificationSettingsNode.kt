@@ -10,6 +10,7 @@ package io.element.android.features.preferences.impl.notifications
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ca.gureet.stonechat.features.push.api.PushEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -25,10 +26,15 @@ class NotificationSettingsNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: NotificationSettingsPresenter,
+    // STONECHAT (M14): the Delivery card.
+    private val pushEntryPoint: PushEntryPoint,
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : Plugin {
         fun navigateToEditDefaultNotificationSetting(isOneToOne: Boolean)
         fun navigateToTroubleshootNotifications()
+
+        // STONECHAT (M14): the Delivery card's "Set up".
+        fun navigateToStonechatPushSetup() = Unit
     }
 
     private val callback: Callback = callback()
@@ -42,6 +48,8 @@ class NotificationSettingsNode(
             onBackClick = ::navigateUp,
             onTroubleshootNotificationsClick = callback::navigateToTroubleshootNotifications,
             modifier = modifier,
+            // STONECHAT (M14): the Delivery card.
+            stonechatDeliveryCard = { pushEntryPoint.DeliveryCard(onSetUpClick = callback::navigateToStonechatPushSetup, modifier = Modifier) },
         )
     }
 }

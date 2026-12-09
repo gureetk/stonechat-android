@@ -83,13 +83,28 @@ private fun InboxBanner.texts(): BannerTexts = when (this) {
         description = stringResource(R.string.stonechat_inbox_banner_battery_description),
         action = stringResource(R.string.stonechat_inbox_banner_battery_action),
     )
+    InboxBanner.PUSH_NOT_SET_UP -> BannerTexts(
+        title = stringResource(R.string.stonechat_inbox_banner_push_not_set_up_title),
+        description = stringResource(R.string.stonechat_inbox_banner_push_not_set_up_description),
+        action = stringResource(R.string.stonechat_inbox_banner_push_action),
+    )
+    InboxBanner.PUSH_NOTIFICATIONS_OFF -> BannerTexts(
+        title = stringResource(R.string.stonechat_inbox_banner_push_off_title),
+        description = stringResource(R.string.stonechat_inbox_banner_push_off_description),
+        action = stringResource(R.string.stonechat_inbox_banner_push_action),
+    )
+    InboxBanner.PUSH_DISTRIBUTOR_GONE -> BannerTexts(
+        title = stringResource(R.string.stonechat_inbox_banner_push_gone_title),
+        description = stringResource(R.string.stonechat_inbox_banner_push_gone_description),
+        action = stringResource(R.string.stonechat_inbox_banner_push_action),
+    )
 }
 
 internal class InboxBannerProvider : PreviewParameterProvider<InboxBanner> {
     override val values: Sequence<InboxBanner> = InboxBanner.entries.asSequence()
 }
 
-/** One image per banner: 0 offline, 1 confirm the recovery key, 2 set up recovery, 3 full screen intent, 4 battery. */
+/** One image per banner: 0 offline, 1 confirm the recovery key, 2 set up recovery, 3 full screen intent, 4 battery, 5 to 7 push (M14). */
 @PreviewsDayNight
 @Composable
 internal fun InboxBannerViewPreview(@PreviewParameter(InboxBannerProvider::class) banner: InboxBanner) = ElementPreview {

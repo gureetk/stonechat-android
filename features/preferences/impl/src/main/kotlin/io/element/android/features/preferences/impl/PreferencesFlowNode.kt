@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import ca.gureet.stonechat.features.appearance.api.AppearanceEntryPoint
 import ca.gureet.stonechat.features.privacy.api.PrivacyEntryPoint
+import ca.gureet.stonechat.features.push.api.PushEntryPoint
 import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
@@ -77,6 +78,8 @@ class PreferencesFlowNode(
     private val appearanceEntryPoint: AppearanceEntryPoint,
     // STONECHAT (M13b): the Privacy and security screen.
     private val privacyEntryPoint: PrivacyEntryPoint,
+    // STONECHAT (M14): "Set up notifications", opened from the Delivery card.
+    private val pushEntryPoint: PushEntryPoint,
 ) : BaseFlowNode<PreferencesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<PreferencesEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -147,6 +150,10 @@ class PreferencesFlowNode(
         // STONECHAT: the Networks screen.
         @Parcelize
         data object Networks : NavTarget
+
+        // STONECHAT (M14): "Set up notifications".
+        @Parcelize
+        data object PushSetup : NavTarget
 
         // STONECHAT (M13a): the Appearance screen.
         @Parcelize
@@ -311,6 +318,11 @@ class PreferencesFlowNode(
                     override fun navigateToTroubleshootNotifications() {
                         backstack.push(NavTarget.TroubleshootNotifications)
                     }
+
+                    // STONECHAT (M14): the Delivery card's "Set up".
+                    override fun navigateToStonechatPushSetup() {
+                        backstack.push(NavTarget.PushSetup)
+                    }
                 }
                 createNode<NotificationSettingsNode>(buildContext, listOf(notificationSettingsCallback))
             }
@@ -434,6 +446,8 @@ class PreferencesFlowNode(
             NavTarget.Networks -> {
                 networksEntryPoint.createNode(this, buildContext)
             }
+            // STONECHAT (M14)
+            NavTarget.PushSetup -> pushEntryPoint.createSetupNode(this, buildContext)
             NavTarget.Appearance -> {
                 appearanceEntryPoint.createNode(this, buildContext)
             }

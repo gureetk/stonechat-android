@@ -16,6 +16,7 @@ import ca.gureet.stonechat.designsystem.withStonechatDefaultTheme
 import ca.gureet.stonechat.features.appearance.api.LauncherIconSummary
 import ca.gureet.stonechat.features.networks.api.NetworksCount
 import ca.gureet.stonechat.features.networks.api.NetworksSummary
+import ca.gureet.stonechat.features.push.api.PushStatusService
 import dev.zacsweers.metro.Inject
 import io.element.android.compound.theme.mapToTheme
 import io.element.android.libraries.architecture.Presenter
@@ -27,6 +28,8 @@ class StonechatSettingsPresenter(
     private val networksSummary: NetworksSummary,
     private val appPreferencesStore: AppPreferencesStore,
     private val launcherIconSummary: LauncherIconSummary,
+    // M14: the Notifications row's second line.
+    private val pushStatusService: PushStatusService,
 ) : Presenter<StonechatSettingsState> {
     @Composable
     override fun present(): StonechatSettingsState {
@@ -36,10 +39,12 @@ class StonechatSettingsPresenter(
         }.collectAsState(initial = StonechatThemeMirror.DEFAULT_THEME)
         // Read each time Settings is shown again (coming back from Appearance composes this screen anew).
         val isGraphiteIcon = remember { launcherIconSummary.isGraphite() }
+        val pushStatus by pushStatusService.status.collectAsState()
         return StonechatSettingsState(
             networks = networks,
             theme = theme,
             isGraphiteIcon = isGraphiteIcon,
+            pushStatus = pushStatus,
         )
     }
 }

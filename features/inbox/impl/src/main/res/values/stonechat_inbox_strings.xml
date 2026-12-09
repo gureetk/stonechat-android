@@ -44,6 +44,14 @@
     <string name="stonechat_inbox_banner_battery_title">Notifications not arriving?</string>
     <string name="stonechat_inbox_banner_battery_description">Turn off battery optimisation for Stonechat, so notifications arrive on time.</string>
     <string name="stonechat_inbox_banner_battery_action">Turn off optimisation</string>
+    <!-- M14: the push banners. -->
+    <string name="stonechat_inbox_banner_push_not_set_up_title">Notifications are not set up</string>
+    <string name="stonechat_inbox_banner_push_not_set_up_description">Stonechat needs a small app such as ntfy to receive notifications.</string>
+    <string name="stonechat_inbox_banner_push_off_title">Notifications are off</string>
+    <string name="stonechat_inbox_banner_push_off_description">Allow notifications for Stonechat to hear about new messages.</string>
+    <string name="stonechat_inbox_banner_push_gone_title">Your notification app is gone</string>
+    <string name="stonechat_inbox_banner_push_gone_description">The app that delivered notifications was uninstalled. Install ntfy again, or choose another.</string>
+    <string name="stonechat_inbox_banner_push_action">Set up</string>
     <!-- M8b: the sheet's actions, search and the swipe. -->
     <string name="stonechat_inbox_menu_mark_unread">Mark as unread</string>
     <string name="stonechat_inbox_search_hint">Type part of a chat\'s name</string>

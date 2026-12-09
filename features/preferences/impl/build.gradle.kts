@@ -85,6 +85,8 @@ dependencies {
     implementation(projects.features.appearance.api)
     // STONECHAT (M13b): Stonechat's Settings root (ca.gureet.stonechat.features.settings) and its Privacy and security entry.
     implementation(projects.features.privacy.api)
+    // STONECHAT (M14): the Notifications row's second line and the Delivery card of the Notifications screen.
+    implementation(projects.features.push.api)
     implementation(projects.libraries.emoji.api)
     implementation(projects.services.analytics.api)
     implementation(projects.services.analytics.compose)
@@ -125,6 +127,8 @@ dependencies {
     testImplementation(projects.features.appearance.test)
     // STONECHAT (M13b): fakes for DefaultPreferencesEntryPointTest and the Settings root's presenter test.
     testImplementation(projects.features.privacy.test)
+    // STONECHAT (M14): fakes of the push status and its entry point.
+    testImplementation(projects.features.push.test)
     testImplementation(projects.libraries.indicator.test)
     testImplementation(projects.libraries.pushproviders.test)
     testImplementation(projects.libraries.sessionStorage.test)

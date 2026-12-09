@@ -74,6 +74,8 @@ fun NotificationSettingsView(
     onTroubleshootNotificationsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // STONECHAT (M14): Stonechat's Delivery card (push status, gateway, test, own-server switch), drawn at the top.
+    stonechatDeliveryCard: @Composable () -> Unit = {},
 ) {
     OnLifecycleEvent { _, event ->
         when (event) {
@@ -86,6 +88,8 @@ fun NotificationSettingsView(
         onBackClick = onBackClick,
         title = stringResource(id = R.string.screen_notification_settings_title)
     ) {
+        // STONECHAT (M14): the Delivery card.
+        stonechatDeliveryCard()
         when (state.matrixSettings) {
             is NotificationSettingsState.MatrixSettings.Invalid -> InvalidNotificationSettingsView(
                 showError = state.matrixSettings.fixFailed,

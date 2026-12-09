@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.settings
 
+import ca.gureet.stonechat.features.push.api.PushStatus
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -123,11 +124,11 @@ fun StonechatSettingsRootView(
             tag = StonechatSettingsTestTag.NETWORKS,
             onClick = onOpenNetworks,
         )
-        // "Delivered by ntfy (UnifiedPush)" comes with M14 (app-screens.md choice 7).
+        // M14: "Delivered by ntfy (UnifiedPush)", "Not set up" or "Problem" (app-screens.md choice 7).
         SettingsRow(
             icon = CompoundIcons.Notifications(),
             title = R.string.stonechat_settings_notifications,
-            subtitle = null,
+            subtitle = pushSubtitle(stonechatState.pushStatus),
             tag = StonechatSettingsTestTag.NOTIFICATIONS,
             onClick = onOpenNotificationSettings,
         )
@@ -333,4 +334,13 @@ internal fun StonechatSettingsRootViewPreview(
         onOpenDeveloperSettings = {},
         onSignOutClick = {},
     )
+}
+
+/** M14: the Notifications row's second line, from the push status. */
+@Composable
+private fun pushSubtitle(status: PushStatus): String? = when (status) {
+    is PushStatus.Active -> stringResource(R.string.stonechat_settings_notifications_active, status.distributorName)
+    PushStatus.NotSetUp -> stringResource(R.string.stonechat_settings_notifications_not_set_up)
+    is PushStatus.Problem -> stringResource(R.string.stonechat_settings_notifications_problem)
+    PushStatus.Registering -> null
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import ca.gureet.stonechat.features.push.api.PushStatusRecorder
 import dev.zacsweers.metro.Inject
 import im.vector.app.features.analytics.plan.CryptoSessionStateChange
 import im.vector.app.features.analytics.plan.UserProperties
@@ -62,6 +63,8 @@ class LoggedInPresenter(
     private val networkMonitor: NetworkMonitor,
     private val localNetworkPermissionAdvisor: LocalNetworkPermissionAdvisor,
     permissionsPresenterFactory: PermissionsPresenter.Factory,
+    // STONECHAT (M14): the registration result goes to the push status (inbox banner, Settings) instead of an error dialog.
+    private val pushStatusRecorder: PushStatusRecorder,
 ) : Presenter<LoggedInState> {
     private val localNetworkPermissionsPresenter: PermissionsPresenter =
         permissionsPresenterFactory.create(Manifest.permission.ACCESS_LOCAL_NETWORK)
@@ -81,7 +84,10 @@ class LoggedInPresenter(
                         SessionVerifiedStatus.Unknown -> Unit
                         SessionVerifiedStatus.Verified -> {
                             Timber.tag(pusherTag.value).d("Ensure pusher is registered")
-                            pushService.ensurePusherIsRegistered(matrixClient).fold(
+                            pushService.ensurePusherIsRegistered(matrixClient)
+                                // STONECHAT (M14): recorded for the push status.
+                                .also { pushStatusRecorder.record(it) }
+                                .fold(
                                 onSuccess = {
                                     Timber.tag(pusherTag.value).d("Pusher registered")
                                     pusherRegistrationState.value = AsyncData.Success(Unit)
@@ -93,6 +99,8 @@ class LoggedInPresenter(
                             )
                         }
                         SessionVerifiedStatus.NotVerified -> {
+                            // STONECHAT (M14): recorded for the push status.
+                            pushStatusRecorder.record(Result.failure(PusherRegistrationFailure.AccountNotVerified()))
                             pusherRegistrationState.value = AsyncData.Failure(PusherRegistrationFailure.AccountNotVerified())
                         }
                     }
