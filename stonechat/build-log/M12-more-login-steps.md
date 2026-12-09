@@ -18,6 +18,8 @@ CI on pull request #17.
   - `the same submit again (same txn_id): ServerError HTTP 500 M_UNKNOWN "Internal error in login step"`: the bridge answers a repeated submit of a failed step with the same error (it keeps finished logins for 10 minutes), so repeating is safe here too.
   - `cancel after the failure: NotFound`: the bridge had already ended the process itself.
   - `runner: form with 2 fields -> Completed`: `LoginRunner` with the real `ProvisioningClient` completed a form login on the rig.
+- Run 2 (`8eee4f77`): the `fdroid` debug APK built (both APKs uploaded); 431 of 432 networks unit tests passed, 1 failed: `LoginRunnerTest` "a bridge that answers every wait at once with a new step ... ends as expired" expected `afterFirstStep=false`, but five different QR steps had been shown, so `true` is the intended result. The test was corrected. Previews rendered and were published; the rig workflow was green again.
+- Run 2 emulator smoke test: green. Every flow passed for both accounts (smoker 01, 02, 03, 04, 06, 07, 08, 09, 10, 12, 11; invitee 01, 02, 05), 02_firstrun first time. Flow `12_form_login_error` typed a wrong password, reached the failure screen with the generic wording ("Sign-in failed" group of the assertion), tapped Try again, and saw the form again with the username kept, the note "Signing in again from the start." and Sign in disabled. Flow `11_form_login` signed in through the username and password form and reached the Connected screen.
 
 ## Part 0: read and confirm (before any code)
 
