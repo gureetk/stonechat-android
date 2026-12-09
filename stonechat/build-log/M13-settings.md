@@ -1,6 +1,6 @@
 # M13 Settings, appearance, privacy and hiding
 
-Status: in progress (M13a, Parts 1 to 4, CI running)
+Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) continues this file
 Date: 2026-12-09
 Branch and pull request: `m/13a-settings`, [#18](https://github.com/gureetk/stonechat-android/pull/18) (M13a)
 Upstream base: Element X v26.11.1, `stonechat` at `d9095185` (after M12)
@@ -18,6 +18,23 @@ CI round 1 (commit `e9bf71cd`, run 48231006011):
 - Previews rendered and published (220 images). Six dark images compared byte for byte with earlier milestones' (InboxView_Night_0 with M09, NetworksListView_Night_0 with M06, StonechatChatBubbles_Night_0 with M10, PaletteSheet_Night_0 with M06, NetworkLoginView_Night_0 with M12, StonechatWelcomeView_Night_0 with M09): all identical, so dark did not change.
 - The previews showed a bug: the graphite tile drew the coral scheme's dark bird, because `generate.py`'s `foreground_xml` ignored its colour parameters. Fixed in round 2 (the legacy PNGs were already right).
 - Smoke: every earlier flow passed (02_firstrun needed its usual restart). `13_appearance` passed: Light then back to Dark, then Graphite; the app closed when the alias switched, as the screen warns. The harness check printed `ca.gureet.stonechat.debug/io.element.android.x.LauncherGraphite` from `cmd package resolve-activity --brief` (the dumpsys fallback was not needed). `13b` failed: after the cold start, Element's "No distributors available" notification error dialog covered the app. Fixed in round 2 by dismissing it as the other flows do.
+
+CI round 2 (commit `585b8550`): every job green. Build and the same unit tests green (appearance 15, mirror 6, networks 432 with 6 rig skips, inbox 91). Smoke: every flow passed for both users (02_firstrun needed its usual restart once for `invitee`). `13_appearance` passed; the alias check printed `ca.gureet.stonechat.debug/io.element.android.x.LauncherGraphite`; `13b_appearance_coral` passed; the check then printed `ca.gureet.stonechat.debug/io.element.android.x.LauncherCoral`. Screenshots 130 (Dark), 131 (Light) and 132 (Graphite) are in the run's smoke artifact.
+
+Images in `img/M13a/` (126 files): every Day preview of the Stonechat screens (inbox and its rows, favourites, chips, requests, banners, search, row sheet, swipe; welcome; Choose your networks; Networks list; login screens; chat top bar, composer, bubbles; action sheet and backdrop), the theme gallery in Day (palette, text, controls, lists, dialog, chat sample), the Appearance screen in Day and Night (4 states), six dark images re-rendered and identical to earlier milestones (named above), and the icon renders `launcher-{coral,graphite}-{circle,square}.png` and `launcher-*-legacy-round-192px.png` (CairoSVG from `generate.py --previews-m13a`; Android itself did not render these).
+
+Day images against the light mockups (by eye, from the mockups' source values):
+- Main (inbox): canvas, rows, chips, avatars (`#F1EEEC` with `#1C1B1B`), unread time and count in coral, New chat coral with white: match. The search pill is the raised grey, the mockup draws it white.
+- Chat: incoming bubble `#F1EEEC`, outgoing `#FFE3DC`, the top bar's "WhatsApp · 4 people", the composer hint: match.
+- ChatActions: the sheet is white (level-1 canvas) over the tinted chat, "Sent on WhatsApp" in secondary text: match; the lifted message and floating reaction bar are not built (M11).
+- Networks: rows and section titles match; "Signed out. Tap to reconnect." is Element's red where the mockup has amber `#8A5300` (open question below).
+- PickNetworks, SignIn (welcome), LoginForm, LoginQR: canvas, coral Continue with white text, secondary text, the white QR card: match.
+- Appearance: layout, sizes, tiles, tick and warning match; the tick badge is drawn on the tile's ring box, so it sits about 1 dp further in than the mockup.
+- Empty, Settings: Settings is M13b; the empty inbox's coral line icons use `#D9533B` as drawn.
+- Not drawn in either theme, so only "consistent with its neighbours" is claimed: Requests (Accept is the near-black primary button, as it is near-white in dark), the row sheet, search, banners, filter-empty.
+- Previews shorter than the screen show Paparazzi's dark window below the content in Day (also in earlier milestones' Day images); that is the test harness, not the app.
+
+First frame for a light user: the window and splash take the light canvas from `values/` (AppCompat applies the mirror's night mode before the activity starts), and the first Compose frame reads the mirror, so no dark frame is expected. Not seen on a device: the smoke screenshots are taken after the switch, not at a cold start in Light.
 
 Not verified: anything on a phone; the light theme on Element's own screens (room details, member lists, lock screens) beyond what the palette gives them; the icon on a real launcher.
 
@@ -56,4 +73,12 @@ Element files edited (ledger in `UPSTREAM.md`): `ElementThemeApp.kt`, `ElementXA
 4. With themed icons turned on, both icons look the same.
 
 ## Handoff
-(in progress)
+1. M13b starts from here: same log file, new branch `m/13b-settings` (the preview publisher puts images in `img/M13b`).
+2. The Appearance row is in Element's `PreferencesRootView` (`onOpenAppearance`, tag `stonechat-settings-appearance`) and opened through `PreferencesRootNode.Callback.navigateToAppearance()` and `PreferencesFlowNode.NavTarget.Appearance`. M13b's Settings root must keep a row that calls `navigateToAppearance()`; its second line can read the theme with `withStonechatDefaultTheme()` and the icon with `LauncherIconController.stored()`.
+3. Module `features/appearance/{api,impl,test}`: `AppearanceEntryPoint` (bound in SessionScope), `FakeAppearanceEntryPoint`.
+4. Theme: Element's `AppPreferencesStore` theme string; nothing stored means Dark. The mirror is `StonechatThemeMirror` in `libraries/designsystem` (`ca.gureet.stonechat.designsystem`), SharedPreferences file `stonechat_theme_mirror`, key `theme`.
+5. Icon: SharedPreferences `stonechat_appearance`, key `launcher_icon`; aliases `io.element.android.x.LauncherCoral` / `LauncherGraphite`; start-up check `LauncherIconInitializer` (androidx.startup, from the appearance module's manifest).
+6. Light palette: `StonechatColors.kt` in `libraries/compound` (`StonechatStone`, `StonechatCoralLight`, `StonechatAmberLight`, `StonechatAliasesLight`, `stonechatColorsLight`). The splash check reads `val canvas` inside `object StonechatGraphite` and `object StonechatStone`.
+7. Smoke: `13_appearance` and `13b_appearance_coral` run last for `smoker`, joined by `&&` with `check_launcher_alias` in `run_on_emulator.sh`. New smoker flows for M13b go before `13_appearance` (switching the icon closes the app), or after `13b`, which leaves the app open on Appearance with Coral.
+8. A cold start on the emulator shows Element's "No distributors available" notification dialog; flows that start the app dismiss `dialog-positive`.
+9. `AppearanceStateProvider` states 0 to 3 are M13a's; add new ones at the end.
