@@ -1,6 +1,6 @@
 # M15 Cookie login
 
-Status: partial: Neon audit fixes done (CI pending), not merged; waiting for the owner's go-ahead for a Fable audit
+Status: partial: Neon audit fixes done, CI green on `54d11cbf`, not merged; waiting for the owner's go-ahead for a Fable audit
 Date: 2026-12-10
 Branch and pull request: `m/15-cookie-login` (one branch and one pull request for M15a and M15b, see Decisions)
 Upstream base: Element X v26.11.1 (unchanged); branched from `stonechat` at `09f0bd58` (M14's squash merge)
@@ -126,6 +126,8 @@ Behaviour changes a person (or a bridge) could notice, all the safer option:
 - On phones with web view profiles, one fixed profile (`stonechat-login`) is wiped before and after each sign-in instead of a new profile per sign-in.
 - If the wipe before the page fails, the page does not open ("The page could not be loaded").
 - If the OkHttp public suffix list cannot be loaded on a phone, the "site" shrinks to the login host and its subdomains (fewer headers and initial cookies accepted). The smoke log line "web sign-in opening … site=true|false" says whether it loaded on the emulator.
+
+CI on `54d11cbf` (all the other fixes): all seven checks green. `fdroid` debug build; `:features:networks:api` and `:features:networks:impl` unit tests passed (the impl task ran, not from cache; per-test counts not read, because the test report artifact's storage host is blocked from this workspace); the rig (both homeserver configs and the networks code against the rig, `BridgeRigTest`); previews rendered and published (no screen changed); emulator smoke `exit 0`, including 19 (blocked link, notice, Stop), 17 (the page heading was read: "Assert that \"Rig page: (loading|cookies set)\" is visible... COMPLETED", then Connected) and 18 (local storage through the listener, Connected). App log: `profile=false` (wipe mode, as before), `site=false`, which is expected for `localhost` (it has no registrable domain), so whether OkHttp's suffix list loads on a phone is still not verified. Not verified: profile mode, `DELETE_BROWSING_DATA`, a renderer crash, any non-rig site.
 
 CI on `b2a24406` (fixes 1, 6, 12): all seven checks green: fdroid debug build with the networks unit tests, the rig (both homeserver configs and the networks code against the rig), previews rendered and published, and the emulator smoke test. The per-test counts were not read (the test report artifact could not be downloaded from this workspace).
 
