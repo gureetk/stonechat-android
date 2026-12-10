@@ -1,6 +1,6 @@
 # M13 Settings, appearance, privacy and hiding
 
-Status: done for M13a (Parts 1 to 4); M13b (Parts 5 to 9) partial, see the M13b section
+Status: done (M13a Parts 1 to 4; M13b Parts 5 to 9, with the M13b audit fixes)
 Date: 2026-12-09
 Branch and pull request: `m/13a-settings`, [#18](https://github.com/gureetk/stonechat-android/pull/18) (M13a); `m/13b-settings` (M13b, pull request below)
 Upstream base: Element X v26.11.1, `stonechat` at `d9095185` (after M12)
@@ -223,11 +223,15 @@ Round A1 (commit `603bad6c`, run 48426753240): build and previews failed in `:fe
 
 Round A2 (commit `0d3c82fa`, run 48428555370): build, unit tests, previews and publish green. Smoke: every flow up to `15_app_lock` passed; in 15 the PIN was asked before the auto-lock choice (S3), the warm return locked and unlocked, and the cold start with the PIN showed Element's unlock screen and took the PIN (S5). It then failed waiting for the app because Element's "No distributors available" error dialog covered it after the cold start (the CI emulator has no push distributor; `02_firstrun` dismisses the same dialog). Round A3 dismisses it in 15 too (harness only). Unit tests in A2, all green: privacy 29 (`AutoLockTimerTest` 14, `PrivacyPresenterTest` 8, `StonechatLockCoverTest` 2, `PrivacySettingsStoreTest` 2, `StonechatPrivacyGateTest` 3); lockscreen 18 (`StonechatAutoLockServiceTest` 13, Element's `DefaultLockScreenEntryPointTest` 2 and `DefaultLockScreenServiceTest` 3); stonechatui 10. Previews: `PrivacyView` 1 and 3 (Day and Night) re-rendered from `ci-previews/M13b` at `0d3c82fa` and copied into `img/M13b/`: with a PIN the hide switch is drawn on and disabled with "Always on while a PIN is set."
 
+Round A4 (commit `d8498332`, run 48433856059 and the rig run 48433856099; A3 at `ebe12938` was cancelled by that push): **every job green.** Build, the same unit tests as A2, splash check, rig, previews and publish. Smoke, `smoker`: 01 to 14b as before, then `15_app_lock`: PIN set, Auto-lock asked for the PIN before the choices, Immediately, Home and back: locked, PIN, app; stop and start with the PIN: Element's unlock screen, PIN, Element's "No distributors" dialog dismissed, app; PIN removed, row "Off", screenshot `151-AppLockOff`. `invitee`: 01, 02, 05 passed. Result: exit 0. The commit after A4 changes only this log and `BUILD_LOG.md`.
+
+Not verified after the fixes: anything on a phone; the cover's timing by eye (a notification tap while locked, the return animation); the deep-sleep case on real hardware (unit tests with a fake clock only); biometric unlock in the new PIN step.
+
 ## M13b handoff
 
 1. Branch `m/13b-settings`, PR 19 (draft) into `stonechat`, opened through the REST API. Code is complete for Parts 5 to 9.
-2. CI green on round 3 (see verification). Audit hold: the owner decides on the audit; fixes from it go in this PR, then CI again.
-3. Audit hold: when green, do not merge and do not request an audit. Report "ready for audit, waiting for the owner".
+2. CI green on round 3, then audited (Fable, no blocker). The owner approved fixing S1 to S5 with S3 = PIN for the auto-lock time and S4 = hiding forced on with a PIN; done, CI round A4 green (see "M13b audit fixes").
+3. Merged after A4 by squash, as `M13b: Settings root, Privacy and security, app lock and hiding`. Nits N1 to N6 of the audit are open for the Director.
 4. Preview images: round 1's M13b renders are in `img/M13b/` (56). Copy again only if a later round changes a Stonechat screen.
 5. Smoke `02_firstrun` has a known flaky Element start-up freeze; re-run before blaming M13b.
 6. `15_app_lock` types PIN 2580 and taps "Forgot PIN?" only as the lock-screen marker; check its keypad taps first if it fails.
