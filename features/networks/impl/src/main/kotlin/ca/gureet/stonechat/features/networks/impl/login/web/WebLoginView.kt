@@ -277,7 +277,8 @@ private fun HostBar(host: String) {
             style = ElementTheme.typography.fontBodyMdMedium,
             color = ElementTheme.colors.textPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            // M15 audit S2: a long host loses its start, never its end: the end says whose site it is.
+            overflow = TextOverflow.StartEllipsis,
             modifier = Modifier.stonechatTestTag(WebLoginTestTags.HOST),
         )
     }
@@ -336,6 +337,8 @@ internal class WebLoginPreviewProvider : PreviewParameterProvider<WebLoginPrevie
             WebLoginPreviewState(WebLoginChrome(host = "www.example.org", hidden = true, hiddenTimedOut = true)),
             // 9: the page could not load.
             WebLoginPreviewState(WebLoginChrome(host = "www.example.org", loadFailed = true)),
+            // 10: a host too long for the bar (M15 audit S2): the start is cut, and the end, which says whose site it is, shows.
+            WebLoginPreviewState(WebLoginChrome(host = "www.example.org.account-security-check.verify-your-login.attacker.example")),
         )
 }
 

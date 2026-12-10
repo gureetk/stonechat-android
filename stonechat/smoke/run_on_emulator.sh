@@ -229,6 +229,9 @@ echo
 echo "=== app log: web sign-in lines (features, user agent, script modes; no values or addresses), last 40"
 grep -E "StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
+echo "=== emulator web view (profile mode needs 119 or later, M15 audit S1; this run's \"web view features\" line above says which mode ran)"
+adb shell dumpsys webviewupdate 2>/dev/null | tr -d '\r' | grep -E "Current WebView package|Valid package|Invalid package" | cut -c1-200
+echo
 echo "=== app log: Stonechat networks, origins and web sign-in lines (counts only, last 40)"
 grep -E "StonechatBridges|StonechatOrigins|StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
