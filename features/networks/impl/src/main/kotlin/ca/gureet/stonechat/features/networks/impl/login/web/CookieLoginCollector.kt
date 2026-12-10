@@ -197,7 +197,12 @@ internal class CookieLoginCollector(
         val matches = pattern == null || pattern.match(value) == GoRegex.Match.YES
         val current = entries[id]
         if (current != null) {
-            if (current.value == value) return false
+            if (current.value == value) {
+                // M15 audit S7: a check that was late or gave up earlier is made again with every read, and a pass now counts.
+                if (current.matchesPattern || !matches) return false
+                entries[id] = Entry(current.value, current.from, matchesPattern = true)
+                return true
+            }
             if (current.matchesPattern && !matches) return false
         }
         entries[id] = Entry(value, from, matches)

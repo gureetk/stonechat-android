@@ -7,10 +7,12 @@
 
 package ca.gureet.stonechat.features.networks.impl.login.web
 
+import timber.log.Timber
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -34,20 +36,27 @@ import java.util.regex.PatternSyntaxException
  * - Java's engine backtracks and can run for an exponential time on a hostile pattern, where RE2 cannot. So (M15
  *   audit, Neon 1): a pattern with nested repetition (a repeated group that itself repeats or has alternatives, such as
  *   `(a+)+` or `(a|aa)*`) is refused at [compile] ([hasNestedRepetition]); and every match runs on a background thread
- *   and is abandoned after [MATCH_TIMEOUT_MS] ([runWithTimeout]): giving up counts as "no match" ([Match.GAVE_UP]), and
- *   a pattern that gave up once is not run again. A thread that cannot be stopped keeps running, but only
- *   [MAX_STUCK_MATCHES] such threads exist at once; beyond that every match gives up at once. On the desktop JVM the
- *   text is also read through a [DeadlineCharSequence], which stops the match itself; Android's matcher (ICU) copies
- *   the text first, so there only the thread timeout holds.
+ *   and is abandoned after [MATCH_TIMEOUT_MS] ([runWithTimeout]): giving up counts as "no match". A match that was
+ *   running when the wait ended ([Match.GAVE_UP]) is blamed on its pattern, which is not run again. One that had not
+ *   started yet ([Match.LATE], M15 audit S7: a busy phone) is not: nothing ran, nothing is counted, and the pattern is
+ *   tried again at the next read. A thread that cannot be stopped keeps running, but only [MAX_STUCK_MATCHES] such
+ *   threads exist at once; beyond that a match is not started at all ([Match.LATE]). On the desktop JVM the text is
+ *   also read through a [DeadlineCharSequence], which stops the match itself; Android's matcher (ICU) copies the text
+ *   first, so there only the thread timeout holds.
  * - Patterns longer than [MAX_PATTERN_LENGTH] are refused, and texts longer than [MAX_TEXT_LENGTH] never match.
  * - Matching is a search anywhere in the text, as Go's `MatchString` is.
  */
 internal class GoRegex private constructor(private val pattern: Pattern) {
-    enum class Match { YES, NO, GAVE_UP }
+    /**
+     * [GAVE_UP]: the match was running when the wait ended (or threw): no match, and this pattern is not run again.
+     * [LATE]: it was not started in time (the phone is busy, or too many abandoned matches are still running): no
+     * match, nothing is counted and the pattern is not blamed.
+     */
+    enum class Match { YES, NO, GAVE_UP, LATE }
 
     fun matches(text: String): Boolean = match(text) == Match.YES
 
-    /** True once a match of this pattern was abandoned: it is not run again. */
+    /** True once a match of this pattern was abandoned while it ran: it is not run again. */
     @Volatile
     private var gaveUp = false
 
@@ -58,7 +67,15 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
             val deadline = System.nanoTime() + timeoutMs * NANOS_PER_MILLI
             pattern.matcher(DeadlineCharSequence(text, deadline)).find()
         }
-        if (result == Match.GAVE_UP) gaveUp = true
+        when (result) {
+            Match.GAVE_UP -> {
+                gaveUp = true
+                // M15 audit S7: logged (no pattern, no text).
+                Timber.tag(TAG).w("regex match gave up; its pattern (${pattern.pattern().length} chars) is not run again")
+            }
+            Match.LATE -> Timber.tag(TAG).d("regex match was late; it is tried again at the next read")
+            Match.YES, Match.NO -> Unit
+        }
         return result
     }
 
@@ -73,13 +90,25 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
         /** Abandoned matches that may still be running; beyond this many, every match gives up at once. */
         const val MAX_STUCK_MATCHES = 2
 
+        private const val TAG = "StonechatWebLogin"
+
         private val stuck = AtomicInteger(0)
 
-        private val executor: ExecutorService = Executors.newCachedThreadPool { work ->
-            Thread(work, "stonechat-regex").apply {
-                isDaemon = true
-                priority = Thread.MIN_PRIORITY
-            }
+        // The states of one run: queued, running, finished in time, abandoned while running (counted in `stuck` until it
+        // ends), cancelled before it ran (counts nothing).
+        private const val QUEUED = 0
+        private const val RUNNING = 1
+        private const val FINISHED = 2
+        private const val ABANDONED = 3
+        private const val CANCELLED = 4
+
+        /**
+         * The threads matches run on. Normal priority (M15 audit S7): at the lowest priority a match could be late on a
+         * busy phone without being slow. Replaced by tests only.
+         */
+        @Volatile
+        internal var executor: ExecutorService = Executors.newCachedThreadPool { work ->
+            Thread(work, "stonechat-regex").apply { isDaemon = true }
         }
 
         private val QUANTIFIER_BODY = Regex("""\d+(,\d*)?""")
@@ -88,39 +117,66 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
         internal fun stuckMatches(): Int = stuck.get()
 
         /**
-         * Runs [work] on the regex thread and waits [timeoutMs] for it. [Match.GAVE_UP] when it took too long, threw
-         * (the JVM deadline, a stack overflow) or could not start. An abandoned run is interrupted and counted in
-         * [stuckMatches] until it ends.
+         * Runs [work] on the regex thread and waits [timeoutMs] for it.
+         * - [Match.YES] or [Match.NO]: it finished in time.
+         * - [Match.GAVE_UP]: it was running when the wait ended (it is interrupted, and counted in [stuckMatches] until
+         *   it ends), or it threw (the JVM's deadline, a stack overflow).
+         * - [Match.LATE]: it had not started when the wait ended: cancelled, nothing is counted. Also when
+         *   [MAX_STUCK_MATCHES] abandoned matches are still running: nothing is started.
          */
         internal fun runWithTimeout(timeoutMs: Long, work: () -> Boolean): Match {
-            if (stuck.get() >= MAX_STUCK_MATCHES) return Match.GAVE_UP
-            // 0: running, 1: finished in time, 2: abandoned (counted in `stuck` until it ends).
-            val state = AtomicInteger(0)
+            if (stuck.get() >= MAX_STUCK_MATCHES) return Match.LATE
+            val state = AtomicInteger(QUEUED)
             val future = try {
                 executor.submit(
                     Callable {
+                        // The wait ended while this was queued: it is never run, and it counted nothing.
+                        if (!state.compareAndSet(QUEUED, RUNNING)) return@Callable false
                         try {
                             work()
                         } finally {
-                            if (!state.compareAndSet(0, 1)) stuck.decrementAndGet()
+                            // Abandoned while it ran: it was counted, so its slot is given back now.
+                            if (!state.compareAndSet(RUNNING, FINISHED)) stuck.decrementAndGet()
                         }
                     }
                 )
             } catch (e: RejectedExecutionException) {
-                return Match.GAVE_UP
+                return Match.LATE
             }
             return try {
                 if (future.get(timeoutMs, TimeUnit.MILLISECONDS)) Match.YES else Match.NO
             } catch (e: TimeoutException) {
-                if (state.compareAndSet(0, 2)) stuck.incrementAndGet()
-                future.cancel(true)
-                Match.GAVE_UP
+                endWait(state, future)
             } catch (e: ExecutionException) {
                 // The JVM's deadline, or a stack overflow in Java's recursive matcher.
                 Match.GAVE_UP
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
+                Match.LATE
+            }
+        }
+
+        /** The wait for [future] ended: cancel a run that never started, abandon one that is running. */
+        private fun endWait(state: AtomicInteger, future: Future<Boolean>): Match {
+            if (state.compareAndSet(QUEUED, CANCELLED)) {
+                future.cancel(false)
+                return Match.LATE
+            }
+            // Counted first, so the count never dips below zero if the run ends in between.
+            stuck.incrementAndGet()
+            if (state.compareAndSet(RUNNING, ABANDONED)) {
+                future.cancel(true)
+                return Match.GAVE_UP
+            }
+            // It finished just after the wait, so its answer is there at once.
+            stuck.decrementAndGet()
+            return try {
+                if (future.get()) Match.YES else Match.NO
+            } catch (e: ExecutionException) {
                 Match.GAVE_UP
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                Match.LATE
             }
         }
 
@@ -230,20 +286,29 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
             return false
         }
 
-        /** Null when [goPattern] is null, empty, too long, cannot be translated, or does not compile: the pattern is then ignored. */
+        /**
+         * Null when [goPattern] is null, empty, too long, cannot be translated, or does not compile: the pattern is then
+         * ignored. A refused pattern is logged with its reason and length, never its text (M15 audit, D4).
+         */
         fun compile(goPattern: String?): GoRegex? {
-            if (goPattern.isNullOrEmpty() || goPattern.length > MAX_PATTERN_LENGTH) return null
-            val java = translate(goPattern) ?: return null
-            if (hasNestedRepetition(goPattern)) return null
+            if (goPattern.isNullOrEmpty()) return null
+            if (goPattern.length > MAX_PATTERN_LENGTH) return refused("too long", goPattern)
+            val java = translate(goPattern) ?: return refused("unsupported syntax", goPattern)
+            if (hasNestedRepetition(goPattern)) return refused("nested repetition", goPattern)
             return try {
                 GoRegex(Pattern.compile(java, Pattern.UNIX_LINES or Pattern.UNICODE_CASE))
             } catch (e: PatternSyntaxException) {
-                null
+                refused("does not compile", goPattern)
             } catch (e: IllegalArgumentException) {
-                null
+                refused("does not compile", goPattern)
             } catch (e: StackOverflowError) {
-                null
+                refused("does not compile", goPattern)
             }
+        }
+
+        private fun refused(reason: String, goPattern: String): GoRegex? {
+            Timber.tag(TAG).w("regex pattern refused and ignored ($reason, ${goPattern.length} chars)")
+            return null
         }
 
         private val POSIX_CLASSES = mapOf(

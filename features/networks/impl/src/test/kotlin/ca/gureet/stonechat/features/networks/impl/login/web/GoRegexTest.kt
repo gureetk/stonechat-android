@@ -125,12 +125,53 @@ class GoRegexTest {
         repeat(GoRegex.MAX_STUCK_MATCHES) {
             assertThat(GoRegex.runWithTimeout(20) { release.awaitIgnoringInterrupts() }).isEqualTo(GoRegex.Match.GAVE_UP)
         }
+        // Not started at all, and not blamed on any pattern (S7): LATE, so a pattern is not given up for good by it.
         var ran = false
-        assertThat(GoRegex.runWithTimeout(1_000) { ran = true; true }).isEqualTo(GoRegex.Match.GAVE_UP)
+        assertThat(GoRegex.runWithTimeout(1_000) { ran = true; true }).isEqualTo(GoRegex.Match.LATE)
         assertThat(ran).isFalse()
         release.countDown()
         waitFor { GoRegex.stuckMatches() == 0 }
         assertThat(GoRegex.runWithTimeout(1_000) { true }).isEqualTo(GoRegex.Match.YES)
+    }
+
+    @Test
+    fun `M15 audit S7 a match that never started is cancelled and counts nothing, however short the wait`() {
+        repeat(20) { GoRegex.runWithTimeout(0) { true } }
+        waitFor { GoRegex.stuckMatches() == 0 }
+        // Nothing is left over: matches still run, and a simple pattern still works.
+        assertThat(GoRegex.runWithTimeout(1_000) { true }).isEqualTo(GoRegex.Match.YES)
+        assertThat(GoRegex.compile("abc")!!.matches("xabcx")).isTrue()
+    }
+
+    @Test
+    fun `M15 audit S7 a run still queued when the wait ends is late, never runs, and counts nothing`() {
+        var ran = false
+        withBlockedRegexExecutor {
+            assertThat(GoRegex.runWithTimeout(20) { ran = true; true }).isEqualTo(GoRegex.Match.LATE)
+            assertThat(GoRegex.stuckMatches()).isEqualTo(0)
+        }
+        assertThat(ran).isFalse()
+        assertThat(GoRegex.stuckMatches()).isEqualTo(0)
+    }
+
+    @Test
+    fun `M15 audit S7 a pattern that was only late runs again`() {
+        val regex = GoRegex.compile("^[0-9]+$")!!
+        withBlockedRegexExecutor {
+            assertThat(regex.match("12345", timeoutMs = 20)).isEqualTo(GoRegex.Match.LATE)
+        }
+        assertThat(regex.match("12345")).isEqualTo(GoRegex.Match.YES)
+        assertThat(regex.match("12x45")).isEqualTo(GoRegex.Match.NO)
+    }
+
+    @Test
+    fun `M15 audit S7 a pattern whose match was running when the wait ended is given up for good`() {
+        // Passes the screen for nested repetition (N1) but takes far too long on a long text.
+        val regex = GoRegex.compile("a*a*a*a*a*a*a*a*a*a*a*a*b")!!
+        assertThat(regex.match("a".repeat(2_000))).isEqualTo(GoRegex.Match.GAVE_UP)
+        // Not run again, even on a text it would answer at once.
+        assertThat(regex.match("b")).isEqualTo(GoRegex.Match.GAVE_UP)
+        waitFor { GoRegex.stuckMatches() == 0 }
     }
 
     /** Like a native matcher (ICU on Android), which an interrupt does not stop. */
@@ -154,5 +195,37 @@ class GoRegexTest {
     @Test
     fun `Go's case-insensitive flag works`() {
         assertThat(GoRegex.compile("(?i)^c_USER$")!!.matches("C_user")).isTrue()
+    }
+}
+
+/**
+ * Runs [block] with the regex thread pool replaced by one whose only thread is busy, so every match is queued and cannot
+ * start: what a phone too busy to start a thread in time looks like. Puts the pool back afterwards.
+ */
+internal fun <T> withBlockedRegexExecutor(block: () -> T): T {
+    val single = java.util.concurrent.Executors.newSingleThreadExecutor { work -> Thread(work, "test-regex").apply { isDaemon = true } }
+    val release = java.util.concurrent.CountDownLatch(1)
+    val started = java.util.concurrent.CountDownLatch(1)
+    single.submit {
+        started.countDown()
+        while (true) {
+            try {
+                release.await()
+                break
+            } catch (e: InterruptedException) {
+                // Keep it busy.
+            }
+        }
+    }
+    started.await()
+    val previous = GoRegex.executor
+    GoRegex.executor = single
+    try {
+        return block()
+    } finally {
+        GoRegex.executor = previous
+        release.countDown()
+        single.shutdown()
+        single.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
     }
 }

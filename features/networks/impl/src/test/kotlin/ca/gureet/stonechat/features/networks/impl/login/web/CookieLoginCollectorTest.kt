@@ -93,6 +93,37 @@ class CookieLoginCollectorTest {
     }
 
     @Test
+    fun `a value whose pattern check was late counts at the next read, once (S7)`() {
+        val collector = collectorFor(metaStep)
+        assertThat(collector.onPageUrl("https://www.example.org/home")).isTrue()
+        withBlockedRegexExecutor {
+            // The value is kept, but the check could not run in time: not enough for an automatic submit yet.
+            assertThat(collector.onCookies("https://example.org/", "c_user=12345; xs=99")).isTrue()
+            assertThat(collector.state.values.asMap()).containsExactly("c_user", "12345", "xs", "99")
+            assertThat(collector.state.canFinishByHand).isTrue()
+            assertThat(collector.state.readyForAutoSubmit).isFalse()
+        }
+        // The next read of the same value is checked again, and the pass counts.
+        val before = collector.version
+        assertThat(collector.onCookies("https://example.org/", "c_user=12345; xs=99")).isTrue()
+        assertThat(collector.version).isGreaterThan(before)
+        assertThat(collector.state.readyForAutoSubmit).isTrue()
+        // And then nothing changes any more.
+        assertThat(collector.onCookies("https://example.org/", "c_user=12345; xs=99")).isFalse()
+    }
+
+    @Test
+    fun `a value that fails its pattern is not turned into a pass by being read again (S7)`() {
+        val collector = collectorFor(metaStep)
+        collector.onCookies("https://example.org/", "c_user=abc; xs=99")
+        collector.onPageUrl("https://www.example.org/home")
+        assertThat(collector.state.readyForAutoSubmit).isFalse()
+        assertThat(collector.onCookies("https://example.org/", "c_user=abc; xs=99")).isFalse()
+        assertThat(collector.state.readyForAutoSubmit).isFalse()
+        assertThat(collector.state.canFinishByHand).isTrue()
+    }
+
+    @Test
     fun `a cookie domain matches subdomains and ignores a leading dot, but not other domains`() {
         val collector = collectorFor(metaStep)
         collector.onCookies("https://notexample.org/", "c_user=1; xs=2")
