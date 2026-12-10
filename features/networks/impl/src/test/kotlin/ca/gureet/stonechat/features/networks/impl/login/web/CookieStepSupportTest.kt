@@ -35,7 +35,8 @@ class CookieStepSupportTest {
             assertThat(checkCookieStep(aCookieStep(aField("a", cookie), url = url), WebFeatures.ALL, isDebug = false))
                 .isEqualTo(WebRefusalReason.URL_BLOCKED)
         }
-        assertThat(checkCookieStep(aCookieStep(aField("a", cookie), url = "http://localhost:29330/pages/cookies.html"), WebFeatures.ALL, isDebug = true)).isNull()
+        val rigStep = aCookieStep(aField("a", cookie), url = "http://localhost:29330/pages/cookies.html")
+        assertThat(checkCookieStep(rigStep, WebFeatures.ALL, isDebug = true)).isNull()
         assertThat(checkCookieStep(aCookieStep(aField("a", cookie), url = "http://localhost:29330/pages/cookies.html"), WebFeatures.ALL, isDebug = false))
             .isEqualTo(WebRefusalReason.URL_BLOCKED)
     }

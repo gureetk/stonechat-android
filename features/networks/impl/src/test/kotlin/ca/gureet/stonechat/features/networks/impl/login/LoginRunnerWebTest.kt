@@ -11,6 +11,7 @@ import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
 import ca.gureet.stonechat.features.networks.impl.client.CookieSourceType
 import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
+import ca.gureet.stonechat.features.networks.impl.login.web.CookieLoginCollector
 import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
 import ca.gureet.stonechat.features.networks.impl.login.web.aCookieStep
 import ca.gureet.stonechat.features.networks.impl.login.web.aField
@@ -89,6 +90,19 @@ class LoginRunnerWebTest {
         assertThat(runner.web.submitting).isFalse()
         assertThat(api.cookieSubmitCalls).isEmpty()
         assertThat(cleanWebValues(aCookieStep(aField("o", aSource(CookieSourceType.COOKIE, "o"), required = false)), emptyMap())).isNull()
+    }
+
+    @Test
+    fun `values over the size cap are not sent (nit 17)`() {
+        val step = aCookieStep(
+            aField("r", aSource(CookieSourceType.COOKIE, "r")),
+            aField("o", aSource(CookieSourceType.COOKIE, "o"), required = false),
+        )
+        val tooLong = "x".repeat(CookieLoginCollector.MAX_VALUE_LENGTH + 1)
+        assertThat(cleanWebValues(step, mapOf("r" to "ok", "o" to tooLong))).containsExactly("r", "ok")
+        assertThat(cleanWebValues(step, mapOf("r" to tooLong, "o" to "ok"))).isNull()
+        val atCap = "x".repeat(CookieLoginCollector.MAX_VALUE_LENGTH)
+        assertThat(cleanWebValues(step, mapOf("r" to atCap))).containsExactly("r", atCap)
     }
 
     @Test

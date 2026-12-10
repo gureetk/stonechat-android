@@ -46,9 +46,15 @@ internal data class CollectorState(
  *
  * Rules:
  * - A field has a value once any one of its sources gives one ("only one of these needs to be used").
- * - A cookie source matches by name and by `cookie_domain` (a leading dot ignored, subdomains match; no domain matches
- *   any page). A header or redirect source applies only to URLs its `request_url_regex` matches (none: any URL; one
- *   that cannot be compiled: no URL, so a broken filter never widens what is read).
+ * - A cookie source matches by name and by `cookie_domain` (a leading dot ignored, subdomains match). M15 audit (Neon 7):
+ *   a source with no `cookie_domain` takes the login page's host as its domain, so it never takes a cookie from
+ *   whatever other site the page has moved to.
+ * - A header source applies only to requests to the login page's own site ([LoginSite.contains], M15 audit, Neon 5)
+ *   and, when it has one, that its `request_url_regex` matches.
+ * - A redirect source with a `request_url_regex` applies to the addresses it matches. One without applies only to
+ *   addresses [UrlPolicy] allows (M15 audit, Neon 8), so a blocked `http` or `intent:` address is never sent.
+ * - A regex that cannot be compiled matches no URL, so a broken filter never widens what is read.
+ * - Local storage is taken only from the login page's own origin (M15 audit, Neon 9).
  * - A later non-empty value replaces an earlier one, except that a value failing the field's pattern never replaces one
  *   that passes it. Empty values do not count. Values are kept as received (not URL-decoded), and a value longer than
  *   [MAX_VALUE_LENGTH] is dropped.
@@ -60,6 +66,8 @@ internal data class CollectorState(
  */
 internal class CookieLoginCollector(
     private val step: LoginStep.Cookies,
+    /** The login page's site. Null (a login URL with no host) reads no cookie without a domain and no header. */
+    val site: LoginSite? = LoginSite.of(step.url),
     /** Sources this web view can read; others are skipped. */
     private val isCollectable: (CookieSource) -> Boolean = { true },
 ) {
@@ -71,6 +79,7 @@ internal class CookieLoginCollector(
     private val waitPattern: GoRegex? = GoRegex.compile(step.waitForUrlPattern)
     private val entries = LinkedHashMap<String, Entry>()
     private var urlMatched = step.waitForUrlPattern == null
+    private val loginOrigin: String? = WebScripts.originOf(step.url)
 
     /** Increases with every change; the screen waits for it to settle before an automatic submit. */
     var version: Int = 0
@@ -80,35 +89,59 @@ internal class CookieLoginCollector(
         private set
 
     /**
-     * Cookies the web view has for [pageOrDomainUrl], as `CookieManager.getCookie` gives them: `a=b; c=d`. The host
-     * of [pageOrDomainUrl] is matched against each source's `cookie_domain`.
+     * Cookies the web view has for [domainUrl], as `CookieManager.getCookie` gives them: `a=b; c=d`. The host of
+     * [domainUrl] is matched against each source's `cookie_domain`, or the login host for a source without one. The
+     * screen reads only each source's domain and the login URL ([WebLoginRules.cookieReadUrls]), never whatever page
+     * is current.
      */
-    fun onCookies(pageOrDomainUrl: String, cookieHeader: String?): Boolean {
+    fun onCookies(domainUrl: String, cookieHeader: String?): Boolean {
         if (cookieHeader.isNullOrEmpty()) return false
-        val host = pageOrDomainUrl.toHttpUrlOrNull()?.host ?: return false
+        val host = domainUrl.toHttpUrlOrNull()?.host ?: return false
         val cookies = parseCookieHeader(cookieHeader)
         if (cookies.isEmpty()) return false
         return offer(CollectedFrom.COOKIE) { source ->
             if (source.type != CookieSourceType.COOKIE) return@offer null
-            if (source.cookieDomain != null && !hostMatchesDomain(host, source.cookieDomain)) return@offer null
+            val domain = cookieDomainOf(source) ?: return@offer null
+            if (!hostMatchesDomain(host, domain)) return@offer null
             cookies[source.name]
         }
     }
 
-    /** A local-storage value read from the login page's own origin. */
+    /** The domain a cookie source reads: its `cookie_domain`, or the login host. Null when there is neither. */
+    fun cookieDomainOf(source: CookieSource): String? =
+        source.cookieDomain?.trim()?.trimStart('.')?.trimEnd('.')?.lowercase()?.takeIf { it.isNotEmpty() } ?: site?.host
+
+    /** A local-storage value read from [origin], which must be the login page's own origin. */
     fun onLocalStorage(origin: String, key: String, value: String?): Boolean {
-        if (origin.isEmpty()) return false
+        if (origin.isEmpty() || origin != loginOrigin) return false
         return offer(CollectedFrom.LOCAL_STORAGE) { source -> value.takeIf { source.type == CookieSourceType.LOCAL_STORAGE && source.name == key } }
     }
 
-    /** A request header the page sent. Header names are compared without case. */
-    fun onRequestHeader(requestUrl: String, name: String, value: String?): Boolean = offer(CollectedFrom.REQUEST_HEADER) { source ->
-        value.takeIf { source.type == CookieSourceType.REQUEST_HEADER && source.name.equals(name, ignoreCase = true) && urlAllowed(source, requestUrl) }
+    /** A request header the page sent. Header names are compared without case. Only requests to the login site count. */
+    fun onRequestHeader(requestUrl: String, name: String, value: String?): Boolean {
+        if (!isOnLoginSite(requestUrl)) return false
+        return offer(CollectedFrom.REQUEST_HEADER) { source ->
+            value.takeIf {
+                source.type == CookieSourceType.REQUEST_HEADER && source.name.equals(name, ignoreCase = true) && urlAllowed(source, requestUrl)
+            }
+        }
     }
 
-    /** A main-frame navigation ([RedirectCapture] decides which). The value is the address itself. */
-    fun onRedirect(url: String): Boolean = offer(CollectedFrom.REDIRECT_URL) { source ->
-        url.takeIf { source.type == CookieSourceType.REDIRECT_URL && urlAllowed(source, url) }
+    /**
+     * A main-frame navigation ([RedirectCapture] decides which). The value is the address itself. [allowedByPolicy]:
+     * [UrlPolicy] allows the address; a source without its own `request_url_regex` takes only such addresses.
+     */
+    fun onRedirect(url: String, allowedByPolicy: Boolean): Boolean = offer(CollectedFrom.REDIRECT_URL) { source ->
+        val applies = source.type == CookieSourceType.REDIRECT_URL &&
+            (if (source.requestUrlRegex == null) allowedByPolicy else urlAllowed(source, url))
+        url.takeIf { applies }
+    }
+
+    /** [url]'s host is inside the login page's site. Pure and immutable: safe on any thread. */
+    fun isOnLoginSite(url: String): Boolean {
+        val loginSite = site ?: return false
+        val host = url.toHttpUrlOrNull()?.host ?: return false
+        return loginSite.contains(host)
     }
 
     /** The object `extract_js` resolved to, possibly partial: field ID to value. Unknown IDs are ignored. */
@@ -135,8 +168,8 @@ internal class CookieLoginCollector(
         .map { it.name.lowercase() }
         .toSet()
 
-    /** True when some header source applies to [requestUrl]. Cheap enough for every request. */
-    fun wantsHeaderFrom(requestUrl: String): Boolean = headerNames.isNotEmpty() && step.fields.any { field ->
+    /** True when some header source applies to [requestUrl]. Main thread only (the regex cache is not thread-safe). */
+    fun wantsHeaderFrom(requestUrl: String): Boolean = headerNames.isNotEmpty() && isOnLoginSite(requestUrl) && step.fields.any { field ->
         field.sources.any { it.type == CookieSourceType.REQUEST_HEADER && isCollectable(it) && urlAllowed(it, requestUrl) }
     }
 
@@ -228,9 +261,10 @@ internal class CookieLoginCollector(
 
 /**
  * M15: which navigations count as a "redirect URL" source's value. A main-frame navigation (the first load, a link, a
- * server redirect, a script), including one [UrlPolicy] blocks and that is never loaded: a sign-in often ends by
- * redirecting to an app's own scheme, and that address is exactly what the bridge wants. Never a `javascript:` or
- * `data:` address (content, not an address), never a subframe, and never one longer than [UrlPolicy.MAX_URL_LENGTH].
+ * server redirect, a script). One [UrlPolicy] blocks, and that is never loaded, counts only for a source with its own
+ * `request_url_regex` ([CookieLoginCollector.onRedirect]): a sign-in may end by redirecting to an app's own scheme, and
+ * a bridge that wants that address says so with a regex. Never a `javascript:` or `data:` address (content, not an
+ * address), never a subframe, and never one longer than [UrlPolicy.MAX_URL_LENGTH].
  */
 internal object RedirectCapture {
     fun counts(url: String, isForMainFrame: Boolean): Boolean {

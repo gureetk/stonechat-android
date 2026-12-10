@@ -24,7 +24,7 @@ of the app.
 </head>
 <body>
 <h1 id="status">Rig page: loading</h1>
-<p>Test page of Stonechat's CI rig. It sets the cookies the test bridge asks for, five seconds after it loads.</p>
+<p>Test page of Stonechat's CI rig. It sets the cookies the test bridge asks for, eight seconds after it loads.</p>
 <button id="signin" type="button">Sign in</button>
 <!-- 15_web_login_blocked taps the middle of the screen: this link fills it. http to another host is blocked even in
      debug builds. A tap stops the timer, so no cookie is set and the screen does not finish by itself. -->
@@ -38,7 +38,8 @@ of the app.
     document.cookie = "password=" + encodeURIComponent(pass) + "; path=/";
     document.getElementById("status").textContent = "Rig page: cookies set";
   }
-  var timer = setTimeout(setCookies, 5000);
+  // Eight seconds (M15 audit, nit 20): time enough for 19_web_login_blocked to tap the link on a slow CI emulator.
+  var timer = setTimeout(setCookies, 8000);
   document.getElementById("signin").addEventListener("click", function () { clearTimeout(timer); setCookies(); });
   document.getElementById("bad").addEventListener("click", function () {
     clearTimeout(timer);

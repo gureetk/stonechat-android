@@ -186,7 +186,11 @@ class NetworkLoginStateProvider : PreviewParameterProvider<NetworkLoginState> {
                 flows = persistentListOf(aLoginFlowItem()),
                 step = LoginScreenStep.WebRefused(WebRefusalReason.JS_REQUIRED_UNSUPPORTED),
             ),
-            aNetworkLoginState(networkName = "Messenger", flows = persistentListOf(aLoginFlowItem()), step = LoginScreenStep.WebRefused(WebRefusalReason.NO_FIELDS)),
+            aNetworkLoginState(
+                networkName = "Messenger",
+                flows = persistentListOf(aLoginFlowItem()),
+                step = LoginScreenStep.WebRefused(WebRefusalReason.NO_FIELDS),
+            ),
             aNetworkLoginState(networkName = "Messenger", flows = persistentListOf(aLoginFlowItem()), step = aWebLogin()),
         )
 }

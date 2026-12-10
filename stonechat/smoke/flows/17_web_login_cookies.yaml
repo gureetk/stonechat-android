@@ -5,9 +5,9 @@
 
 # M15, as `smoker`, after 11_form_login: a web sign-in through the rig bridge's "Cookies" flow. The rig patched the
 # bridge to open its own page (http://localhost:29330/pages/cookies.html) and read the cookies "username" and
-# "password" on "localhost". The page sets them five seconds after it loads; the screen then sends them by itself and
-# the login completes as a new Dummy account ("rig-web-cookies"). Whether Maestro can read the page's own text is
-# checked without failing the flow (the screen dump after the flow says what it saw).
+# "password" on "localhost". The page sets them eight seconds after it loads; the screen then sends them by itself and
+# the login completes as a new Dummy account ("rig-web-cookies"). M15 audit (nit 21): the page's own heading must be
+# read, before or after the cookies are set, so the flow proves the page itself loaded in the screen.
 appId: ca.gureet.stonechat.debug
 ---
 - tapOn:
@@ -55,9 +55,8 @@ appId: ca.gureet.stonechat.debug
     id: "stonechat-web-host"
     text: "localhost"
 - extendedWaitUntil:
-    visible: "Rig page: loading"
-    timeout: 4000
-    optional: true
+    visible: "Rig page: (loading|cookies set)"
+    timeout: 15000
 - extendedWaitUntil:
     visible:
       id: "stonechat-login-connected"

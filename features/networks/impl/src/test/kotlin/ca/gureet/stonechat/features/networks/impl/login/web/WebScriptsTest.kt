@@ -42,11 +42,28 @@ class WebScriptsTest {
         val storage = WebScripts.localStorage(listOf("a\"b"))
         assertThat(storage).contains("""["a\"b"]""")
         assertThat(storage).contains(WebScripts.LISTENER_NAME)
-        assertThat(WebScripts.extract("fetch(\"/x\")", asEval = true)).contains("""eval("fetch(\"/x\")")""")
-        assertThat(WebScripts.extract("getValues()", asEval = false)).contains("Promise.resolve((\ngetValues()\n))")
+        assertThat(WebScripts.ran("\"stonechat-ran\"")).isTrue()
         assertThat(WebScripts.ran("\"stonechat-ran\"")).isTrue()
         assertThat(WebScripts.ran("null")).isFalse()
         assertThat(WebScripts.ran(null)).isFalse()
+    }
+
+    @Test
+    fun `extract_js runs in a function of its own, never through eval (Neon 11)`() {
+        val asBody = WebScripts.extract("return fetch(\"/x\")", asBody = true)
+        assertThat(asBody).contains("""})(new Function("return fetch(\"/x\")"));""")
+        assertThat(asBody).doesNotContain("eval(")
+        val asExpression = WebScripts.extract("getValues()", asBody = false)
+        assertThat(asExpression).contains("})(function () {\nreturn (\ngetValues()\n);\n});")
+        assertThat(asExpression).doesNotContain("eval(")
+        // The snippet's function is an argument, made outside the wrapper: it cannot see post, done or fail.
+        for (script in listOf(asBody, asExpression)) {
+            assertThat(script).startsWith("(function (run) {")
+            assertThat(script.indexOf("getValues()").coerceAtLeast(script.indexOf("return fetch"))).isGreaterThan(script.indexOf("return \"stonechat-ran\""))
+            // A function result is called, and a promise awaited.
+            assertThat(script).contains("if (typeof r === \"function\") r = r();")
+            assertThat(script).contains("Promise.resolve(r).then(done, fail);")
+        }
     }
 
     @Test
@@ -60,15 +77,42 @@ class WebScriptsTest {
 
     @Test
     fun `initial cookies are set on their own domain and unsafe ones are refused`() {
+        val site = LoginSite.of("https://www.example.org/login", ::testRegistrable)
         val cookie = InitialCookie(name = "c", value = "v=1", domain = ".example.org", path = "/", secure = true, httpOnly = true)
-        assertThat(WebScripts.initialCookie(cookie, isDebug = false))
+        assertThat(WebScripts.initialCookie(cookie, site, isDebug = false))
             .isEqualTo("https://example.org/" to "c=v=1; Domain=example.org; Path=/; Secure; HttpOnly")
-        assertThat(WebScripts.initialCookie(cookie.copy(value = "v; Domain=evil.example"), isDebug = false)).isNull()
-        assertThat(WebScripts.initialCookie(cookie.copy(name = "a=b"), isDebug = false)).isNull()
-        assertThat(WebScripts.initialCookie(cookie.copy(domain = "192.0.2.1"), isDebug = false)).isNull()
-        assertThat(WebScripts.initialCookie(cookie.copy(path = "x"), isDebug = false)).isNull()
-        assertThat(WebScripts.initialCookie(cookie.copy(domain = "localhost", secure = false, httpOnly = false), isDebug = true))
+        assertThat(WebScripts.initialCookie(cookie.copy(value = "v; Domain=evil.example"), site, isDebug = false)).isNull()
+        assertThat(WebScripts.initialCookie(cookie.copy(name = "a=b"), site, isDebug = false)).isNull()
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "192.0.2.1"), site, isDebug = false)).isNull()
+        assertThat(WebScripts.initialCookie(cookie.copy(path = "x"), site, isDebug = false)).isNull()
+        val rig = LoginSite.of("http://localhost:29330/pages/cookies.html", ::testRegistrable)
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "localhost", secure = false, httpOnly = false), rig, isDebug = true))
             .isEqualTo("http://localhost/" to "c=v=1; Path=/")
+    }
+
+    @Test
+    fun `initial cookies must belong to the login site and never to a public suffix (Neon 4)`() {
+        val site = LoginSite.of("https://www.example.org/login", ::testRegistrable)
+        val cookie = InitialCookie(name = "c", value = "v", domain = "www.example.org", path = "/", secure = true, httpOnly = false)
+        assertThat(WebScripts.initialCookie(cookie, site, isDebug = false)?.first).isEqualTo("https://www.example.org/")
+        // An unrelated site, a look-alike, a sibling and a child of the login host are refused.
+        for (domain in listOf("example.net", "evil.example", "example.org.evil.example", "notexample.org", "api.example.org", "a.www.example.org")) {
+            assertThat(WebScripts.initialCookie(cookie.copy(domain = domain), site, isDebug = false)).isNull()
+        }
+        // The public suffix itself.
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "org"), site, isDebug = false)).isNull()
+        val ukSite = LoginSite("login.example.co.uk", "example.co.uk")
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "co.uk"), ukSite, isDebug = false)).isNull()
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = ".example.co.uk"), ukSite, isDebug = false)?.first)
+            .isEqualTo("https://example.co.uk/")
+        // Without the suffix list only the login host itself.
+        val noList = LoginSite("login.example.co.uk", null)
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "example.co.uk"), noList, isDebug = false)).isNull()
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "login.example.co.uk"), noList, isDebug = false)).isNotNull()
+        // No site at all: nothing.
+        assertThat(WebScripts.initialCookie(cookie, null, isDebug = false)).isNull()
+        // The rig's host in debug builds only matches a rig login page.
+        assertThat(WebScripts.initialCookie(cookie.copy(domain = "localhost"), site, isDebug = true)).isNull()
     }
 
     @Test

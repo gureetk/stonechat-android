@@ -108,7 +108,9 @@ class NetworkLoginPresenterTest {
     fun `M15 a refused web sign-in shows why, and Try again starts again`() = runTest {
         val backend = FakeNetworksBackend(listOf(oneFlow))
         backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.REQUEST_BODY, "a"))))
-        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.COOKIE, "a")), url = "http://login.example.org/"))
+        backend.loginApi.startResults += BridgeResult.Success(
+            aCookieStep(aField("a", aSource(CookieSourceType.COOKIE, "a")), url = "http://login.example.org/"),
+        )
         aPresenter(backend).test {
             val refused = awaitStep { it is LoginScreenStep.WebRefused }
             assertThat(refused.step).isEqualTo(LoginScreenStep.WebRefused(WebRefusalReason.SOURCES_NOT_COLLECTABLE))

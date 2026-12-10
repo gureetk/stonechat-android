@@ -233,7 +233,8 @@ class BridgeRigTest {
         assertThat(cookies).isInstanceOf(LoginStep.Cookies::class.java)
         cookies as LoginStep.Cookies
         val cookieSources = cookies.fields.flatMap { field -> field.sources.map { "${field.id}:${it.rawType}:${it.name}@${it.cookieDomain}" } }
-        report("M15 cookies step: url host ${UrlPolicy.displayHost(cookies.url)}, required ${cookies.fields.map { "${it.id}=${it.required}" }}, sources $cookieSources")
+        val required = cookies.fields.map { "${it.id}=${it.required}" }
+        report("M15 cookies step: url host ${UrlPolicy.displayHost(cookies.url)}, required $required, sources $cookieSources")
         assertThat(cookies.url).startsWith("http://localhost:29330/pages/")
         assertThat(cookies.fields.map { it.id }).containsExactly("username", "password")
         assertThat(cookies.fields.flatMap { it.sources }.map { it.type to it.cookieDomain }.distinct())
@@ -247,7 +248,8 @@ class BridgeRigTest {
         client.cancelLogin(bridge, cookies.loginId)
 
         val storage = (client.startLogin(bridge, "localstorage") as BridgeResult.Success).value as LoginStep.Cookies
-        report("M15 local storage step: url host ${UrlPolicy.displayHost(storage.url)}, sources ${storage.fields.flatMap { f -> f.sources.map { "${f.id}:${it.rawType}:${it.name}" } }}")
+        val storageSources = storage.fields.flatMap { f -> f.sources.map { "${f.id}:${it.rawType}:${it.name}" } }
+        report("M15 local storage step: url host ${UrlPolicy.displayHost(storage.url)}, sources $storageSources")
         assertThat(storage.url).startsWith("http://localhost:29330/pages/")
         assertThat(storage.fields.flatMap { it.sources }.map { it.type }.distinct()).containsExactly(CookieSourceType.LOCAL_STORAGE)
         // Without the message listener, local storage cannot be read: the step is refused before the page loads.
@@ -259,7 +261,9 @@ class BridgeRigTest {
         try {
             val runner = LoginRunner(client, bridge, scope, scope, webCheck = { checkCookieStep(it, WebFeatures.ALL, isDebug = true) })
             runner.start("cookies", null)
-            val web = withTimeout(60_000) { runner.state.first { it is LoginProgress.NeedsWeb || it is LoginProgress.Failed || it is LoginProgress.WebRefused } }
+            val web = withTimeout(60_000) {
+                runner.state.first { it is LoginProgress.NeedsWeb || it is LoginProgress.Failed || it is LoginProgress.WebRefused }
+            }
             assertThat(web).isInstanceOf(LoginProgress.NeedsWeb::class.java)
             val collector = CookieLoginCollector((web as LoginProgress.NeedsWeb).step)
             collector.onCookies("http://localhost:29330/pages/cookies.html", "username=rig-m15-runner; password=rig-not-a-real-password")

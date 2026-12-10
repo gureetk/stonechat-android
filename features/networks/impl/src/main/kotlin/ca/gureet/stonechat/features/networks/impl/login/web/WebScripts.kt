@@ -60,15 +60,20 @@ internal object WebScripts {
     }
 
     /**
-     * Runs the bridge's `extract_js` and posts what its promise resolves to: string values only. [asEval] false puts the
-     * snippet in as an expression (`Promise.resolve((snippet))`); true passes it to `eval` as a string, for a snippet
-     * that is statements rather than an expression. A page whose content security policy forbids `eval` blocks the
-     * second form.
+     * Runs the bridge's `extract_js` and posts what it gives: string values only. M15 audit (Neon 11): no `eval`, and the
+     * snippet never runs inside this wrapper's own function, so it cannot see or replace `post`, `done` or `fail`.
+     *
+     * - [asBody] false: the snippet is an expression, returned from a function of its own (`function () { return (…) }`).
+     * - [asBody] true, for a snippet that is not an expression (statements, a `return`): it becomes the body of
+     *   `new Function(snippet)`. A page whose content security policy forbids `eval` also forbids this form.
+     *
+     * Either way, a result that is a function (an arrow function the bridge wrote) is called, and a promise is awaited.
+     * The snippet's function is made outside the wrapper, in the page's global scope, and passed in as `run`.
      */
-    fun extract(snippet: String, asEval: Boolean): String {
-        val run = if (asEval) "eval(${JsonPrimitive(snippet)})" else "(\n$snippet\n)"
-        return """
-            (function () {
+    fun extract(snippet: String, asBody: Boolean): String {
+        val run = if (asBody) "new Function(${JsonPrimitive(snippet)})" else "function () {\nreturn (\n$snippet\n);\n}"
+        val wrapper = """
+            (function (run) {
               var post = function (kind, values) {
                 try { $LISTENER_NAME.postMessage(JSON.stringify({ kind: kind, values: values })); } catch (e) {}
               };
@@ -82,10 +87,16 @@ internal object WebScripts {
                 post("extract", out);
               };
               var fail = function () { post("extract_failed", {}); };
-              try { Promise.resolve($run).then(done, fail); } catch (e) { fail(); }
+              try {
+                var r = run();
+                if (typeof r === "function") r = r();
+                Promise.resolve(r).then(done, fail);
+              } catch (e) { fail(); }
               return "$RAN_MARKER";
-            })();
+            })(
         """.trimIndent()
+        // The snippet goes in after trimIndent, so its own lines neither change nor are changed by the indentation.
+        return wrapper + run + ");"
     }
 
     /** True when `evaluateJavascript` answered with [RAN_MARKER], as a JSON string. */
@@ -128,12 +139,15 @@ internal object WebScripts {
 
     /**
      * Where and how to set an initial cookie with `CookieManager.setCookie(url, value)`: the URL of its domain and path,
-     * and the `Set-Cookie` text. Null when the cookie cannot be set safely (a name or value that would add attributes,
-     * a domain that is not a host name). The rig's hosts get `http` and no `Domain` attribute in debug builds.
+     * and the `Set-Cookie` text. Null when the cookie cannot be set safely: a name or value that would add attributes, a
+     * domain that is not a host name, or (M15 audit, Neon 4) a domain outside the login page's own site. The domain must
+     * be the login host, or a parent of it inside its registrable domain ([LoginSite.allowsCookieDomain]): never an
+     * unrelated site and never a public suffix. The rig's hosts get `http` and no `Domain` attribute in debug builds.
      */
-    fun initialCookie(cookie: InitialCookie, isDebug: Boolean): Pair<String, String>? {
-        val domain = cookie.domain.trim().trimStart('.').lowercase()
+    fun initialCookie(cookie: InitialCookie, site: LoginSite?, isDebug: Boolean): Pair<String, String>? {
+        val domain = cookie.domain.trim().trimStart('.').trimEnd('.').lowercase()
         if (domain.isEmpty() || cookie.name.isEmpty()) return null
+        if (site == null || !site.allowsCookieDomain(domain)) return null
         if (!cookie.name.isSafeCookieText(allowEquals = false) || !cookie.value.isSafeCookieText(allowEquals = true)) return null
         if (!cookie.path.startsWith("/") || !cookie.path.isSafeCookieText(allowEquals = false)) return null
         val isRigHost = isDebug && domain in UrlPolicy.DEBUG_RIG_HOSTS
@@ -150,7 +164,9 @@ internal object WebScripts {
         return url to text
     }
 
-    private fun String.isSafeCookieText(allowEquals: Boolean) = none { it == ';' || it < ' ' || it == '\u007f' || (!allowEquals && it == '=') }
+    private fun String.isSafeCookieText(allowEquals: Boolean) = none {
+        it == ';' || it < ' ' || it == '\u007f' || (!allowEquals && it == '=')
+    }
 }
 
 /**

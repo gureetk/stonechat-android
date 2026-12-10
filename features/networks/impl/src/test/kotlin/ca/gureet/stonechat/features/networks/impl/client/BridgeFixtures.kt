@@ -112,7 +112,8 @@ internal object BridgeFixtures {
                    {"id": "c_user", "required": true, "sources": [{"type": "cookie", "name": "c_user", "cookie_domain": "example.org"}], "pattern": "^[0-9]+$"},
                    {"id": "xs", "required": true, "sources": [{"type": "cookie", "name": "xs", "cookie_domain": ".example.org"},
                                                                {"type": "cookie", "name": "xs", "cookie_domain": "example.net"}]},
-                   {"id": "token", "required": false, "sources": [{"type": "request_header", "name": "X-Token", "request_url_regex": "^https://api\\.example\\.org/"}]},
+                   {"id": "token", "required": false,
+                    "sources": [{"type": "request_header", "name": "X-Token", "request_url_regex": "^https://api\\.example\\.org/"}]},
                    {"id": "redirect", "required": false, "sources": [{"type": "redirect_url", "name": "", "request_url_regex": "^example-app://"}]},
                    {"id": "future", "required": false, "sources": [{"type": "carrier_pigeon", "name": "future"}]}
                  ],

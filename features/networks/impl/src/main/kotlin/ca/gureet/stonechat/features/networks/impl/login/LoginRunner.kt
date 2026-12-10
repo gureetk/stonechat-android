@@ -15,6 +15,7 @@ import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.client.LoginErrorCodes
 import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
+import ca.gureet.stonechat.features.networks.impl.login.web.CookieLoginCollector
 import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
 import ca.gureet.stonechat.features.networks.impl.login.web.checkCookieStep
 import kotlinx.coroutines.CancellationException
@@ -558,13 +559,15 @@ private class WebAnswer(val values: Map<String, String>) {
 }
 
 /**
- * M15: the values to send for a web step: only the step's field IDs, no empty values. Null (refused) when nothing is
- * left or a required field has no value. Sent as collected: the bridge checks them.
+ * M15: the values to send for a web step: only the step's field IDs, no empty values, none longer than
+ * [CookieLoginCollector.MAX_VALUE_LENGTH] (M15 audit, nit 17: dropped, as the collector drops them). Null (refused) when
+ * nothing is left or a required field has no value. Patterns are not checked again: they are advisory, and the bridge
+ * makes the final call on the values.
  */
 internal fun cleanWebValues(step: LoginStep.Cookies, values: Map<String, String>): Map<String, String>? {
     val cleaned = LinkedHashMap<String, String>()
     for (field in step.fields) {
-        val value = values[field.id].orEmpty()
+        val value = values[field.id].orEmpty().takeIf { it.length <= CookieLoginCollector.MAX_VALUE_LENGTH }.orEmpty()
         if (value.isEmpty()) {
             if (field.required) return null
             continue
