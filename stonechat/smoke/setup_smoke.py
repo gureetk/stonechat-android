@@ -161,6 +161,13 @@ def main():
     # One restart connects every new login at once.
     restart_bridge(args.bridge_container, bridge)
 
+    # M15: the web sign-in flows need the bridge's cookie flows, which only the bridge built from source has (the rig
+    # patches them to open its own pages). The published image (2024) has none: the web flows are then skipped.
+    status, who = prov(bridge, f"/{api}/whoami", ids["smoker"], tokens["smoker"])
+    flow_ids = [f.get("id") for f in (who.get("login_flows") or [])] if isinstance(who, dict) else []
+    web_flows = "cookies" in flow_ids and "localstorage" in flow_ids
+    say(f"bridge login flows: {flow_ids}; web sign-in flows {'available' if web_flows else 'NOT available: 17 to 19 will be skipped'}")
+
     pending = {}
     for name, _ in users:
         pending[name] = wait_for_invites(hs, bridge, api, ids[name], tokens[name])
@@ -214,6 +221,7 @@ def main():
         # M5: one of the invitee's chats by name (empty when no invite named it), for 05_invitee_auto_join.
         named = [n for n in invitee_chat_names if n]
         lines.append(f"SMOKE_INVITEE_CHAT1={regex_escape(named[0]) if named else ''}")
+    lines.append(f"SMOKE_WEB_FLOWS={1 if web_flows else 0}")
     with open(args.out, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     os.chmod(args.out, 0o600)

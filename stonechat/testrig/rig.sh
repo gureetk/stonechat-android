@@ -72,6 +72,16 @@ build_bridge_from_source() {
   rm -rf "$RIG/src/dummybridge"
   git clone --depth 1 https://github.com/beeper/dummybridge "$RIG/src/dummybridge" >&2
   git -C "$RIG/src/dummybridge" log -1 --format='%H %cs' >&2
+  # M15: the cookie flows open pages on random.mau.fi, which CI cannot reach. Point them at the rig's own pages
+  # (served by the proxy on 127.0.0.1:29330, see config/nginx.conf) and read the cookies on "localhost". Only the
+  # rig's copy of the source is changed; nothing of it is kept in this repository or in the app.
+  local login_go="$RIG/src/dummybridge/pkg/connector/login.go"
+  sed -i -E \
+    -e 's#https://random\.mau\.fi/dummy/pages/#http://localhost:29330/pages/#g' \
+    -e 's#CookieDomain:([[:space:]]*)"random\.mau\.fi"#CookieDomain:\1"localhost"#g' \
+    "$login_go"
+  echo "--- patched cookie flows (M15):" >&2
+  grep -nE 'localhost:29330|CookieDomain' "$login_go" >&2 || echo "  (nothing matched: the cookie flows still point at random.mau.fi)" >&2
   if ! docker build --progress=plain -f "$RIG/src/dummybridge/cmd/dummybridge/Dockerfile" -t rig-dummybridge:local "$RIG/src/dummybridge" > "$RIG/build-bridge.log" 2>&1; then
     tail -n 60 "$RIG/build-bridge.log" >&2
     return 1
@@ -185,6 +195,12 @@ cmd_up() {
   "${COMPOSE[@]}" up -d tuwunel proxy
   if ! wait_http "$HS_URL/_matrix/client/versions" 180; then
     "${COMPOSE[@]}" logs --no-color tuwunel | tail -n 80
+    return 1
+  fi
+  # M15: the proxy also serves the cookie flows' sign-in pages.
+  if ! wait_http "http://localhost:29330/pages/cookies.html" 30; then
+    echo "the rig's sign-in pages do not answer" >&2
+    "${COMPOSE[@]}" logs --no-color proxy | tail -n 40
     return 1
   fi
   echo "homeserver answers. Settings it reports for its pool and caches:"

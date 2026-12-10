@@ -36,6 +36,8 @@ dependencies {
     implementation(platform(libs.network.okhttp.bom))
     implementation(libs.network.okhttp.okhttp)
     implementation(libs.serialization.json)
+    // M15: the cookie login's web view (WebViewCompat, WebViewFeature, ProfileStore). Already in the catalog.
+    implementation(libs.androidx.webkit)
 
     testCommonDependencies(libs)
     testImplementation(projects.features.networks.test)

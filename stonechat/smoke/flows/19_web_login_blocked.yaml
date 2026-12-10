@@ -1,0 +1,82 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M15, as `smoker`, after 11_form_login and before 17: the cookie flow's page has a large link "Go somewhere bad" to
+# http://example.org/ (http to a host that is not the rig: blocked even in debug builds). Tapping it stops the page's
+# cookie timer. The screen must show its notice (tag `stonechat-web-blocked`), keep the host "localhost", and send
+# nothing; then the close button, "Stop signing in?", Stop, and the Networks list is back with no new account.
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-settings-networks"
+    timeout: 20000
+- tapOn:
+    id: "stonechat-settings-networks"
+- extendedWaitUntil:
+    visible: "Dummy"
+    timeout: 90000
+- tapOn: "Dummy"
+- extendedWaitUntil:
+    visible: "Connect another account"
+    timeout: 20000
+- tapOn: "Connect another account"
+- extendedWaitUntil:
+    visible: "Choose how to sign in."
+    timeout: 30000
+- tapOn: "Cookies"
+# The web sign-in screen. It is a secure window for its whole life: no screenshots here.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-web-login"
+    timeout: 60000
+- assertVisible:
+    id: "stonechat-web-host"
+    text: "localhost"
+# Maestro reads the web view's text (round 1 saw the link at once). Tap the link itself, before the page's eight-second
+# timer sets the cookies: round 1 tapped the middle of the screen instead, missed, and the login completed by itself.
+- extendedWaitUntil:
+    visible: "Go somewhere bad"
+    timeout: 4000
+- tapOn: "Go somewhere bad"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-web-blocked"
+    timeout: 10000
+- assertVisible:
+    id: "stonechat-web-host"
+    text: "localhost"
+- assertNotVisible:
+    id: "stonechat-login-connected"
+- tapOn:
+    id: "stonechat-web-close"
+- extendedWaitUntil:
+    visible: "Stop signing in?"
+    timeout: 10000
+- tapOn: "Stop"
+# Leaving the login goes back to the Networks list (round 2), with no new account.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-networks-connected"
+    timeout: 20000
+- assertNotVisible: "rig-web-cookies"

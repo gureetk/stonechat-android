@@ -37,6 +37,8 @@ adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS || echo "(could 
 # M4: the rig's well-known file lists the bridge as http://localhost:29320, the runner's address. Forward the
 # emulator's localhost:29320 to it, so the app reaches the bridge at the address its server publishes.
 adb reverse tcp:29320 tcp:29320 || exit 1
+# M15: the rig's sign-in pages for the bridge's cookie flows, at http://localhost:29330/pages/ (see testrig/pages).
+adb reverse tcp:29330 tcp:29330 || exit 1
 
 adb logcat -c
 # Kept outside the uploaded folder: the unfiltered log can hold tokens of the (throwaway) rig user.
@@ -185,8 +187,16 @@ RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
 # M13a: 13_appearance last (switching the icon can close the app), then the alias check, 13b back to Coral, and the check again.
 # M13b: the secure flag is on by default (checked right after sign-in), then stored as off so the flows' screenshots work;
 # Settings and Privacy and security turn it on and off again with the secure-flag check after each, and the app lock last.
+# M15: the web sign-in flows after 11 (each adds a Dummy account, except 19, which stops), when the rig's bridge has the
+# cookie flows (SMOKE_WEB_FLOWS=1 from setup_smoke.py); 19 first, so its page is never one that already sent values.
+WEB_FLOWS=()
+if [ "${SMOKE_WEB_FLOWS:-0}" = 1 ]; then
+  WEB_FLOWS=(19_web_login_blocked 17_web_login_cookies 18_web_login_localstorage)
+else
+  echo "=== web sign-in flows 17 to 19 skipped: the rig's bridge has no cookie flows"
+fi
 run_flows smoker 01_signin && check_secure_flag on && hide_in_recents_off smoker && run_flows smoker 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 16_push_status 12_form_login_error 11_form_login \
-  13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
+  "${WEB_FLOWS[@]}" 13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
   && run_flows smoker 14_privacy && check_secure_flag on && run_flows smoker 14b_privacy_hide_off && check_secure_flag off \
   && run_flows smoker 15_app_lock
 MAIN=$?
@@ -216,8 +226,14 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
-echo "=== app log: Stonechat networks and origins lines (counts only, last 40)"
-grep -E "StonechatBridges|StonechatOrigins" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo "=== app log: web sign-in lines (features, user agent, script modes; no values or addresses), last 40"
+grep -E "StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo
+echo "=== emulator web view (profile mode needs 119 or later, M15 audit S1; this run's \"web view features\" line above says which mode ran)"
+adb shell dumpsys webviewupdate 2>/dev/null | tr -d '\r' | grep -E "Current WebView package|Valid package|Invalid package" | cut -c1-200
+echo
+echo "=== app log: Stonechat networks, origins and web sign-in lines (counts only, last 40)"
+grep -E "StonechatBridges|StonechatOrigins|StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
 echo "=== result: exit $MAIN, only-invited user: $INVITEE"
 exit $MAIN

@@ -274,25 +274,55 @@ internal data class InputFieldDto(
     override fun toString() = "InputFieldDto(type=$type, id=$id, optional=$optional, defaultValue=${if (defaultValue == null) "null" else "<redacted>"})"
 }
 
+/**
+ * M15: mautrix-go's `LoginCookiesParams`. `fields` and each field's `sources` have no `omitempty` in Go, so they can be
+ * null; null entries are dropped by the mapper. The M3 flat shape (`fields: [{type, name, ...}]`) decodes to fields
+ * with no ID and no sources, which the mapper drops: such a step has no fields.
+ */
 @Serializable
 internal data class CookiesDto(
     val url: String = "",
     @SerialName("user_agent") val userAgent: String? = null,
-    @SerialName("user_agent_hints") val userAgentHints: List<String> = emptyList(),
-    @SerialName("wait_for_url_pattern") val waitForUrlPattern: String? = null,
+    @SerialName("user_agent_hints") val userAgentHints: List<String?> = emptyList(),
+    @SerialName("initial_cookies") val initialCookies: List<InitialCookieDto?> = emptyList(),
+    val fields: List<CookieFieldDto?> = emptyList(),
     @SerialName("extract_js") val extractJs: String? = null,
     @SerialName("init_js") val initJs: String? = null,
+    @SerialName("wait_for_url_pattern") val waitForUrlPattern: String? = null,
     val hidden: Boolean = false,
-    val fields: List<CookieFieldDto> = emptyList(),
-)
+    @SerialName("js_required") val jsRequired: Boolean = false,
+) {
+    // Initial cookies are session secrets; the scripts come from the bridge and are not logged either.
+    override fun toString() = "CookiesDto(fields=${fields.size}, initialCookies=${initialCookies.size}, hidden=$hidden, jsRequired=$jsRequired)"
+}
 
 @Serializable
 internal data class CookieFieldDto(
+    val id: String = "",
+    val required: Boolean = false,
+    val sources: List<CookieSourceDto?> = emptyList(),
+    val pattern: String? = null,
+)
+
+@Serializable
+internal data class CookieSourceDto(
     val type: String = "",
     val name: String = "",
     @SerialName("request_url_regex") val requestUrlRegex: String? = null,
     @SerialName("cookie_domain") val cookieDomain: String? = null,
 )
+
+@Serializable
+internal data class InitialCookieDto(
+    val name: String = "",
+    val value: String = "",
+    val domain: String = "",
+    val path: String? = null,
+    val secure: Boolean = false,
+    @SerialName("http_only") val httpOnly: Boolean = false,
+) {
+    override fun toString() = "InitialCookieDto(name=$name, domain=$domain, value=<redacted>)"
+}
 
 @Serializable
 internal data class CompleteDto(

@@ -11,8 +11,12 @@ import ca.gureet.stonechat.features.networks.api.LocalizedText
 import ca.gureet.stonechat.features.networks.api.NetworkLoginFlow
 import ca.gureet.stonechat.features.networks.api.NetworkLogin
 
-/** Client capabilities Stonechat has. Empty for now: `webauthn`, `client_http` and `client_websocket` are not supported. */
-internal val STONECHAT_CLIENT_CAPABILITIES: Set<String> = emptySet()
+/**
+ * Client capabilities Stonechat has, announced when a login starts. M15: the cookie login's web view accepts third-party
+ * cookies (it is isolated and wiped, see the brief's decision 7). `webauthn`, `client_http` and `client_websocket` are
+ * not supported.
+ */
+internal val STONECHAT_CLIENT_CAPABILITIES: Set<String> = setOf("webview_third_party_cookies")
 
 /**
  * Capabilities a flow may ask for that do not stop Stonechat from running it. Any other capability Stonechat lacks,
@@ -77,7 +81,11 @@ internal sealed interface LoginStep {
             "UserInput(loginId=$loginId, stepId=$stepId, fields=${fields.size}, canCancel=$canCancel, attachments=${attachments.size})"
     }
 
-    /** Open a web view and extract cookies and other values. Decoded completely, not run yet. */
+    /**
+     * M15: open the network's own sign-in page in an isolated web view and collect what [fields] ask for. The field
+     * values the page gives, [initialCookies] values and the script texts are secrets or come from the bridge: none of
+     * them is in `toString`.
+     */
     data class Cookies(
         override val loginId: String,
         override val stepId: String,
@@ -91,7 +99,12 @@ internal sealed interface LoginStep {
         val initJs: String?,
         val hidden: Boolean,
         val fields: List<CookieField>,
-    ) : LoginStep
+        val initialCookies: List<InitialCookie> = emptyList(),
+        val jsRequired: Boolean = false,
+    ) : LoginStep {
+        override fun toString() = "Cookies(loginId=$loginId, stepId=$stepId, fields=${fields.size}, initialCookies=${initialCookies.size}, " +
+            "extractJs=${extractJs != null}, initJs=${initJs != null}, hidden=$hidden, jsRequired=$jsRequired)"
+    }
 
     /** The login is done. */
     data class Complete(
@@ -167,12 +180,39 @@ internal data class LoginAttachment(
 
 internal data class SelectOption(val value: String, val label: LocalizedText)
 
+/**
+ * M15: one value the bridge needs from a web sign-in, submitted under [id]. Any one of [sources] is enough ("only one
+ * of these needs to be used"). [pattern] is a Go regular expression the value should match; advisory.
+ */
 internal data class CookieField(
-    val type: CookieFieldType,
+    val id: String,
+    val required: Boolean,
+    val sources: List<CookieSource>,
+    val pattern: String?,
+)
+
+/**
+ * M15: where a [CookieField]'s value can come from. [name] is the cookie name, the local-storage key or the header
+ * name (unused for a redirect URL). [requestUrlRegex] limits header, body and redirect sources to matching URLs.
+ */
+internal data class CookieSource(
+    val type: CookieSourceType,
     val rawType: String,
     val name: String,
     val requestUrlRegex: String?,
     val cookieDomain: String?,
 )
 
-internal enum class CookieFieldType { COOKIE, LOCAL_STORAGE, REQUEST_HEADER, REQUEST_BODY, REDIRECT_URL, SPECIAL, UNKNOWN }
+internal enum class CookieSourceType { COOKIE, LOCAL_STORAGE, REQUEST_HEADER, REQUEST_BODY, REDIRECT_URL, SPECIAL, UNKNOWN }
+
+/** M15: a cookie to set before the page loads (a sign-in that continues from a challenge). The value is a session secret. */
+internal data class InitialCookie(
+    val name: String,
+    val value: String,
+    val domain: String,
+    val path: String,
+    val secure: Boolean,
+    val httpOnly: Boolean,
+) {
+    override fun toString() = "InitialCookie(name=$name, domain=$domain, path=$path, secure=$secure, httpOnly=$httpOnly, value=<redacted>)"
+}

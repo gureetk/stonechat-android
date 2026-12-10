@@ -79,8 +79,12 @@ internal class FakeBridgeLoginApi : BridgeLoginApi {
     /** When set, startLogin() waits for it. */
     var startGate: CompletableDeferred<Unit>? = null
 
+    /** M15 audit: when set, cancelLogin() waits for it, like a bridge that is slow to end a process. */
+    var cancelGate: CompletableDeferred<Unit>? = null
+
     override suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> {
         cancelCalls += loginProcessId
+        cancelGate?.await()
         return cancelBehaviour()
     }
 
@@ -105,6 +109,15 @@ internal class FakeBridgeLoginApi : BridgeLoginApi {
     override suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep> {
         cancelStepCalls += step
         return cancelStepResults.removeFirstOrNull() ?: awaitCancellation()
+    }
+
+    // M15: web sign-ins. An empty queue suspends until cancelled.
+    val cookieSubmitResults = ArrayDeque<BridgeResult<LoginStep>>()
+    val cookieSubmitCalls = mutableListOf<Pair<LoginStep.Cookies, Map<String, String>>>()
+
+    override suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>): BridgeResult<LoginStep> {
+        cookieSubmitCalls += step to values
+        return cookieSubmitResults.removeFirstOrNull() ?: awaitCancellation()
     }
 }
 
@@ -399,22 +412,13 @@ class LoginRunnerTest {
     }
 
     @Test
-    fun `cookies and unknown steps are reported as not supported`() = runTest {
-        api.startResults += BridgeResult.Success(
-            LoginStep.Cookies(
-                loginId = "p1", stepId = "s", txnId = null, instructions = null, url = "https://example.org/login", userAgent = null,
-                userAgentHints = emptyList(), waitForUrlPattern = null, extractJs = null, initJs = null, hidden = false, fields = emptyList(),
-            )
-        )
+    fun `unknown steps are reported as not supported and their process ended`() = runTest {
         api.startResults += BridgeResult.Success(LoginStep.Unsupported(loginId = "p2", stepId = "s", txnId = null, instructions = null, type = "webauthn"))
         val runner = aRunner()
-        runner.start("cookies", null)
-        runCurrent()
-        assertThat(runner.state.value).isEqualTo(LoginProgress.StepNotSupported("cookies"))
         runner.start("passkey", null)
         runCurrent()
         assertThat(runner.state.value).isEqualTo(LoginProgress.StepNotSupported("webauthn"))
-        assertThat(api.cancelCalls).containsExactly("p1", "p2").inOrder()
+        assertThat(api.cancelCalls).containsExactly("p2")
     }
 
     @Test

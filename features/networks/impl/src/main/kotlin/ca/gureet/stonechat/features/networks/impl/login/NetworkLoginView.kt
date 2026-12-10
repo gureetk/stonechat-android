@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import ca.gureet.stonechat.features.networks.impl.R
 import ca.gureet.stonechat.libraries.stonechatui.securewindow.SecureWindow
 import ca.gureet.stonechat.features.networks.impl.ui.stonechatTestTag
+import ca.gureet.stonechat.features.networks.impl.login.web.WebLoginScreen
+import ca.gureet.stonechat.features.networks.impl.login.web.WebLoginTestTags
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.components.button.BackButton
@@ -88,6 +90,18 @@ fun NetworkLoginView(
         state.networkName.isEmpty() -> stringResource(R.string.screen_stonechat_login_title_generic)
         else -> stringResource(R.string.screen_stonechat_login_title, state.networkName)
     }
+    if (step is LoginScreenStep.WebLogin) {
+        // M15: the web sign-in has its own top bar (a close button that asks first) and its own Back.
+        WebLoginScreen(
+            title = title,
+            step = step,
+            onFinish = { state.eventSink(NetworkLoginEvent.FinishWeb(it)) },
+            onLeave = onBackClick,
+            onTryAgain = { state.eventSink(NetworkLoginEvent.Retry) },
+            modifier = modifier,
+        )
+        return
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -121,7 +135,22 @@ fun NetworkLoginView(
         ) {
             when (step) {
                 // Drawn above.
-                is LoginScreenStep.Form -> Unit
+                is LoginScreenStep.Form, is LoginScreenStep.WebLogin -> Unit
+                is LoginScreenStep.WebRefused -> Message(
+                    title = stringResource(R.string.screen_stonechat_web_refused_title),
+                    body = stringResource(step.reason.bodyRes()),
+                    isError = true,
+                    modifier = Modifier.stonechatTestTag(WebLoginTestTags.REFUSAL),
+                ) {
+                    if (state.canChooseAnotherFlow) {
+                        Button(
+                            text = stringResource(R.string.screen_stonechat_login_choose_another_way),
+                            onClick = { state.eventSink(NetworkLoginEvent.ChooseAnotherFlow) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(text = stringResource(R.string.screen_stonechat_action_close), onClick = onBackClick, modifier = Modifier.fillMaxWidth())
+                }
                 LoginScreenStep.ChooseFlow -> ChooseFlow(state)
                 LoginScreenStep.Starting -> Centered { CircularProgressIndicator() }
                 is LoginScreenStep.ShowQrCode -> ShowQrCode(state, step)
@@ -467,6 +496,13 @@ private fun LoginScreenStep.Failed.showsBridgeDetail(): Boolean = when (reason) 
 @Composable
 private fun String.withName(named: Int, generic: Int): String = if (isEmpty()) stringResource(generic) else stringResource(named, this)
 
+private fun WebRefusalReason.bodyRes(): Int = when (this) {
+    WebRefusalReason.NO_FIELDS -> R.string.screen_stonechat_web_refused_no_fields
+    WebRefusalReason.URL_BLOCKED -> R.string.screen_stonechat_web_refused_url
+    WebRefusalReason.SOURCES_NOT_COLLECTABLE -> R.string.screen_stonechat_web_refused_sources
+    WebRefusalReason.JS_REQUIRED_UNSUPPORTED -> R.string.screen_stonechat_web_refused_js
+}
+
 private fun UnsupportedStepKind.bodyRes(): Int = when (this) {
     UnsupportedStepKind.COOKIES -> R.string.screen_stonechat_login_step_cookies_body
     UnsupportedStepKind.WEBAUTHN -> R.string.screen_stonechat_login_step_webauthn_body
@@ -477,8 +513,10 @@ private fun UnsupportedStepKind.bodyRes(): Int = when (this) {
 /** True from the start of a login until it ends: the steps that show, or are about to show, a QR code or a code. */
 internal fun LoginScreenStep.mayShowSecret(): Boolean = when (this) {
     // M12: the whole form, not only its password fields: a phone number and a code are as private.
-    LoginScreenStep.Starting, is LoginScreenStep.ShowQrCode, is LoginScreenStep.ShowCode, is LoginScreenStep.Waiting, is LoginScreenStep.Form -> true
-    LoginScreenStep.ChooseFlow, is LoginScreenStep.StepNotSupported, LoginScreenStep.Connected, is LoginScreenStep.Failed,
+    // M15: the web sign-in page holds the person's session for its whole life.
+    LoginScreenStep.Starting, is LoginScreenStep.ShowQrCode, is LoginScreenStep.ShowCode, is LoginScreenStep.Waiting, is LoginScreenStep.Form,
+    is LoginScreenStep.WebLogin -> true
+    LoginScreenStep.ChooseFlow, is LoginScreenStep.StepNotSupported, is LoginScreenStep.WebRefused, LoginScreenStep.Connected, is LoginScreenStep.Failed,
     LoginScreenStep.ReconnectLost, LoginScreenStep.NoSupportedFlow -> false
 }
 
