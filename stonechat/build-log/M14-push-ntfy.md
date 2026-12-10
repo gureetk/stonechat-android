@@ -1,9 +1,9 @@
 # M14 Notifications through ntfy
 
-Status: in progress
-Date: 2026-12-09
-Branch and pull request: `m/14-push-ntfy`, pull request to follow
-Upstream base: Element X v26.11.1 (unchanged); branched from M13b's branch `m/13b-settings` (pull request 19, not merged when this started), to be moved onto `stonechat` once it merges
+Status: done, ready for audit, waiting for the owner (pull request not merged)
+Date: 2026-12-10
+Branch and pull request: `m/14-push-ntfy`, pull request 20 into `stonechat`
+Upstream base: Element X v26.11.1 (unchanged); started on M13b's branch `m/13b-settings`, then rebased onto `stonechat` at `eea733f3` (M13b's squash merge)
 
 ## Result
 
@@ -19,7 +19,14 @@ The UnifiedPush receiver logs only the endpoint's host now, and "Only use my own
 
 ## How it was verified
 
-To be filled in from CI.
+CI rounds, workflow `stonechat-build.yml`:
+
+1. Commit `83867cec`: the build job stopped while downloading the KSP Gradle plugin, before any code compiled; the previews job failed on M13b's `features/privacy/impl` (missing parcelize plugin), fixed on M13b's branch in `0d3c82fa`.
+2. Commit `52f0dca7` (rebased onto `0d3c82fa`): the fdroid debug APK built; previews rendered and published; rig job green; emulator smoke green, including `16_push_status`. `:appnav:compileDebugUnitTestKotlin` failed: a second `LoggedInPresenter(...)` in `LoggedInPresenterTest` did not pass `pushStatusRecorder`.
+3. Commit `14757658` (the one-line test fix): every job green. Fdroid debug APK built. Unit tests: `features/push` 19 passed (`PushStatusCalculatorTest` 17, `PushSetupStoreTest` 1, `FailureKindTest` 1); `libraries/pushproviders` 18 passed (`StonechatOwnGatewayGuardTest` 8, `VectorUnifiedPushMessagingReceiverTest` 10); `appnav` `LoggedInPresenterTest` 14 passed; `features/inbox` 93 passed (`InboxPresenterTest` 22, `InboxBannersTest` 4); preferences, networks (428, 6 rig tests skipped as before), privacy, lockscreen, appearance and the other existing steps passed with no failures. Smoke on the API 33 emulator: all 20 flows passed (`smoker` 01, 02, 03, 04, 06 to 10, 16, 11, 12, 13, 13b, 14, 14b, 15; `invitee` 01, 02, 05).
+4. After rebasing onto `stonechat` (`eea733f3`) with this log and the images: see the pull request's checks for that head.
+
+Images in `img/M14/` (52 files, Day and Night): `PushSetupView` 0 to 5, `PushDeliveryCardView` 0 to 6, `InboxBannerView` 0 to 7 (5 to 7 are the three push banners; 0 to 4 unchanged screens re-rendered), `StonechatSettingsRootView` 0 to 4 (4 shows the Notifications row's status line). They come from round 3 (`ci-previews/M14`). Not compared with a mockup: the brief has no mockup for these screens.
 
 Not verified: real delivery, the ntfy app itself, the permission dialog on a real phone, the gateway against a real ntfy server, the battery line, "Open ntfy" and "Get ntfy" on a phone. The ntfy-on-the-rig stretch was not tried (see Decisions).
 
@@ -95,7 +102,7 @@ On the phone: ntfy installed with its default server set to your server (and, if
 
 ## Audit notes
 
-Diff range: from M13b's merge commit on `stonechat` to the head of `m/14-push-ntfy` (to be filled in when the branch sits on `stonechat`). Element files edited: the list under Changes.
+Diff range: `eea733f3` (M13b's squash merge on `stonechat`) to the head of `m/14-push-ntfy`, that is the diff of pull request 20. Element files edited: the list under Changes.
 
 Questions for the auditor (from the brief):
 
