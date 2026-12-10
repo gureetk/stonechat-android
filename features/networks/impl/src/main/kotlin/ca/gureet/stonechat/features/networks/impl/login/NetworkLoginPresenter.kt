@@ -24,6 +24,12 @@ import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
 import ca.gureet.stonechat.features.networks.impl.di.NetworksBackend
 import ca.gureet.stonechat.features.networks.impl.di.NetworksSession
 import ca.gureet.stonechat.features.networks.impl.di.SessionNetworksBackend
+import ca.gureet.stonechat.features.networks.impl.login.web.UrlPolicy
+import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
+import ca.gureet.stonechat.features.networks.impl.login.web.WebLoginPage
+import ca.gureet.stonechat.features.networks.impl.login.web.checkCookieStep
+import ca.gureet.stonechat.features.networks.impl.login.web.readInstalledWebFeatures
+import io.element.android.libraries.core.meta.BuildMeta
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -46,6 +52,7 @@ class NetworkLoginPresenter(
     session: NetworksSession,
     starter: NetworksSessionStarter,
     @SessionCoroutineScope sessionCoroutineScope: CoroutineScope,
+    buildMeta: BuildMeta,
 ) : Presenter<NetworkLoginState> {
     @AssistedFactory
     interface Factory {
@@ -58,6 +65,8 @@ class NetworkLoginPresenter(
         reconnectLost = reconnectLost,
         backend = SessionNetworksBackend(session, starter),
         cleanupScope = sessionCoroutineScope,
+        isDebug = buildMeta.isDebuggable,
+        readWebFeatures = ::readInstalledWebFeatures,
     )
 
     @Composable
@@ -89,15 +98,27 @@ internal class LoginScreenPresenter(
     private val backend: NetworksBackend,
     /** Outlives the screen: ending a login on the bridge runs here. */
     private val cleanupScope: CoroutineScope,
-    private val runnerFactory: (CoroutineScope) -> LoginRunner = { scope ->
+    /** M15: debug builds allow the rig's `http` pages ([UrlPolicy]). */
+    private val isDebug: Boolean = false,
+    /** M15: what the installed web view can do, read once per screen. */
+    private val readWebFeatures: () -> WebFeatures = { WebFeatures.ALL },
+    private val runnerFactory: (CoroutineScope, WebFeatures) -> LoginRunner = { scope, features ->
         // The refresh after a completed login starts from the runner: the screen may be in the background by then.
-        LoginRunner(backend.loginApi, bridgeUrl, scope, cleanupScope, onCompleted = backend::requestRefresh)
+        LoginRunner(
+            api = backend.loginApi,
+            bridgeUrl = bridgeUrl,
+            scope = scope,
+            cleanupScope = cleanupScope,
+            onCompleted = backend::requestRefresh,
+            webCheck = { checkCookieStep(it, features, isDebug) },
+        )
     },
 ) : Presenter<NetworkLoginState> {
     @Composable
     override fun present(): NetworkLoginState {
         val scope = rememberCoroutineScope()
-        val runner = remember { runnerFactory(scope) }
+        val webFeatures = remember { readWebFeatures() }
+        val runner = remember { runnerFactory(scope, webFeatures) }
         DisposableEffect(runner) { onDispose { runner.abandon() } }
 
         var completed by rememberSaveable { mutableStateOf(false) }
@@ -157,6 +178,8 @@ internal class LoginScreenPresenter(
                 // M12: the runner takes each only while its form is shown and not being sent, so a double tap sends once.
                 is NetworkLoginEvent.SubmitForm -> runner.submit(event.values)
                 NetworkLoginEvent.GoBackOneStep -> runner.goBack()
+                // M15: taken once per web step, like a form.
+                is NetworkLoginEvent.FinishWeb -> runner.submitWeb(event.values.asMap())
             }
         }
 
@@ -166,7 +189,7 @@ internal class LoginScreenPresenter(
             bridgeCheck == BridgeCheck.CHECKING -> LoginScreenStep.Starting
             bridgeCheck == BridgeCheck.UNAVAILABLE -> LoginScreenStep.Failed(LoginFailureReason.CANNOT_REACH)
             flows.isEmpty() && progress == LoginProgress.Idle -> LoginScreenStep.NoSupportedFlow
-            else -> progress.toScreenStep(hasSeveralFlows = flows.size > 1)
+            else -> progress.toScreenStep(hasSeveralFlows = flows.size > 1, isDebug = isDebug, webFeatures = webFeatures)
         }
         return NetworkLoginState(
             networkName = network?.name.orEmpty(),
@@ -181,9 +204,14 @@ internal class LoginScreenPresenter(
 }
 
 /** Nothing is starting or waiting. Read from the runner, not from the last composition, so a second tap sees the first. */
-private fun LoginProgress.mayStartAgain() = this == LoginProgress.Idle || this is LoginProgress.Failed || this is LoginProgress.StepNotSupported
+private fun LoginProgress.mayStartAgain() = this == LoginProgress.Idle || this is LoginProgress.Failed || this is LoginProgress.StepNotSupported ||
+    this is LoginProgress.WebRefused
 
-internal fun LoginProgress.toScreenStep(hasSeveralFlows: Boolean): LoginScreenStep = when (this) {
+internal fun LoginProgress.toScreenStep(
+    hasSeveralFlows: Boolean,
+    isDebug: Boolean = false,
+    webFeatures: WebFeatures = WebFeatures.ALL,
+): LoginScreenStep = when (this) {
     LoginProgress.Idle -> if (hasSeveralFlows) LoginScreenStep.ChooseFlow else LoginScreenStep.Starting
     LoginProgress.Starting -> LoginScreenStep.Starting
     is LoginProgress.Waiting -> {
@@ -198,6 +226,24 @@ internal fun LoginProgress.toScreenStep(hasSeveralFlows: Boolean): LoginScreenSt
         }
     }
     is LoginProgress.NeedsInput -> step.toFormStep(prefill = prefill, submitting = submitting, restarted = restarted)
+    is LoginProgress.NeedsWeb -> {
+        // The runner refused steps whose URL the policy blocks, so the host is there; checked again all the same.
+        when (val decision = UrlPolicy.check(step.url, isDebug)) {
+            is UrlPolicy.Decision.Allowed -> LoginScreenStep.WebLogin(
+                page = WebLoginPage(
+                    key = "${step.loginId}/${step.stepId}/${step.txnId.orEmpty()}",
+                    step = step,
+                    host = decision.host,
+                    isDebug = isDebug,
+                    features = webFeatures,
+                ),
+                submitting = submitting,
+                restartNote = restarted,
+            )
+            is UrlPolicy.Decision.Blocked -> LoginScreenStep.WebRefused(WebRefusalReason.URL_BLOCKED)
+        }
+    }
+    is LoginProgress.WebRefused -> LoginScreenStep.WebRefused(reason)
     is LoginProgress.StepNotSupported -> LoginScreenStep.StepNotSupported(
         when (stepType) {
             "cookies" -> UnsupportedStepKind.COOKIES

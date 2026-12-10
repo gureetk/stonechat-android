@@ -168,7 +168,7 @@ class ProvisioningClientTest {
     }
 
     @Test
-    fun `start login posts empty capabilities and the optional login_id`() = io {
+    fun `start login posts the capabilities and the optional login_id`() = io {
         answer(200, BridgeFixtures.STEP_USER_INPUT_V4)
         client.startLogin(bridgeUrl, "password", existingLoginId = "login-1")
         val request = server.takeRequest()
@@ -176,7 +176,8 @@ class ProvisioningClientTest {
         assertThat(request.pathOnly()).isEqualTo("/bridge/_matrix/provision/v4/login/start/password")
         assertThat(request.requestUrl!!.queryParameter("login_id")).isEqualTo("login-1")
         assertThat(request.requestUrl!!.queryParameter("user_id")).isEqualTo("@user:example.org")
-        assertThat(request.body.readUtf8()).isEqualTo("""{"client_capabilities":[]}""")
+        // M15: the cookie login's web view accepts third-party cookies.
+        assertThat(request.body.readUtf8()).isEqualTo("""{"client_capabilities":["webview_third_party_cookies"]}""")
     }
 
     @Test
@@ -244,25 +245,85 @@ class ProvisioningClientTest {
     }
 
     @Test
-    fun `cookies step decodes completely`() = io {
+    fun `M15 a Meta-style cookies step decodes completely`() = io {
         answer(200, BridgeFixtures.STEP_COOKIES)
         val step = (client.startLogin(bridgeUrl, "cookies") as BridgeResult.Success).value as LoginStep.Cookies
         assertThat(step.url).isEqualTo("https://login.example.org")
+        assertThat(step.userAgent).isEqualTo("Mozilla/5.0 (X11; Linux x86_64) Example/1.0")
         assertThat(step.userAgentHints).containsExactly("desktop")
         assertThat(step.waitForUrlPattern).isEqualTo("^https://example.org/done")
         assertThat(step.extractJs).isEqualTo("1")
         assertThat(step.initJs).isEqualTo("2")
         assertThat(step.hidden).isTrue()
-        assertThat(step.fields.map { it.type }).containsExactly(CookieFieldType.COOKIE, CookieFieldType.REQUEST_HEADER, CookieFieldType.UNKNOWN).inOrder()
-        assertThat(step.fields[0].cookieDomain).isEqualTo("example.org")
-        assertThat(step.fields[1].requestUrlRegex).isEqualTo("api")
+        assertThat(step.jsRequired).isTrue()
+        assertThat(step.fields.map { it.id }).containsExactly("c_user", "xs", "token", "redirect", "future").inOrder()
+        assertThat(step.fields.map { it.required }).containsExactly(true, true, false, false, false).inOrder()
+        assertThat(step.fields[0].pattern).isEqualTo("^[0-9]+$")
+        assertThat(step.fields[1].sources.map { it.cookieDomain }).containsExactly(".example.org", "example.net").inOrder()
+        assertThat(step.fields[2].sources.single().type).isEqualTo(CookieSourceType.REQUEST_HEADER)
+        assertThat(step.fields[2].sources.single().requestUrlRegex).isEqualTo("^https://api\\.example\\.org/")
+        assertThat(step.fields[3].sources.single().type).isEqualTo(CookieSourceType.REDIRECT_URL)
+        // An unknown source type decodes as UNKNOWN, never as a failure.
+        assertThat(step.fields[4].sources.single().type).isEqualTo(CookieSourceType.UNKNOWN)
+        assertThat(step.fields[4].sources.single().rawType).isEqualTo("carrier_pigeon")
+        assertThat(step.initialCookies).containsExactly(
+            InitialCookie(name = "challenge", value = "secret-challenge-value", domain = ".example.org", path = "/checkpoint", secure = true, httpOnly = true),
+            // Go's empty path means "/".
+            InitialCookie(name = "plain", value = "v", domain = "example.org", path = "/", secure = false, httpOnly = false),
+        ).inOrder()
         server.takeRequest()
 
         answer(200, BridgeFixtures.STEP_COMPLETE)
-        client.submitCookies(bridgeUrl, step, mapOf("session" to "value"))
+        assertThat(client.submitCookies(bridgeUrl, step, mapOf("c_user" to "1", "xs" to "2"))).isInstanceOf(BridgeResult.Success::class.java)
         val request = server.takeRequest()
         assertThat(request.pathOnly()).endsWith("/login/step/process-1/fi.mau.dummy.cookies/cookies")
         assertThat(request.requestUrl!!.queryParameter("txn_id")).isEqualTo("txn-4")
+        // The keys are the field IDs (mautrix-go's SubmitCookies), not the cookie names.
+        assertThat(request.body.readUtf8()).isEqualTo("""{"c_user":"1","xs":"2"}""")
+    }
+
+    @Test
+    fun `M15 the cookies step's text form shows no initial cookie value and no script`() = io {
+        answer(200, BridgeFixtures.STEP_COOKIES)
+        val step = (client.startLogin(bridgeUrl, "cookies") as BridgeResult.Success).value as LoginStep.Cookies
+        val text = step.toString() + step.initialCookies.toString()
+        assertThat(text).doesNotContain("secret-challenge-value")
+        assertThat(text).doesNotContain("extractJs=1")
+        assertThat(text).contains("initialCookies=2")
+        val dto = BridgeJson.decodeFromString(LoginStepDto.serializer(), BridgeFixtures.STEP_COOKIES)
+        assertThat(dto.toString()).doesNotContain("secret-challenge-value")
+    }
+
+    @Test
+    fun `M15 local storage, body-only, null and old-shape cookie steps decode without failing`() = io {
+        answer(200, BridgeFixtures.STEP_COOKIES_LOCAL_STORAGE)
+        val storage = (client.startLogin(bridgeUrl, "localstorage") as BridgeResult.Success).value as LoginStep.Cookies
+        assertThat(storage.fields.map { it.id to it.sources.single().type })
+            .containsExactly("username" to CookieSourceType.LOCAL_STORAGE, "password" to CookieSourceType.LOCAL_STORAGE).inOrder()
+        assertThat(storage.initialCookies).isEmpty()
+        assertThat(storage.jsRequired).isFalse()
+
+        answer(200, BridgeFixtures.STEP_COOKIES_BODY_ONLY)
+        val body = (client.startLogin(bridgeUrl, "body") as BridgeResult.Success).value as LoginStep.Cookies
+        // The null source and the null field are dropped; a field with no sources is dropped.
+        assertThat(body.fields.map { it.id }).containsExactly("session")
+        assertThat(body.fields.single().sources.single().type).isEqualTo(CookieSourceType.REQUEST_BODY)
+
+        answer(200, BridgeFixtures.STEP_COOKIES_OLD_SHAPE)
+        val old = (client.startLogin(bridgeUrl, "old") as BridgeResult.Success).value as LoginStep.Cookies
+        assertThat(old.fields).isEmpty()
+
+        answer(200, BridgeFixtures.STEP_COOKIES_NULL_FIELDS)
+        val nil = (client.startLogin(bridgeUrl, "nil") as BridgeResult.Success).value as LoginStep.Cookies
+        assertThat(nil.fields).isEmpty()
+    }
+
+    @Test
+    fun `M15 starting a login announces the third-party cookie capability`() = io {
+        answer(200, BridgeFixtures.STEP_COOKIES_LOCAL_STORAGE)
+        client.startLogin(bridgeUrl, "localstorage")
+        val request = server.takeRequest()
+        assertThat(request.body.readUtf8()).isEqualTo("""{"client_capabilities":["webview_third_party_cookies"]}""")
     }
 
     @Test

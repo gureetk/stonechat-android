@@ -103,13 +103,15 @@ internal fun LoginStepDto.toLoginStep(): LoginStep {
                 txnId = txnId,
                 instructions = instructions,
                 url = content.url,
-                userAgent = content.userAgent,
-                userAgentHints = content.userAgentHints,
-                waitForUrlPattern = content.waitForUrlPattern,
-                extractJs = content.extractJs,
-                initJs = content.initJs,
+                userAgent = content.userAgent?.takeIf { it.isNotEmpty() },
+                userAgentHints = content.userAgentHints.filterNotNull(),
+                waitForUrlPattern = content.waitForUrlPattern?.takeIf { it.isNotEmpty() },
+                extractJs = content.extractJs?.takeIf { it.isNotBlank() },
+                initJs = content.initJs?.takeIf { it.isNotBlank() },
                 hidden = content.hidden,
-                fields = content.fields.map { it.toCookieField() },
+                fields = content.fields.mapNotNull { it?.toCookieField() },
+                initialCookies = content.initialCookies.mapNotNull { it?.toInitialCookie() },
+                jsRequired = content.jsRequired,
             )
         }
         "complete" -> LoginStep.Complete(
@@ -171,21 +173,42 @@ private fun AttachmentDto.toLoginAttachment(): LoginAttachment? {
     )
 }
 
-private fun CookieFieldDto.toCookieField() = CookieField(
+/** M15: a field with no ID or no sources (the old M3 shape decodes so) is dropped. */
+private fun CookieFieldDto.toCookieField(): CookieField? {
+    if (id.isBlank()) return null
+    val usable = sources.mapNotNull { it?.toCookieSource() }
+    if (usable.isEmpty()) return null
+    return CookieField(id = id, required = required, sources = usable, pattern = pattern?.takeIf { it.isNotEmpty() })
+}
+
+private fun CookieSourceDto.toCookieSource() = CookieSource(
     type = when (type) {
-        "cookie" -> CookieFieldType.COOKIE
-        "local_storage" -> CookieFieldType.LOCAL_STORAGE
-        "request_header" -> CookieFieldType.REQUEST_HEADER
-        "request_body" -> CookieFieldType.REQUEST_BODY
-        "redirect_url" -> CookieFieldType.REDIRECT_URL
-        "special" -> CookieFieldType.SPECIAL
-        else -> CookieFieldType.UNKNOWN
+        "cookie" -> CookieSourceType.COOKIE
+        "local_storage" -> CookieSourceType.LOCAL_STORAGE
+        "request_header" -> CookieSourceType.REQUEST_HEADER
+        "request_body" -> CookieSourceType.REQUEST_BODY
+        "redirect_url" -> CookieSourceType.REDIRECT_URL
+        "special" -> CookieSourceType.SPECIAL
+        else -> CookieSourceType.UNKNOWN
     },
     rawType = type,
     name = name,
-    requestUrlRegex = requestUrlRegex,
-    cookieDomain = cookieDomain,
+    requestUrlRegex = requestUrlRegex?.takeIf { it.isNotEmpty() },
+    cookieDomain = cookieDomain?.takeIf { it.isNotEmpty() },
 )
+
+/** M15: a cookie with no name or domain cannot be set and is dropped. Go's empty path means `/`. */
+private fun InitialCookieDto.toInitialCookie(): InitialCookie? {
+    if (name.isBlank() || domain.isBlank()) return null
+    return InitialCookie(
+        name = name,
+        value = value,
+        domain = domain,
+        path = path?.takeIf { it.isNotEmpty() } ?: "/",
+        secure = secure,
+        httpOnly = httpOnly,
+    )
+}
 
 /**
  * A bad room or user ID from a bridge or the saved file is dropped. `RoomId` and `UserId` check their format only in

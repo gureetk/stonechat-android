@@ -21,6 +21,12 @@ import ca.gureet.stonechat.features.networks.impl.discovery.DiscoveryResult
 import ca.gureet.stonechat.features.networks.impl.http.deriveBridgeHttpClient
 import ca.gureet.stonechat.features.networks.impl.http.deriveWaitHttpClient
 import ca.gureet.stonechat.features.networks.impl.login.LoginProgress
+import ca.gureet.stonechat.features.networks.impl.client.CookieSourceType
+import ca.gureet.stonechat.features.networks.impl.login.WebRefusalReason
+import ca.gureet.stonechat.features.networks.impl.login.web.CookieLoginCollector
+import ca.gureet.stonechat.features.networks.impl.login.web.UrlPolicy
+import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
+import ca.gureet.stonechat.features.networks.impl.login.web.checkCookieStep
 import ca.gureet.stonechat.features.networks.impl.login.LoginRunner
 import ca.gureet.stonechat.features.networks.impl.login.toLoginFailure
 import ca.gureet.stonechat.features.networks.impl.origin.BridgeInfoChoice
@@ -213,6 +219,64 @@ class BridgeRigTest {
             val logins = (client.whoami(bridge) as? BridgeResult.Success)?.value?.logins.orEmpty()
             logins.filter { it.id == "rig-m12-runner" }.forEach { client.logout(bridge, it.id) }
         }
+    }
+
+    @Test
+    fun `M15 the cookie and local storage flows decode with the rig's patched pages and the runner completes a web login`() = io {
+        val bridge = bridgeUrl()
+        val client = client(freshUser, freshToken)
+        val flows = (client.loginFlows(bridge) as BridgeResult.Success).value.map { it.id }
+        report("M15 flows: $flows")
+        assumeTrue("the bridge has no cookie flows (published image?)", "cookies" in flows && "localstorage" in flows)
+
+        val cookies = (client.startLogin(bridge, "cookies") as BridgeResult.Success).value
+        assertThat(cookies).isInstanceOf(LoginStep.Cookies::class.java)
+        cookies as LoginStep.Cookies
+        val cookieSources = cookies.fields.flatMap { field -> field.sources.map { "${field.id}:${it.rawType}:${it.name}@${it.cookieDomain}" } }
+        report("M15 cookies step: url host ${UrlPolicy.displayHost(cookies.url)}, required ${cookies.fields.map { "${it.id}=${it.required}" }}, sources $cookieSources")
+        assertThat(cookies.url).startsWith("http://localhost:29330/pages/")
+        assertThat(cookies.fields.map { it.id }).containsExactly("username", "password")
+        assertThat(cookies.fields.flatMap { it.sources }.map { it.type to it.cookieDomain }.distinct())
+            .containsExactly(CookieSourceType.COOKIE to "localhost")
+        assertThat(checkCookieStep(cookies, WebFeatures.ALL, isDebug = true)).isNull()
+        assertThat(checkCookieStep(cookies, WebFeatures.ALL, isDebug = false)).isEqualTo(WebRefusalReason.URL_BLOCKED)
+        // A wrong password: dummybridge fails it, as for the form.
+        val wrong = client.submitCookies(bridge, cookies, mapOf("username" to "rig-m15-wrong", "password" to "incorrectpassword"))
+        report("M15 wrong password through submitCookies: ${(wrong as? BridgeResult.Failure)?.error?.javaClass?.simpleName ?: "success?"}")
+        assertThat(wrong).isInstanceOf(BridgeResult.Failure::class.java)
+        client.cancelLogin(bridge, cookies.loginId)
+
+        val storage = (client.startLogin(bridge, "localstorage") as BridgeResult.Success).value as LoginStep.Cookies
+        report("M15 local storage step: url host ${UrlPolicy.displayHost(storage.url)}, sources ${storage.fields.flatMap { f -> f.sources.map { "${f.id}:${it.rawType}:${it.name}" } }}")
+        assertThat(storage.url).startsWith("http://localhost:29330/pages/")
+        assertThat(storage.fields.flatMap { it.sources }.map { it.type }.distinct()).containsExactly(CookieSourceType.LOCAL_STORAGE)
+        // Without the message listener, local storage cannot be read: the step is refused before the page loads.
+        assertThat(checkCookieStep(storage, WebFeatures.NONE, isDebug = true)).isEqualTo(WebRefusalReason.SOURCES_NOT_COLLECTABLE)
+        client.cancelLogin(bridge, storage.loginId)
+
+        // The runner, as the web screen drives it: the page's values (here typed in), Done, the end.
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val runner = LoginRunner(client, bridge, scope, scope, webCheck = { checkCookieStep(it, WebFeatures.ALL, isDebug = true) })
+            runner.start("cookies", null)
+            val web = withTimeout(60_000) { runner.state.first { it is LoginProgress.NeedsWeb || it is LoginProgress.Failed || it is LoginProgress.WebRefused } }
+            assertThat(web).isInstanceOf(LoginProgress.NeedsWeb::class.java)
+            val collector = CookieLoginCollector((web as LoginProgress.NeedsWeb).step)
+            collector.onCookies("http://localhost:29330/pages/cookies.html", "username=rig-m15-runner; password=rig-not-a-real-password")
+            assertThat(collector.state.readyForAutoSubmit).isTrue()
+            assertThat(runner.submitWeb(collector.state.values.asMap())).isTrue()
+            val end = withTimeout(60_000) { runner.state.first { it == LoginProgress.Completed || it is LoginProgress.Failed } }
+            report("M15 runner: web step -> $end")
+            assertThat(end).isEqualTo(LoginProgress.Completed)
+        } finally {
+            scope.cancel()
+            val logins = (client.whoami(bridge) as? BridgeResult.Success)?.value?.logins.orEmpty()
+            logins.filter { it.id == "rig-m15-runner" }.forEach { client.logout(bridge, it.id) }
+        }
+
+        // The rig's pages answer where the patched bridge points.
+        val page = OkHttpClient().newCall(Request.Builder().url("http://localhost:29330/pages/cookies.html").build()).execute().use { it.body.string() }
+        assertThat(page).contains("Rig page")
     }
 
     @Test

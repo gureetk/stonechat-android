@@ -15,6 +15,8 @@ import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.client.LoginErrorCodes
 import ca.gureet.stonechat.features.networks.impl.client.LoginErrorKind
 import ca.gureet.stonechat.features.networks.impl.client.LoginStep
+import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
+import ca.gureet.stonechat.features.networks.impl.login.web.checkCookieStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +57,21 @@ internal sealed interface LoginProgress {
         override fun toString() = "NeedsInput(step=$step, submitting=$submitting, prefill=${prefill.size} values, restarted=$restarted)"
     }
 
-    /** The bridge asked for a step Stonechat cannot run: `cookies` (M15), `webauthn`, `client_http` or another. */
+    /**
+     * M15: the bridge asks for a web sign-in. The screen shows the page, collects the values and hands them to
+     * [LoginRunner.submitWeb]. [submitting] is true from that call until the bridge has answered. [restarted] as for
+     * [NeedsInput].
+     */
+    data class NeedsWeb(
+        val step: LoginStep.Cookies,
+        val submitting: Boolean = false,
+        val restarted: Boolean = false,
+    ) : LoginProgress
+
+    /** M15: a web sign-in Stonechat will not run (brief, decision 4). The login process has been ended. */
+    data class WebRefused(val reason: WebRefusalReason) : LoginProgress
+
+    /** The bridge asked for a step Stonechat cannot run: `webauthn`, `client_http` or another. */
     data class StepNotSupported(val stepType: String) : LoginProgress
 
     data object Completed : LoginProgress
@@ -189,6 +205,10 @@ internal fun isDrawableQrData(data: String?): Boolean = data != null && data.len
  * - Two waits start at least [minWaitIntervalMs] apart, so a bridge or proxy that answers at once is not called in a
  *   tight loop, and one login makes at most [maxWaitCalls] waits before it ends as expired.
  *
+ * Web sign-in steps (M15): a `cookies` step is checked first ([webCheck]); one Stonechat will not run is published as
+ * [LoginProgress.WebRefused] and its process ended. Otherwise it is published as [LoginProgress.NeedsWeb] and the run
+ * waits for [submitWeb]; the submit is repeated like a form's.
+ *
  * Form steps (M12):
  * - A `user_input` step is published as [LoginProgress.NeedsInput], and the run waits for [submit], [goBack] or
  *   [abandon]. Each is taken once per step: a second tap does nothing.
@@ -223,6 +243,8 @@ internal class LoginRunner(
      * the app is in the background, which is where a pairing-code login usually completes.
      */
     private val onCompleted: () -> Unit = {},
+    /** M15: why a web sign-in step cannot run here, or null when it can. See [checkCookieStep]. */
+    private val webCheck: (LoginStep.Cookies) -> WebRefusalReason? = { checkCookieStep(it, WebFeatures.ALL, isDebug = false) },
 ) {
     private val progress = MutableStateFlow<LoginProgress>(LoginProgress.Idle)
     val state: StateFlow<LoginProgress> = progress.asStateFlow()
@@ -233,6 +255,9 @@ internal class LoginRunner(
 
     /** What the person did with the form on screen. Completed once per form step. */
     private var formAnswer: CompletableDeferred<FormAnswer>? = null
+
+    /** M15: the values the web sign-in collected. Completed once per web step. */
+    private var webAnswer: CompletableDeferred<WebAnswer>? = null
 
     /** The person's non-secret answers in this screen, by field ID, for the forms of a retried run. Memory only. */
     private val remembered = mutableMapOf<String, String>()
@@ -253,6 +278,7 @@ internal class LoginRunner(
         // Stopping the previous run ends its login process (see run()).
         job?.cancel()
         formAnswer = null
+        webAnswer = null
         lastStart = flowId to existingLoginId
         progress.value = LoginProgress.Starting
         job = scope.launch { run(flowId, existingLoginId, restarted) }
@@ -283,13 +309,30 @@ internal class LoginRunner(
     }
 
     /**
+     * M15: sends what the web sign-in collected, by field ID. Taken only while a web step is shown and not already being
+     * sent. IDs the step does not have and empty values are dropped; refused (false) when nothing is left or a required
+     * field has no value. Never logged.
+     */
+    fun submitWeb(values: Map<String, String>): Boolean {
+        val current = progress.value as? LoginProgress.NeedsWeb ?: return false
+        val answer = webAnswer ?: return false
+        if (current.submitting || answer.isCompleted) return false
+        val cleaned = cleanWebValues(current.step, values) ?: return false
+        progress.value = current.copy(submitting = true)
+        answer.complete(WebAnswer(cleaned))
+        return true
+    }
+
+    /**
      * Stops the login, which ends the login process on the bridge unless it completed, and forgets the answers kept for
-     * a retry. Safe to call more than once.
+     * a retry. Safe to call more than once. M15: leaving the web sign-in screen ends the login this way, as leaving the
+     * QR code screen does.
      */
     fun abandon() {
         job?.cancel()
         job = null
         formAnswer = null
+        webAnswer = null
         remembered.clear()
         if (progress.value !is LoginProgress.Completed) progress.value = LoginProgress.Idle
     }
@@ -405,7 +448,7 @@ internal class LoginRunner(
                         result = when (action) {
                             is FormAnswer.Submit -> {
                                 rememberAnswers(step, action.values)
-                                submitWithRepeats(step, action.values)
+                                submitWithRepeats { api.submitUserInput(bridgeUrl, step, action.values) }
                                     ?: return failRun(LoginFailure.AnswerLost, "login failed: no answer to a submit")
                             }
                             FormAnswer.GoBack -> {
@@ -421,7 +464,23 @@ internal class LoginRunner(
                         onCompleted()
                         return
                     }
-                    is LoginStep.Cookies -> return notSupported("cookies")
+                    is LoginStep.Cookies -> {
+                        timeoutsInARow = 0
+                        webCheck(step)?.let { refusal ->
+                            // The process is ended in `finally`.
+                            Timber.tag(TAG).d("login step: cookies refused ($refusal)")
+                            progress.value = LoginProgress.WebRefused(refusal)
+                            return
+                        }
+                        val answer = CompletableDeferred<WebAnswer>()
+                        webAnswer = answer
+                        Timber.tag(TAG).d("login step: cookies, ${step.fields.size} fields, hidden=${step.hidden}")
+                        progress.value = LoginProgress.NeedsWeb(step = step, restarted = restarted && stepsShown == 1)
+                        val values = answer.await().values
+                        webAnswer = null
+                        result = submitWithRepeats { api.submitCookies(bridgeUrl, step, values) }
+                            ?: return failRun(LoginFailure.AnswerLost, "login failed: no answer to a web submit")
+                    }
                     is LoginStep.Unsupported -> return notSupported(step.type)
                 }
             }
@@ -439,10 +498,10 @@ internal class LoginRunner(
      * Sends a form, and repeats it with the same step when no answer came (a timeout or a lost connection). Null when
      * every repeat went unanswered. An error answer is returned as it is: it is final.
      */
-    private suspend fun submitWithRepeats(step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep>? {
+    private suspend fun submitWithRepeats(submit: suspend () -> BridgeResult<LoginStep>): BridgeResult<LoginStep>? {
         var repeats = 0
         while (true) {
-            val result = api.submitUserInput(bridgeUrl, step, values)
+            val result = submit()
             val error = (result as? BridgeResult.Failure)?.error
             if (error != BridgeError.TimedOut && error != BridgeError.Unreachable) return result
             if (repeats >= submitRepeatDelaysMs.size) return null
@@ -472,6 +531,28 @@ internal class LoginRunner(
         Timber.tag(TAG).d("login step not supported yet: $type")
         progress.value = LoginProgress.StepNotSupported(type)
     }
+}
+
+/** M15: what a web sign-in collected. Login secrets: kept out of `toString`. */
+private class WebAnswer(val values: Map<String, String>) {
+    override fun toString() = "WebAnswer(${values.size} values)"
+}
+
+/**
+ * M15: the values to send for a web step: only the step's field IDs, no empty values. Null (refused) when nothing is
+ * left or a required field has no value. Sent as collected: the bridge checks them.
+ */
+internal fun cleanWebValues(step: LoginStep.Cookies, values: Map<String, String>): Map<String, String>? {
+    val cleaned = LinkedHashMap<String, String>()
+    for (field in step.fields) {
+        val value = values[field.id].orEmpty()
+        if (value.isEmpty()) {
+            if (field.required) return null
+            continue
+        }
+        cleaned[field.id] = value
+    }
+    return cleaned.takeIf { it.isNotEmpty() }
 }
 
 /** What the person did with a form. The values are login secrets: kept out of `toString`. */

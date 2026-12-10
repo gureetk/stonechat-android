@@ -8,6 +8,12 @@
 package ca.gureet.stonechat.features.networks.impl.login
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import ca.gureet.stonechat.features.networks.impl.client.CookieField
+import ca.gureet.stonechat.features.networks.impl.client.CookieSource
+import ca.gureet.stonechat.features.networks.impl.client.CookieSourceType
+import ca.gureet.stonechat.features.networks.impl.client.LoginStep
+import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
+import ca.gureet.stonechat.features.networks.impl.login.web.WebLoginPage
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -172,8 +178,50 @@ class NetworkLoginStateProvider : PreviewParameterProvider<NetworkLoginState> {
                     ),
                 ),
             ),
+            // M15: 36 to 39, the web sign-in refusals; 40, the web sign-in itself (the page drawn as a placeholder).
+            aNetworkLoginState(networkName = "Messenger", step = LoginScreenStep.WebRefused(WebRefusalReason.SOURCES_NOT_COLLECTABLE)),
+            aNetworkLoginState(networkName = "Messenger", step = LoginScreenStep.WebRefused(WebRefusalReason.URL_BLOCKED)),
+            aNetworkLoginState(
+                networkName = "Messenger",
+                flows = persistentListOf(aLoginFlowItem()),
+                step = LoginScreenStep.WebRefused(WebRefusalReason.JS_REQUIRED_UNSUPPORTED),
+            ),
+            aNetworkLoginState(networkName = "Messenger", flows = persistentListOf(aLoginFlowItem()), step = LoginScreenStep.WebRefused(WebRefusalReason.NO_FIELDS)),
+            aNetworkLoginState(networkName = "Messenger", flows = persistentListOf(aLoginFlowItem()), step = aWebLogin()),
         )
 }
+
+/** M15: a web sign-in step for previews. The page itself cannot be rendered in a preview. */
+internal fun aWebLogin(host: String = "www.example.org", submitting: Boolean = false) = LoginScreenStep.WebLogin(
+    page = WebLoginPage(
+        key = "preview",
+        step = LoginStep.Cookies(
+            loginId = "preview",
+            stepId = "preview",
+            txnId = null,
+            instructions = null,
+            url = "https://$host/login",
+            userAgent = null,
+            userAgentHints = emptyList(),
+            waitForUrlPattern = null,
+            extractJs = null,
+            initJs = null,
+            hidden = false,
+            fields = listOf(
+                CookieField(
+                    id = "session",
+                    required = true,
+                    sources = listOf(CookieSource(CookieSourceType.COOKIE, "cookie", "session", requestUrlRegex = null, cookieDomain = host)),
+                    pattern = null,
+                ),
+            ),
+        ),
+        host = host,
+        isDebug = false,
+        features = WebFeatures.ALL,
+    ),
+    submitting = submitting,
+)
 
 /** A tiny striped PNG, made for the previews only. */
 private const val PREVIEW_CAPTCHA_PNG =

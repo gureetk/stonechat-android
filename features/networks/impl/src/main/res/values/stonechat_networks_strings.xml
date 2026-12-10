@@ -135,8 +135,28 @@
     <string name="screen_stonechat_login_error_already_finished_body">Go back to Networks to see whether the account is connected.</string>
     <string name="screen_stonechat_login_error_answer_lost_title">Could not reach the bridge</string>
     <string name="screen_stonechat_login_error_answer_lost_body">Your answer may not have arrived. Try again.</string>
-    <string name="screen_stonechat_login_step_cookies_body">This network signs in on a web page, which Stonechat cannot open yet.</string>
+    <string name="screen_stonechat_login_step_cookies_body">This network signs in on a web page, which Stonechat cannot open.</string>
     <string name="screen_stonechat_login_step_webauthn_body">This sign-in needs a passkey, which Stonechat does not support.</string>
     <string name="screen_stonechat_login_step_client_http_body">This sign-in needs the app to make web requests for the bridge, which Stonechat does not support.</string>
     <string name="screen_stonechat_login_step_unknown_body">Stonechat does not know this sign-in step. Updating the app may help.</string>
+    <!-- M15: cookie login (web sign-in). -->
+    <string name="screen_stonechat_web_page_placeholder">The web page opens here</string>
+    <string name="screen_stonechat_web_secure_a11y">Secure page on %1$s</string>
+    <string name="screen_stonechat_web_page_a11y">Sign-in page of %1$s</string>
+    <string name="screen_stonechat_web_hint">Sign in as you usually do. Stonechat sends only what the bridge asked for to your server, and keeps nothing on this phone.</string>
+    <string name="screen_stonechat_web_blocked">Stonechat stopped the page from opening an address that is not secure.</string>
+    <string name="screen_stonechat_web_cancel">Cancel</string>
+    <string name="screen_stonechat_web_signing_in">Signing in…</string>
+    <string name="screen_stonechat_web_stop_title">Stop signing in?</string>
+    <string name="screen_stonechat_web_stop_body">The page closes and nothing is sent.</string>
+    <string name="screen_stonechat_web_stop">Stop</string>
+    <string name="screen_stonechat_web_keep_going">Keep going</string>
+    <string name="screen_stonechat_web_hidden_failed_title">Could not finish signing in.</string>
+    <string name="screen_stonechat_web_hidden_failed_body">The network may need you to sign in on its page. Try again, or choose another way to sign in.</string>
+    <string name="screen_stonechat_web_load_failed">The page could not be loaded. Check your connection, or close and try again.</string>
+    <string name="screen_stonechat_web_refused_title">Stonechat can\'t open this sign-in</string>
+    <string name="screen_stonechat_web_refused_no_fields">The bridge asked for a web sign-in but did not say what to collect. The bridge may be newer or older than this app.</string>
+    <string name="screen_stonechat_web_refused_url">This sign-in page is not on a secure address, so Stonechat will not open it.</string>
+    <string name="screen_stonechat_web_refused_sources">This sign-in needs something Stonechat cannot collect yet.</string>
+    <string name="screen_stonechat_web_refused_js">This sign-in needs a newer Android System WebView than this phone has. Update it from your app store, then try again.</string>
 </resources>

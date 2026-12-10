@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+Copyright (c) 2026 gureet
+
+SPDX-License-Identifier: AGPL-3.0-only
+Please see LICENSE files in the repository root for full details.
+-->
+<!--
+M15: the rig's stand-in for a network's sign-in page. The rig patches the test bridge's "cookies" flow to open this
+page (http://localhost:29330/pages/cookies.html) and to read the cookies "username" and "password" on "localhost".
+The values come from the query string (?u=...&p=...), else the defaults below. Served by the rig's nginx; never part
+of the app.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rig page: cookies</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  #bad { display: block; min-height: 55vh; margin-top: 16px; padding: 16px; border: 2px dashed #c2432b; color: #c2432b;
+         font-size: 20px; text-decoration: none; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<h1 id="status">Rig page: loading</h1>
+<p>Test page of Stonechat's CI rig. It sets the cookies the test bridge asks for, five seconds after it loads.</p>
+<button id="signin" type="button">Sign in</button>
+<!-- 15_web_login_blocked taps the middle of the screen: this link fills it. http to another host is blocked even in
+     debug builds. A tap stops the timer, so no cookie is set and the screen does not finish by itself. -->
+<a id="bad" href="http://example.org/">Go somewhere bad</a>
+<script>
+  var query = new URLSearchParams(location.search);
+  var user = query.get("u") || "rig-web-cookies";
+  var pass = query.get("p") || "rig-not-a-real-password";
+  function setCookies() {
+    document.cookie = "username=" + encodeURIComponent(user) + "; path=/";
+    document.cookie = "password=" + encodeURIComponent(pass) + "; path=/";
+    document.getElementById("status").textContent = "Rig page: cookies set";
+  }
+  var timer = setTimeout(setCookies, 5000);
+  document.getElementById("signin").addEventListener("click", function () { clearTimeout(timer); setCookies(); });
+  document.getElementById("bad").addEventListener("click", function () {
+    clearTimeout(timer);
+    document.getElementById("status").textContent = "Rig page: going somewhere bad";
+  });
+</script>
+</body>
+</html>

@@ -48,6 +48,12 @@ internal interface BridgeLoginApi {
      */
     suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep>
 
+    /**
+     * M15: submits a web sign-in's collected values, by field ID. Blocks until the bridge has the next step.
+     * [BridgeError.TimedOut] means "the answer may still come": repeat with the same step.
+     */
+    suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>): BridgeResult<LoginStep>
+
     /** M12: goes back one step, without ending the login. Answers with the step to show now. */
     suspend fun cancelStep(bridgeUrl: String, step: LoginStep): BridgeResult<LoginStep>
 
@@ -124,7 +130,7 @@ internal class ProvisioningClient(
 
     /**
      * Starts a login with a flow from [loginFlows]. [existingLoginId] logs in again as an existing login.
-     * Stonechat announces no client capabilities yet.
+     * Announces [STONECHAT_CLIENT_CAPABILITIES] (M15: `webview_third_party_cookies`).
      */
     override suspend fun startLogin(bridgeUrl: String, flowId: String, existingLoginId: String?): BridgeResult<LoginStep> {
         val body = JsonObject(mapOf("client_capabilities" to JsonArray(STONECHAT_CLIENT_CAPABILITIES.map { JsonPrimitive(it) })))
@@ -148,9 +154,12 @@ internal class ProvisioningClient(
     override suspend fun submitUserInput(bridgeUrl: String, step: LoginStep.UserInput, values: Map<String, String>): BridgeResult<LoginStep> =
         submitStep(bridgeUrl, step, "user_input", values.toJsonBody(), wait = true)
 
-    /** Submits a [LoginStep.Cookies] step: a map from field name to value. Nothing in Stonechat runs this step yet. */
-    suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>) =
-        submitStep(bridgeUrl, step, "cookies", values.toJsonBody())
+    /**
+     * M15: submits a [LoginStep.Cookies] step: a map from field **ID** to value (mautrix-go's `SubmitCookies`). On the
+     * wait client, like a form: the bridge signs in to the network before it answers.
+     */
+    override suspend fun submitCookies(bridgeUrl: String, step: LoginStep.Cookies, values: Map<String, String>): BridgeResult<LoginStep> =
+        submitStep(bridgeUrl, step, "cookies", values.toJsonBody(), wait = true)
 
     /**
      * Waits for the bridge to move past a [LoginStep.DisplayAndWait] step. Blocks until the person has acted,

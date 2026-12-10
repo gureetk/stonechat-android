@@ -37,6 +37,8 @@ adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS || echo "(could 
 # M4: the rig's well-known file lists the bridge as http://localhost:29320, the runner's address. Forward the
 # emulator's localhost:29320 to it, so the app reaches the bridge at the address its server publishes.
 adb reverse tcp:29320 tcp:29320 || exit 1
+# M15: the rig's sign-in pages for the bridge's cookie flows, at http://localhost:29330/pages/ (see testrig/pages).
+adb reverse tcp:29330 tcp:29330 || exit 1
 
 adb logcat -c
 # Kept outside the uploaded folder: the unfiltered log can hold tokens of the (throwaway) rig user.
@@ -216,8 +218,8 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
-echo "=== app log: Stonechat networks and origins lines (counts only, last 40)"
-grep -E "StonechatBridges|StonechatOrigins" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo "=== app log: Stonechat networks, origins and web sign-in lines (counts only, last 40)"
+grep -E "StonechatBridges|StonechatOrigins|StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
 echo "=== result: exit $MAIN, only-invited user: $INVITEE"
 exit $MAIN

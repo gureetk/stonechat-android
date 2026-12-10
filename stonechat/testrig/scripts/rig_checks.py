@@ -237,6 +237,17 @@ def main():
     sys.exit(code)
 
 
+def check_sign_in_pages():
+    """M15: the pages the patched test bridge's cookie flows open, served by the rig's proxy on port 29330."""
+    head("Sign-in pages of the cookie flows (M15)")
+    for page, marker in (("cookies.html", "document.cookie"), ("localstorage.html", "localStorage.setItem")):
+        status, body = http("GET", f"http://localhost:29330/pages/{page}")
+        text = body if isinstance(body, str) else ""
+        record(f"rig page {page} answers", status == 200 and "Rig page" in text and marker in text, f"HTTP {status}, {len(text)} bytes")
+    status, _ = http("GET", "http://localhost:29330/")
+    record("only /pages/ is served on 29330", status == 404, f"HTTP {status} for /")
+
+
 def run(args, hs):
     reg_token = os.environ.get("RIG_REG_TOKEN", "")
     password = os.environ.get("RIG_USER_PASSWORD", "")
@@ -251,6 +262,8 @@ def run(args, hs):
         feats = versions.get("unstable_features", {})
         findings["homeserver_features"] = sorted(k for k, v in feats.items() if v)
         say("unstable features: " + ", ".join(findings["homeserver_features"][:40]))
+
+    check_sign_in_pages()
 
     head("Discovery: /.well-known/matrix/mautrix")
     status, wk = http("GET", f"{hs}/.well-known/matrix/mautrix")

@@ -96,14 +96,57 @@ internal object BridgeFixtures {
      "instructions": "Look at the hologram", "display_and_wait": {"type": "hologram"}}
     """
 
+    /**
+     * M15: a Meta-style cookie step, written from mautrix-go's `LoginCookiesParams` (login.go): cookies from two domains,
+     * a header source, a redirect source, a pattern, initial cookies and both scripts. Values are placeholders.
+     */
     const val STEP_COOKIES = """
     {"login_id": "process-1", "type": "cookies", "step_id": "fi.mau.dummy.cookies", "txn_id": "txn-4",
      "instructions": {"text": "Log in in the browser"},
-     "cookies": {"url": "https://login.example.org", "user_agent_hints": ["desktop"], "wait_for_url_pattern": "^https://example.org/done",
-                 "extract_js": "1", "init_js": "2", "hidden": true,
+     "cookies": {"url": "https://login.example.org", "user_agent": "Mozilla/5.0 (X11; Linux x86_64) Example/1.0",
+                 "user_agent_hints": ["desktop"], "wait_for_url_pattern": "^https://example.org/done",
+                 "initial_cookies": [{"name": "challenge", "value": "secret-challenge-value", "domain": ".example.org", "path": "/checkpoint",
+                                      "secure": true, "http_only": true},
+                                     {"name": "plain", "value": "v", "domain": "example.org"}],
+                 "fields": [
+                   {"id": "c_user", "required": true, "sources": [{"type": "cookie", "name": "c_user", "cookie_domain": "example.org"}], "pattern": "^[0-9]+$"},
+                   {"id": "xs", "required": true, "sources": [{"type": "cookie", "name": "xs", "cookie_domain": ".example.org"},
+                                                               {"type": "cookie", "name": "xs", "cookie_domain": "example.net"}]},
+                   {"id": "token", "required": false, "sources": [{"type": "request_header", "name": "X-Token", "request_url_regex": "^https://api\\.example\\.org/"}]},
+                   {"id": "redirect", "required": false, "sources": [{"type": "redirect_url", "name": "", "request_url_regex": "^example-app://"}]},
+                   {"id": "future", "required": false, "sources": [{"type": "carrier_pigeon", "name": "future"}]}
+                 ],
+                 "extract_js": "1", "init_js": "2", "hidden": true, "js_required": true}}
+    """
+
+    /** M15: dummybridge's local-storage flow, as the rig serves it. */
+    const val STEP_COOKIES_LOCAL_STORAGE = """
+    {"login_id": "process-1", "type": "cookies", "step_id": "com.beeper.dummy.localstorage",
+     "cookies": {"url": "http://localhost:29330/pages/localstorage.html",
+                 "fields": [{"id": "username", "required": true, "sources": [{"type": "local_storage", "name": "username"}]},
+                            {"id": "password", "required": true, "sources": [{"type": "local_storage", "name": "password"}]}]}}
+    """
+
+    /** M15: only a request-body source, which a web view cannot read. `sources` and an entry may be null (no `omitempty`). */
+    const val STEP_COOKIES_BODY_ONLY = """
+    {"login_id": "process-1", "type": "cookies", "step_id": "body",
+     "cookies": {"url": "https://login.example.org",
+                 "fields": [{"id": "session", "required": true, "sources": [{"type": "request_body", "name": "session", "request_url_regex": "graphql"}, null]},
+                            {"id": "empty", "required": false, "sources": null},
+                            null]}}
+    """
+
+    /** M15: the flat shape M3 expected (`fields: [{type, name, ...}]`). Decodes to no fields. */
+    const val STEP_COOKIES_OLD_SHAPE = """
+    {"login_id": "process-1", "type": "cookies", "step_id": "old",
+     "cookies": {"url": "https://login.example.org",
                  "fields": [{"type": "cookie", "name": "session", "cookie_domain": "example.org"},
-                            {"type": "request_header", "name": "X-Token", "request_url_regex": "api"},
-                            {"type": "carrier_pigeon", "name": "future"}]}}
+                            {"type": "request_header", "name": "X-Token", "request_url_regex": "api"}]}}
+    """
+
+    /** M15: `fields` null, as Go encodes a nil slice without `omitempty`. */
+    const val STEP_COOKIES_NULL_FIELDS = """
+    {"login_id": "process-1", "type": "cookies", "step_id": "nil", "cookies": {"url": "https://login.example.org", "fields": null}}
     """
 
     const val STEP_COMPLETE = """

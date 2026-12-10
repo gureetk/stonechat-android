@@ -10,9 +10,15 @@ package ca.gureet.stonechat.features.networks.impl.login
 import app.cash.turbine.TurbineTestContext
 import ca.gureet.stonechat.features.networks.impl.client.BridgeError
 import ca.gureet.stonechat.features.networks.impl.client.BridgeResult
+import ca.gureet.stonechat.features.networks.impl.client.CookieSourceType
 import ca.gureet.stonechat.features.networks.impl.client.DisplayType
 import ca.gureet.stonechat.features.networks.impl.client.InputFieldType
 import ca.gureet.stonechat.features.networks.impl.di.FakeNetworksBackend
+import ca.gureet.stonechat.features.networks.impl.login.web.CookieLoginCollector
+import ca.gureet.stonechat.features.networks.impl.login.web.WebFeatures
+import ca.gureet.stonechat.features.networks.impl.login.web.aCookieStep
+import ca.gureet.stonechat.features.networks.impl.login.web.aField
+import ca.gureet.stonechat.features.networks.impl.login.web.aSource
 import ca.gureet.stonechat.features.networks.test.aNetwork
 import ca.gureet.stonechat.features.networks.test.aNetworkLoginFlow
 import com.google.common.truth.Truth.assertThat
@@ -68,6 +74,77 @@ class NetworkLoginPresenterTest {
         }
         assertThat(backend.loginApi.startCalls).containsExactly("qr" to null)
         assertThat(backend.refreshCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `M15 a cookie step shows the web sign-in, and Done sends the collected values`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        val step = aCookieStep(
+            aField("username", aSource(CookieSourceType.COOKIE, "username")),
+            aField("password", aSource(CookieSourceType.COOKIE, "password")),
+            url = "https://login.example.org/start",
+        )
+        backend.loginApi.startResults += BridgeResult.Success(step)
+        backend.loginApi.cookieSubmitResults += BridgeResult.Success(aCompleteStep())
+        aPresenter(backend).test {
+            val web = awaitStep { it is LoginScreenStep.WebLogin }
+            val page = (web.step as LoginScreenStep.WebLogin).page
+            assertThat(page.host).isEqualTo("login.example.org")
+            assertThat(page.key).isEqualTo("process-1/cookies/txn")
+            assertThat((web.step as LoginScreenStep.WebLogin).submitting).isFalse()
+            assertThat(web.step.mayShowSecret()).isTrue()
+            // The fake feed the web view gives in the app.
+            val collector = CookieLoginCollector(page.step)
+            collector.onCookies("https://login.example.org/home", "username=rig; password=pw")
+            web.eventSink(NetworkLoginEvent.FinishWeb(collector.state.values))
+            awaitStep { it == LoginScreenStep.Connected }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(backend.loginApi.cookieSubmitCalls.single().second).containsExactly("username", "rig", "password", "pw")
+        assertThat(backend.requestRefreshCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M15 a refused web sign-in shows why, and Try again starts again`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.REQUEST_BODY, "a"))))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.COOKIE, "a")), url = "http://login.example.org/"))
+        aPresenter(backend).test {
+            val refused = awaitStep { it is LoginScreenStep.WebRefused }
+            assertThat(refused.step).isEqualTo(LoginScreenStep.WebRefused(WebRefusalReason.SOURCES_NOT_COLLECTABLE))
+            assertThat(refused.step.mayShowSecret()).isFalse()
+            refused.eventSink(NetworkLoginEvent.Retry)
+            val blocked = awaitStep { it is LoginScreenStep.WebRefused && it.reason == WebRefusalReason.URL_BLOCKED }
+            assertThat(blocked.step).isEqualTo(LoginScreenStep.WebRefused(WebRefusalReason.URL_BLOCKED))
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        assertThat(backend.loginApi.startCalls).hasSize(2)
+        assertThat(backend.loginApi.cancelCalls).containsExactly("process-1", "process-1")
+    }
+
+    @Test
+    fun `M15 the screen reads the web view's features once and refuses what they cannot do`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.LOCAL_STORAGE, "a"))))
+        var reads = 0
+        val presenter = LoginScreenPresenter(
+            bridgeUrl = WHATSAPP,
+            existingLoginId = null,
+            reconnectLost = false,
+            backend = backend,
+            cleanupScope = backgroundScope,
+            readWebFeatures = {
+                reads++
+                WebFeatures.NONE
+            },
+        )
+        presenter.test {
+            val refused = awaitStep { it is LoginScreenStep.WebRefused }
+            assertThat(refused.step).isEqualTo(LoginScreenStep.WebRefused(WebRefusalReason.SOURCES_NOT_COLLECTABLE))
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(reads).isEqualTo(1)
     }
 
     @Test

@@ -7,6 +7,8 @@
 
 package ca.gureet.stonechat.features.networks.impl.login
 
+import ca.gureet.stonechat.features.networks.impl.login.web.CollectedValues
+import ca.gureet.stonechat.features.networks.impl.login.web.WebLoginPage
 import kotlinx.collections.immutable.ImmutableList
 
 data class NetworkLoginState(
@@ -66,6 +68,19 @@ sealed interface LoginScreenStep {
         override fun toString() = "Form(fields=${fields.size})"
     }
 
+    /**
+     * M15: the network's sign-in page, in an isolated web view. [submitting] is true while the collected values are on
+     * their way to the bridge. [restartNote] is true for the first step of a run that "Try again" started.
+     */
+    data class WebLogin(
+        val page: WebLoginPage,
+        val submitting: Boolean,
+        val restartNote: Boolean = false,
+    ) : LoginScreenStep
+
+    /** M15: a web sign-in Stonechat will not open. One button: Close (and "Choose another way" where there is one). */
+    data class WebRefused(val reason: WebRefusalReason) : LoginScreenStep
+
     /** The bridge asked for a step Stonechat cannot run. M12: [kind] names what is missing. */
     data class StepNotSupported(val kind: UnsupportedStepKind = UnsupportedStepKind.UNKNOWN) : LoginScreenStep
 
@@ -116,6 +131,21 @@ enum class LoginFailureReason {
     ANSWER_LOST,
 }
 
+/** M15: why a web sign-in is not opened (brief, decision 4 and Part 3). */
+enum class WebRefusalReason {
+    /** The step names no field Stonechat can read (also the old M3 shape). */
+    NO_FIELDS,
+
+    /** The login page is not on a secure address (not `https`, an IP address, or not a web address). */
+    URL_BLOCKED,
+
+    /** A required value can only come from a request body or a client-specific source. */
+    SOURCES_NOT_COLLECTABLE,
+
+    /** The bridge requires its script to run and this phone's web view cannot run it. */
+    JS_REQUIRED_UNSUPPORTED,
+}
+
 /** M12: steps Stonechat cannot run, each with its own explanation. */
 enum class UnsupportedStepKind { COOKIES, WEBAUTHN, CLIENT_HTTP, UNKNOWN }
 
@@ -134,4 +164,7 @@ sealed interface NetworkLoginEvent {
 
     /** M12: back one step, where the form allows it. The top bar's back arrow still ends the whole login. */
     data object GoBackOneStep : NetworkLoginEvent
+
+    /** M15: sends what the web sign-in collected ("Done", or the automatic submit). Secrets: see [CollectedValues]. */
+    data class FinishWeb(val values: CollectedValues) : NetworkLoginEvent
 }
