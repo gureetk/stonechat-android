@@ -37,6 +37,7 @@ object StonechatPushTestTag {
     const val CARD_STATUS = "stonechat-push-status"
     const val CARD_SET_UP = "stonechat-push-setup-open"
     const val ONLY_OWN = "stonechat-push-onlyown"
+    const val CHOOSE = "stonechat-push-choose"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -82,13 +83,22 @@ internal fun PushProblem.text(): String = stringResource(
         PushProblem.GatewayUnreachable -> R.string.stonechat_push_problem_gateway_unreachable
         PushProblem.NoOwnGateway -> R.string.stonechat_push_problem_no_own_gateway
         PushProblem.Unknown -> R.string.stonechat_push_problem_unknown
+        PushProblem.EarlierPusherNotRemoved -> R.string.stonechat_push_problem_earlier_pusher
     }
 )
 
+/** ntfy's public server. It has a Matrix gateway, so it is not "the public gateway", but it is not the user's own server either. */
+internal const val NTFY_PUBLIC_HOST = "ntfy.sh"
+
+internal val GatewayKind.isNtfyPublicServer: Boolean
+    get() = this is GatewayKind.Own && host.equals(NTFY_PUBLIC_HOST, ignoreCase = true)
+
+/** Audit S1: the gateway by host, without calling any server "your own". */
 @Composable
-internal fun GatewayKind.text(): String = when (this) {
-    is GatewayKind.Own -> stringResource(R.string.stonechat_push_gateway_own, host)
-    is GatewayKind.Public -> stringResource(R.string.stonechat_push_gateway_public, host)
+internal fun GatewayKind.text(): String = when {
+    isNtfyPublicServer -> stringResource(R.string.stonechat_push_gateway_ntfy_public, host)
+    this is GatewayKind.Own -> stringResource(R.string.stonechat_push_gateway_own, host)
+    else -> stringResource(R.string.stonechat_push_gateway_public, host)
 }
 
 /** "Arrived in 1.4 seconds", "Nothing arrived", or null when no test has run. */

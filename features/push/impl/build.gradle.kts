@@ -9,7 +9,7 @@ import extension.setupDependencyInjection
 import extension.testCommonDependencies
 
 // M14: notifications through ntfy (UnifiedPush): the push status and its calculator, the "Set up notifications" screen, the
-// Delivery card of Element's Notifications screen, and the "Only use my own push server" setting the UnifiedPush receiver reads.
+// Delivery card of Element's Notifications screen, and the "Never use the public gateway" setting the UnifiedPush receiver reads.
 plugins {
     id("io.element.android-compose-library")
 }

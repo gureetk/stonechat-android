@@ -17,12 +17,23 @@ import org.junit.Test
 private const val SECRET = "aSecret"
 private const val PUBLIC_GATEWAY = "https://matrix.gateway.unifiedpush.org/_matrix/push/v1/notify"
 private const val OWN_GATEWAY = "https://ntfy.example.org/_matrix/push/v1/notify"
+private const val OTHER_OWN_GATEWAY = "https://push.example.com/_matrix/push/v1/notify"
 
 class StonechatOwnGatewayGuardTest {
-    private fun guard(onlyOwn: Boolean, earlierGateway: String? = null) = StonechatOwnGatewayGuard(
+    private val removed = mutableListOf<String>()
+
+    private fun guard(
+        onlyOwn: Boolean,
+        earlierGateway: String? = null,
+        removal: Result<Unit> = Result.success(Unit),
+    ) = StonechatOwnGatewayGuard(
         policy = { onlyOwn },
         unifiedPushStore = FakeUnifiedPushStore(getPushGatewayResult = { earlierGateway }),
         defaultPushGatewayHttpUrlProvider = FakeDefaultPushGatewayHttpUrlProvider { PUBLIC_GATEWAY },
+        earlierPusherRemover = { clientSecret ->
+            removed += clientSecret
+            removal
+        },
     )
 
     @Test
@@ -61,6 +72,37 @@ class StonechatOwnGatewayGuardTest {
         assertThat(guard(onlyOwn = true, earlierGateway = PUBLIC_GATEWAY).refusal(UnifiedPushGatewayResolverResult.Error(OWN_GATEWAY), SECRET))
             .isInstanceOf(OwnGatewayUnreachableException::class.java)
         assertThat(guard(onlyOwn = false, earlierGateway = null).refusal(UnifiedPushGatewayResolverResult.Error(OWN_GATEWAY), SECRET)).isNull()
+    }
+
+    @Test
+    fun `an unreachable push server keeps an earlier own gateway only on the same host`() = runTest {
+        assertThat(guard(onlyOwn = true, earlierGateway = OTHER_OWN_GATEWAY).refusal(UnifiedPushGatewayResolverResult.Error(OWN_GATEWAY), SECRET))
+            .isInstanceOf(OwnGatewayUnreachableException::class.java)
+        assertThat(guard(onlyOwn = false, earlierGateway = OTHER_OWN_GATEWAY).refusal(UnifiedPushGatewayResolverResult.Error(OWN_GATEWAY), SECRET))
+            .isNull()
+    }
+
+    @Test
+    fun `a refusal removes the earlier pusher`() = runTest {
+        assertThat(guard(onlyOwn = true, earlierGateway = PUBLIC_GATEWAY).refusal(UnifiedPushGatewayResolverResult.NoMatrixGateway, SECRET))
+            .isInstanceOf(NoOwnGatewayException::class.java)
+        assertThat(removed).containsExactly(SECRET)
+    }
+
+    @Test
+    fun `a refusal whose earlier pusher cannot be removed says so`() = runTest {
+        val refusal = guard(onlyOwn = true, removal = Result.failure(IllegalStateException("offline")))
+            .refusal(UnifiedPushGatewayResolverResult.NoMatrixGateway, SECRET)
+        assertThat(refusal).isInstanceOf(EarlierPusherNotRemovedException::class.java)
+        assertThat(refusal?.message).doesNotContain("http")
+    }
+
+    @Test
+    fun `nothing is removed when nothing is refused`() = runTest {
+        guard(onlyOwn = true).refusal(UnifiedPushGatewayResolverResult.Success(OWN_GATEWAY), SECRET)
+        guard(onlyOwn = false).refusal(UnifiedPushGatewayResolverResult.NoMatrixGateway, SECRET)
+        guard(onlyOwn = true, earlierGateway = OWN_GATEWAY).refusal(UnifiedPushGatewayResolverResult.Error(OWN_GATEWAY), SECRET)
+        assertThat(removed).isEmpty()
     }
 
     @Test

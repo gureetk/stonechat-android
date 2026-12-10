@@ -22,7 +22,7 @@ interface PushEntryPoint : FeatureEntryPoint {
 
     /**
      * The Delivery card: the status, the gateway, "Send test notification", "Check again", "Set up" when not set up, and
-     * the "Only use my own push server" switch.
+     * the "Never use the public gateway" switch.
      */
     @Composable
     fun DeliveryCard(

@@ -52,9 +52,12 @@ class PushSetupPresenter(
             session.refresh()
         }
 
+        val distributorChoices = readings.distributorChoices
+            .map { DistributorApp(name = it.name, packageName = it.value) }
+            .sortedByDescending { it.isNtfy }
         val distributor = (
             readings.installedDistributors.firstOrNull { it.value == readings.storedDistributorValue }
-                ?: readings.installedDistributors.firstOrNull()
+                ?: readings.installedDistributors.firstOrNull()?.takeIf { distributorChoices.isEmpty() }
             )?.let { DistributorApp(name = it.name, packageName = it.value) }
         val batteryRestricted = remember(distributor?.packageName, status) {
             distributor != null && status is PushStatus.Active && distributorBattery.isRestricted(distributor.packageName)
@@ -75,6 +78,10 @@ class PushSetupPresenter(
                 }
                 PushSetupEvent.NotNow -> session.setNotNow()
                 PushSetupEvent.Refresh -> session.refresh()
+                is PushSetupEvent.ChooseDistributor -> {
+                    testResult = PushTestResult.Idle
+                    session.chooseDistributor(event.packageName)
+                }
                 is PushSetupEvent.SetOnlyOwnGateway -> {
                     testResult = PushTestResult.Idle
                     session.setOnlyOwnGateway(event.value)
@@ -87,6 +94,7 @@ class PushSetupPresenter(
             showPermissionStep = showPermissionStep,
             permissionGranted = !showPermissionStep || permissionState.permissionGranted,
             distributor = distributor,
+            distributorChoices = distributorChoices,
             testResult = testResult,
             onlyOwnGateway = onlyOwnGateway,
             distributorBatteryRestricted = batteryRestricted,

@@ -51,7 +51,7 @@ appId: ca.gureet.stonechat.debug
     timeout: 30000
 - assertVisible: "Delivery"
 - assertVisible: "Not set up"
-- assertVisible: "Only use my own push server"
+- assertVisible: "Never use the public gateway"
 - takeScreenshot: build/maestro/161-DeliveryCard
 - tapOn:
     id: "stonechat-push-setup-open"

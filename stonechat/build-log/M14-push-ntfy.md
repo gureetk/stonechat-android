@@ -1,6 +1,6 @@
 # M14 Notifications through ntfy
 
-Status: done, ready for audit, waiting for the owner (pull request not merged)
+Status: done (audited; audit fixes applied)
 Date: 2026-12-10
 Branch and pull request: `m/14-push-ntfy`, pull request 20 into `stonechat`
 Upstream base: Element X v26.11.1 (unchanged); started on M13b's branch `m/13b-settings`, then rebased onto `stonechat` at `eea733f3` (M13b's squash merge)
@@ -11,11 +11,11 @@ Element's "No distributors available" error dialog is gone. Stonechat now works 
 
 - the inbox: a banner "Notifications are not set up" (or "Notifications are off", or "Your notification app is gone") with "Set up", after the recovery banners and before the calls and battery banners;
 - Settings: the Notifications row's second line says "Delivered by ntfy (UnifiedPush)", "Not set up" or "Problem";
-- Settings > Notifications: a Delivery card at the top with the status, the gateway by host name ("Through your own server, ntfy.example.org" or "Through the public gateway, matrix.gateway.unifiedpush.org"), "Send test notification", "Check again", "Set up" when not set up, and the switch "Only use my own push server".
+- Settings > Notifications: a Delivery card at the top with the status, the gateway by host name ("Through ntfy.example.org", "Through ntfy.sh, ntfy's public server" or "Through the public gateway, matrix.gateway.unifiedpush.org"), "Send test notification", "Check again", "Set up" when not set up, and the switch "Never use the public gateway".
 
 "Set up notifications" (from the banner and the card) has four rows: Allow notifications (Android 13 and later), Install ntfy ("Get ntfy" opens ntfy's F-Droid page), Use your own server (information; "Open ntfy" starts the app), Send a test; then "Check again" and "Not now" (which removes the banner for good for that account).
 
-The UnifiedPush receiver logs only the endpoint's host now, and "Only use my own push server" makes a registration fail with a named problem instead of falling back to the public gateway.
+The UnifiedPush receiver logs only the endpoint's host now, and "Never use the public gateway" makes a registration fail with a named problem instead of falling back to the public gateway, and removes a pusher that already went through it. With several push apps installed and none chosen, the setup screen asks which one to use, and nothing is registered until the user picks one.
 
 ## How it was verified
 
@@ -53,7 +53,19 @@ New modules:
 
 Stonechat's own files changed: `features/inbox/impl` (`InboxBanner` gains `PUSH_NOT_SET_UP`, `PUSH_NOTIFICATIONS_OFF`, `PUSH_DISTRIBUTOR_GONE` and `pick(pushBanner)`; presenter, view, flow node, banner texts, strings, `InboxBannersTest` (320 combinations), `InboxPresenterTest`), M13b's Settings root (presenter, state, row, preview state 4, strings, presenter test), `features/networks/uitests/build.gradle.kts`, the workflow (a "Unit tests of push through ntfy" step), the smoke flows `02_firstrun`, `03_home`, `05_invitee_auto_join`, the new `16_push_status`, `run_on_emulator.sh` and the smoke README.
 
-Element files edited (all in the ledger in `UPSTREAM.md`): `LoggedInPresenter.kt`, `LoggedInView.kt`, `LoggedInPresenterTest.kt`, `appnav/build.gradle.kts`, `VectorUnifiedPushMessagingReceiver.kt`, `VectorUnifiedPushMessagingReceiverTest.kt`, the new `StonechatOwnGateway.kt` in the unifiedpush module, `NotificationSettingsView.kt`, `NotificationSettingsNode.kt`, `PreferencesFlowNode.kt`, `features/preferences/impl/build.gradle.kts`, `DefaultPreferencesEntryPointTest.kt`.
+Element files edited (all in the ledger in `UPSTREAM.md`): `DynamicHttpLoggingInterceptor.kt` (audit S3), `LoggedInPresenter.kt`, `LoggedInView.kt`, `LoggedInPresenterTest.kt`, `appnav/build.gradle.kts`, `VectorUnifiedPushMessagingReceiver.kt`, `VectorUnifiedPushMessagingReceiverTest.kt`, the new `StonechatOwnGateway.kt` in the unifiedpush module, `NotificationSettingsView.kt`, `NotificationSettingsNode.kt`, `PreferencesFlowNode.kt`, `features/preferences/impl/build.gradle.kts`, `DefaultPreferencesEntryPointTest.kt`.
+
+## Audit fixes (after the Fable audit of 2026-12-10)
+
+The audit report is outside the repo. The owner approved fixing all of it in this pull request, with these choices: rename the switch rather than make it strict (D1), ask the user when several distributors are installed (D2, changed from "prefer ntfy" after the owner pointed out that other UnifiedPush apps ask), and keep the endpoint out of debug logs (D3).
+
+- **B1 (blocker).** When the guard refuses, it now removes the earlier pusher through `StonechatEarlierPusherRemover`: Element's `UnregisterUnifiedPushUseCase.unregister(client, secret, unregisterUnifiedPush = false)` unsets the homeserver pusher and clears the stored endpoint and gateway, without unregistering from the distributor. With nothing stored it only clears the store (Element's unregister would also unregister from the distributor in that case). If the unset fails, the status shows the new problem `EarlierPusherNotRemoved` ("…may still go through the public gateway…"); the next start or Check again refuses and tries again.
+- **S1.** The gateway line names the host without "your own": "Through ntfy.example.org"; ntfy.sh is named "ntfy's public server". When registered through ntfy.sh, row 3 says how to move (set the default server in ntfy, delete Stonechat's subscription, Check again; the deleting part is from the auditor's memory and needs H4). Row 3's first text now says to set the server in ntfy before coming back. The switch is "Never use the public gateway", subtitle "Refuse the public UnifiedPush gateway. If your push server has no Matrix gateway of its own, notifications stop instead."
+- **S2.** On an unreachable push server the guard keeps an earlier gateway only when it is on the same host as the new endpoint.
+- **S3.** `DynamicHttpLoggingInterceptor` logs requests to `/_matrix/push/v1/notify` with headers only at debug level (marked Element edit).
+- **D2.** `PushReadings.distributorChoices` is set when more than one distributor is installed and none is the session's current one. Then `PushStatusRecorder.holdForDistributorChoice()` makes `LoggedInPresenter` (one marked line) and Check again register nothing and record "choice needed" (status Not set up, so the inbox banner leads to the setup screen). The setup screen replaces "Install ntfy" with "Choose a notification app" and one button per app, ntfy first; a tap registers with Element's `registerWith`. Element's own picker under Notifications > Advanced still works.
+- **Nits.** N1: the receiver no longer logs the client secret in `onRegistrationFailed` and `onUnregistered`. N5: the intro says "Only room and message IDs pass through it". Not done: N2 and N3 (Element's resolver, unchanged), N6 (DataStore keys after sign-out), N7 (the test reads any diagnostic push); listed under open questions.
+- Tests added: `DefaultStonechatEarlierPusherRemoverTest` (4), guard tests for B1 and S2 (4), the receiver's refusal test checks the removal, `LoggedInPresenterTest` (no registration while choosing), calculator (2) and failure kinds (2). Previews added: setup 6 (choose between two apps) and 7 (through ntfy.sh), card 7 (through ntfy.sh) and 8 (earlier pusher not removed).
 
 ## Decisions
 
@@ -71,19 +83,21 @@ Element files edited (all in the ledger in `UPSTREAM.md`): `LoggedInPresenter.kt
 
 - Owner question (brief decision 10): no Play build and no embedded Firebase distributor, so people with Google services and no distributor app get no notifications.
 - Owner question (brief decision 2): a first-run step instead of the banner would touch `DefaultFtueService.getNextStep` (a new step before or after `NotificationPermission`) and its flow node; not built.
-- Element's receiver still logs `onRegistrationFailed for $instance` (the client secret) and `LoggedInPresenter` logs the registration exception with `Timber.e(it, ...)`; neither is the endpoint, but the audit should look at both.
+- `LoggedInPresenter` logs the registration exception with `Timber.e(it, ...)`; it is not the endpoint. (The receiver's client secret logs were removed after the audit.)
+- Audit nits left: Element's resolver logs a malformed endpoint at debug level and reads the whole response of an unbounded GET (N2, N3); the `stonechat_push` keys stay after sign-out (N6); the test result is satisfied by any diagnostic push (N7).
 
 ## For the next hand test (H4, when there is a phone)
 
 See "What the owner needs for H4" below first.
 
 1. Install the debug APK; sign in; the inbox shows "Notifications are not set up" after any recovery banner.
-2. Tap "Set up": the four rows. Allow notifications if asked. "Get ntfy" opens ntfy's F-Droid page; install ntfy, set its default server to your own, come back.
-3. The status should move to "Setting up…" and then "Delivered by ntfy (UnifiedPush)"; Settings > Notifications shows "Through your own server, <your host>".
+2. Tap "Set up": the four rows. Allow notifications if asked. "Get ntfy" opens ntfy's F-Droid page; install ntfy, open it once, set its default server to your own before coming back (Stonechat registers as soon as it is back in front).
+3. The status should move to "Setting up…" and then "Delivered by ntfy (UnifiedPush)"; Settings > Notifications shows "Through <your host>". If it says "Through ntfy.sh, ntfy's public server", follow row 3's hint (delete Stonechat's subscription in ntfy, then Check again) and check it moves.
 4. "Send test notification": "Arrived in … seconds".
 5. Have someone send you a message in another chat with the app in the background and the screen off: a notification.
 6. Restart the app; turn airplane mode on and off; the status should come back to Delivered.
-7. Turn "Only use my own push server" on: it stays Delivered with your own server. (With a server that has no Matrix gateway it should say "Your push server has no Matrix gateway…".)
+7. Turn "Never use the public gateway" on: it stays Delivered with your own server. (With a server that has no Matrix gateway it should say "Your push server has no Matrix gateway…", and messages should stop arriving.)
+7b. With a second UnifiedPush app installed and Stonechat signed in fresh: the setup screen asks "Choose a notification app"; nothing arrives until you pick one.
 8. Uninstall ntfy: the inbox shows "Your notification app is gone".
 
 ## What the owner needs for H4 (checked against the ntfy docs on 2026-12-09)
@@ -123,4 +137,5 @@ Questions for the auditor (from the brief):
 5. Inbox: `InboxBanner.PUSH_*` (entries 5 to 7, appended so earlier preview images keep their numbers); `InboxView.onSetUpPushClick`; `InboxFlowNode.NavTarget.PushSetup`.
 6. Settings: the Delivery card is a slot in Element's `NotificationSettingsView`; `NotificationSettingsNode.Callback.navigateToStonechatPushSetup()` opens `PreferencesFlowNode.NavTarget.PushSetup`.
 7. Smoke: `16_push_status` runs after `10_row_actions` for `smoker`; it closes the recovery banner and stores "Not now", so later flows see neither banner.
-8. The pull request waits for the owner: no audit and no merge without their word.
+8. Audited by Fable on 2026-12-10; the fixes are under "Audit fixes". The switch's store key is still `only_own_gateway_<session>` and the API names still say "own gateway"; only the visible name changed.
+9. Several distributors and none chosen: `PushReadings.distributorChoices` and `PushStatusRecorder.holdForDistributorChoice()`; the choice registers through `PushStatusSession.chooseDistributor`.

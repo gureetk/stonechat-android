@@ -15,8 +15,10 @@ data class PushSetupState(
     /** Android 13 and later only: below that there is no runtime permission and the row is hidden. */
     val showPermissionStep: Boolean,
     val permissionGranted: Boolean,
-    /** The distributor in use, or the first installed one; null when none is installed. */
+    /** The distributor in use, or the only installed one; null when none is installed or the user has to choose. */
     val distributor: DistributorApp?,
+    /** Audit D2: several distributors are installed and none is chosen; ntfy first. Empty otherwise. */
+    val distributorChoices: List<DistributorApp>,
     val testResult: PushTestResult,
     val onlyOwnGateway: Boolean,
     /** Android may put the distributor to sleep (it is not exempt from battery optimisation). Shown only when Active. */
@@ -48,4 +50,5 @@ sealed interface PushSetupEvent {
     data object NotNow : PushSetupEvent
     data object Refresh : PushSetupEvent
     data class SetOnlyOwnGateway(val value: Boolean) : PushSetupEvent
+    data class ChooseDistributor(val packageName: String) : PushSetupEvent
 }

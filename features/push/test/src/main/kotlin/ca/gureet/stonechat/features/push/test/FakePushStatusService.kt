@@ -39,10 +39,14 @@ class FakePushStatusService(
     }
 }
 
-class FakePushStatusRecorder : PushStatusRecorder {
+class FakePushStatusRecorder(
+    private val holdForDistributorChoice: Boolean = false,
+) : PushStatusRecorder {
     val results = mutableListOf<Result<Unit>>()
 
     override fun record(result: Result<Unit>) {
         results += result
     }
+
+    override suspend fun holdForDistributorChoice(): Boolean = holdForDistributorChoice
 }

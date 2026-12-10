@@ -36,7 +36,7 @@ sealed interface PushStatus {
 sealed interface GatewayKind {
     val host: String
 
-    /** The distributor's own server has a Matrix gateway (a self-hosted ntfy has one). */
+    /** Not the public gateway: the distributor's server has its own Matrix gateway (a self-hosted ntfy, or ntfy.sh). */
     data class Own(override val host: String) : GatewayKind
 
     /** The fallback, matrix.gateway.unifiedpush.org (or the enterprise default). */
@@ -56,13 +56,19 @@ enum class PushProblem {
     /** The homeserver refused the pusher. */
     HomeserverRejected,
 
-    /** "Only use my own push server" is on and the push server could not be reached to ask for its gateway. */
+    /** "Never use the public gateway" is on and the push server could not be reached to ask for its gateway. */
     GatewayUnreachable,
 
-    /** "Only use my own push server" is on and the push server has no Matrix gateway. */
+    /** "Never use the public gateway" is on and the push server has no Matrix gateway. */
     NoOwnGateway,
 
     Unknown,
+
+    /**
+     * "Never use the public gateway" refused a registration, but the pusher registered earlier could not be removed from the
+     * homeserver (offline, for example), so pushes may still go through the public gateway. The next start tries again.
+     */
+    EarlierPusherNotRemoved,
 }
 
 /** The inbox banner for push, when one is due. */

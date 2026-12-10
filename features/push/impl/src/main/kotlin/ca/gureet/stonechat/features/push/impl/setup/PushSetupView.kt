@@ -77,24 +77,44 @@ fun PushSetupView(
             )
         }
         val distributor = state.distributor
-        StepRow(
-            done = distributor != null,
-            title = when {
-                distributor == null -> stringResource(R.string.stonechat_push_setup_install_title)
-                distributor.isNtfy -> stringResource(R.string.stonechat_push_setup_installed_ntfy)
-                else -> stringResource(R.string.stonechat_push_setup_installed_other, distributor.name)
-            },
-            description = stringResource(R.string.stonechat_push_setup_install_description),
-            action = stringResource(R.string.stonechat_push_setup_install_action).takeIf { distributor == null },
-            actionTag = StonechatPushTestTag.GET,
-            onActionClick = { context.openNtfyInstallPage() },
-        )
+        if (state.distributorChoices.isNotEmpty()) {
+            // Audit D2: several notification apps, none chosen. Nothing is registered until the user picks one.
+            StepRow(
+                done = false,
+                title = stringResource(R.string.stonechat_push_setup_choose_title),
+                description = stringResource(R.string.stonechat_push_setup_choose_description),
+                action = null,
+                actionTag = StonechatPushTestTag.CHOOSE,
+                onActionClick = {},
+                extraActions = state.distributorChoices.map { choice ->
+                    choice.name to { state.eventSink(PushSetupEvent.ChooseDistributor(choice.packageName)) }
+                },
+            )
+        } else {
+            StepRow(
+                done = distributor != null,
+                title = when {
+                    distributor == null -> stringResource(R.string.stonechat_push_setup_install_title)
+                    distributor.isNtfy -> stringResource(R.string.stonechat_push_setup_installed_ntfy)
+                    else -> stringResource(R.string.stonechat_push_setup_installed_other, distributor.name)
+                },
+                description = stringResource(R.string.stonechat_push_setup_install_description),
+                action = stringResource(R.string.stonechat_push_setup_install_action).takeIf { distributor == null },
+                actionTag = StonechatPushTestTag.GET,
+                onActionClick = { context.openNtfyInstallPage() },
+            )
+        }
         val status = state.status
         StepRow(
             done = null,
             title = stringResource(R.string.stonechat_push_setup_server_title),
             description = (status as? PushStatus.Active)?.gateway?.let { gateway ->
-                stringResource(R.string.stonechat_push_setup_server_using, gateway.host)
+                if (gateway.isNtfyPublicServer) {
+                    // Audit S1: ntfy keeps an existing subscription on its old server, so changing the default is not enough.
+                    stringResource(R.string.stonechat_push_setup_server_move, gateway.host)
+                } else {
+                    stringResource(R.string.stonechat_push_setup_server_using, gateway.host)
+                }
             } ?: stringResource(R.string.stonechat_push_setup_server_description),
             action = distributor?.let { openActionText(it) },
             actionTag = StonechatPushTestTag.OPEN,
@@ -165,6 +185,7 @@ private fun StepRow(
     onActionClick: () -> Unit,
     actionInProgress: Boolean = false,
     result: String? = null,
+    extraActions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     Row(
         modifier = Modifier
@@ -214,6 +235,16 @@ private fun StepRow(
                         .stonechatPushTestTag(actionTag),
                 )
             }
+            extraActions.forEach { (text, onClick) ->
+                OutlinedButton(
+                    text = text,
+                    onClick = onClick,
+                    size = ButtonSize.Small,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .stonechatPushTestTag(actionTag),
+                )
+            }
             if (result != null) {
                 Text(
                     text = result,
@@ -225,7 +256,10 @@ private fun StepRow(
     }
 }
 
-/** Images 0 to 5: nothing done, permission done, ntfy installed, everything done with a result, test failed, a problem. */
+/**
+ * Images 0 to 7: nothing done, permission done, ntfy installed, everything done with a result, test failed, a problem, two apps
+ * to choose from, registered through ntfy.sh.
+ */
 @PreviewsDayNight
 @Composable
 internal fun PushSetupViewPreview(@PreviewParameter(PushSetupStateProvider::class) state: PushSetupState) = ElementPreview {

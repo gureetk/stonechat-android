@@ -25,9 +25,14 @@ interface PushStatusService {
 }
 
 /**
- * M14: the one-method sink Element's `LoggedInPresenter` hands the result of `ensurePusherIsRegistered` to, in place of its
- * error dialog.
+ * M14: the sink Element's `LoggedInPresenter` hands the result of `ensurePusherIsRegistered` to, in place of its error dialog.
  */
-fun interface PushStatusRecorder {
+interface PushStatusRecorder {
     fun record(result: Result<Unit>)
+
+    /**
+     * True when several distributor apps are installed and this session has not chosen one: the user then chooses on the setup
+     * screen, and nothing is registered until they do. The status is updated ("not set up") before it returns.
+     */
+    suspend fun holdForDistributorChoice(): Boolean
 }

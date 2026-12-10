@@ -83,6 +83,8 @@ class LoggedInPresenter(
                     when (sessionVerifiedStatus) {
                         SessionVerifiedStatus.Unknown -> Unit
                         SessionVerifiedStatus.Verified -> {
+                            // STONECHAT (M14): with several push apps installed and none chosen, the user chooses on the setup screen.
+                            if (pushStatusRecorder.holdForDistributorChoice()) return@onEach
                             Timber.tag(pusherTag.value).d("Ensure pusher is registered")
                             pushService.ensurePusherIsRegistered(matrixClient)
                                 // STONECHAT (M14): recorded for the push status.

@@ -13,7 +13,7 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
 import kotlinx.coroutines.flow.first
 
-/** M14: "Only use my own push server" for the session that owns a UnifiedPush instance. An unknown instance is not refused. */
+/** M14: "Never use the public gateway" for the session that owns a UnifiedPush instance. An unknown instance is not refused. */
 @ContributesBinding(AppScope::class)
 class DefaultStonechatOwnGatewayPolicy(
     private val pushClientSecret: PushClientSecret,

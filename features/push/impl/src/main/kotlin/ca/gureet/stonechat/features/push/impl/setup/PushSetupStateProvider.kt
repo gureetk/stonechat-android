@@ -42,6 +42,15 @@ class PushSetupStateProvider : PreviewParameterProvider<PushSetupState> {
                 distributor = DistributorApp(name = "Sunup", packageName = "org.example.sunup"),
                 onlyOwnGateway = true,
             ),
+            // 6: two notification apps installed, none chosen yet.
+            aPushSetupState(
+                distributorChoices = listOf(aNtfy, DistributorApp(name = "Sunup", packageName = "org.example.sunup")),
+            ),
+            // 7: registered through ntfy.sh, with the hint to move to the user's own server.
+            aPushSetupState(
+                status = PushStatus.Active("ntfy", GatewayKind.Own("ntfy.sh")),
+                distributor = aNtfy,
+            ),
         )
 }
 
@@ -72,6 +81,10 @@ class PushDeliveryCardStateProvider : PreviewParameterProvider<PushSetupState> {
             aPushSetupState(status = PushStatus.Problem(PushProblem.DistributorRemoved)),
             // 6: notifications are off.
             aPushSetupState(status = PushStatus.Problem(PushProblem.PermissionDenied), distributor = aNtfy, permissionGranted = false),
+            // 7: active through ntfy.sh, a public ntfy server.
+            aPushSetupState(status = PushStatus.Active("ntfy", GatewayKind.Own("ntfy.sh")), distributor = aNtfy),
+            // 8: the switch refused the public gateway, but the earlier pusher could not be removed.
+            aPushSetupState(status = PushStatus.Problem(PushProblem.EarlierPusherNotRemoved), distributor = aNtfy, onlyOwnGateway = true),
         )
 }
 
@@ -80,6 +93,7 @@ internal fun aPushSetupState(
     showPermissionStep: Boolean = true,
     permissionGranted: Boolean = true,
     distributor: DistributorApp? = null,
+    distributorChoices: List<DistributorApp> = emptyList(),
     testResult: PushTestResult = PushTestResult.Idle,
     onlyOwnGateway: Boolean = false,
     distributorBatteryRestricted: Boolean = false,
@@ -88,6 +102,7 @@ internal fun aPushSetupState(
     showPermissionStep = showPermissionStep,
     permissionGranted = permissionGranted,
     distributor = distributor,
+    distributorChoices = distributorChoices,
     testResult = testResult,
     onlyOwnGateway = onlyOwnGateway,
     distributorBatteryRestricted = distributorBatteryRestricted,

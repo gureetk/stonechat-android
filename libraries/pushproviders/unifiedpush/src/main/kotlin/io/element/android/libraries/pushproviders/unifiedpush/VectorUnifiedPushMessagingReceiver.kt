@@ -41,7 +41,7 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
     @Inject lateinit var endpointRegistrationHandler: EndpointRegistrationHandler
     @Inject lateinit var fetchPushForegroundServiceManager: FetchPushForegroundServiceManager
 
-    // STONECHAT (M14): "Only use my own push server" refuses the public gateway fallback.
+    // STONECHAT (M14): "Never use the public gateway" refuses the public gateway fallback.
     @Inject lateinit var stonechatOwnGatewayGuard: StonechatOwnGatewayGuard
 
     @AppCoroutineScope
@@ -127,7 +127,8 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
      * Called when the registration is not possible, eg. no network.
      */
     override fun onRegistrationFailed(context: Context, reason: FailedReason, instance: String) {
-        Timber.tag(loggerTag.value).e("onRegistrationFailed for $instance, reason: $reason")
+        // STONECHAT (M14 audit N1): the instance is the client secret; it is not logged.
+        Timber.tag(loggerTag.value).e("onRegistrationFailed, reason: $reason")
         coroutineScope.launch {
             endpointRegistrationHandler.registrationDone(
                 RegistrationResult(
@@ -142,7 +143,8 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
      * Called when this application is unregistered from receiving push messages.
      */
     override fun onUnregistered(context: Context, instance: String) {
-        Timber.tag(loggerTag.value).w("onUnregistered $instance")
+        // STONECHAT (M14 audit N1): the instance is the client secret; it is not logged.
+        Timber.tag(loggerTag.value).w("onUnregistered")
         coroutineScope.launch {
             removedGatewayHandler.handle(instance)
         }

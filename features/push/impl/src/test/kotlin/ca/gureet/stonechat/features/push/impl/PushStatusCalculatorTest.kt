@@ -52,6 +52,20 @@ private fun status(
 
 class PushStatusCalculatorTest {
     @Test
+    fun `several distributors and none chosen is not set up, with the banner`() {
+        val choosing = readings(installed = listOf(ntfy, other), stored = null, hasEndpoint = false, gateway = null)
+        val status = status(readings = choosing, failure = RegistrationFailureKind.DistributorChoiceNeeded)
+        assertThat(status).isEqualTo(PushStatus.NotSetUp)
+        assertThat(PushStatusCalculator.banner(status, verified = true, notNow = false)).isEqualTo(PushBanner.NotSetUp)
+    }
+
+    @Test
+    fun `an earlier pusher that could not be removed is a problem of its own`() {
+        assertThat(status(readings = readings(gateway = public), failure = RegistrationFailureKind.EarlierPusherNotRemoved, onlyOwnGateway = true))
+            .isEqualTo(PushStatus.Problem(PushProblem.EarlierPusherNotRemoved))
+    }
+
+    @Test
     fun `no distributor installed is not set up`() {
         assertThat(status(readings = readings(installed = emptyList(), stored = null, hasEndpoint = false, gateway = null), failure = RegistrationFailureKind.NoDistributors))
             .isEqualTo(PushStatus.NotSetUp)

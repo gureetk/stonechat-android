@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.map
 
 /**
  * M14: the push choices per account, in a DataStore made through Element's factory (file `stonechat_push`): "Not now" on the
- * setup screen (removes the inbox banner for good) and "Only use my own push server". Both default to false.
+ * setup screen (removes the inbox banner for good) and "Never use the public gateway". Both default to false.
  * One instance for the app: a DataStore file must have one owner.
  */
 @SingleIn(AppScope::class)

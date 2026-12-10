@@ -13,6 +13,7 @@ import ca.gureet.stonechat.features.push.api.PushBanner
 import ca.gureet.stonechat.features.push.api.PushStatus
 import ca.gureet.stonechat.features.push.api.PushStatusRecorder
 import ca.gureet.stonechat.features.push.api.PushStatusService
+import ca.gureet.stonechat.pushproviders.unifiedpush.EarlierPusherNotRemovedException
 import ca.gureet.stonechat.pushproviders.unifiedpush.NoOwnGatewayException
 import ca.gureet.stonechat.pushproviders.unifiedpush.OwnGatewayUnreachableException
 import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatEndpointHost
@@ -27,6 +28,7 @@ import io.element.android.libraries.matrix.api.verification.SessionVerifiedStatu
 import io.element.android.libraries.permissions.api.PermissionStateProvider
 import io.element.android.libraries.push.api.PushService
 import io.element.android.libraries.push.api.PusherRegistrationFailure
+import io.element.android.libraries.pushproviders.api.PushProvider
 import io.element.android.libraries.pushproviders.api.RegistrationFailure
 import io.element.android.libraries.pushproviders.unifiedpush.DefaultPushGatewayHttpUrlProvider
 import io.element.android.services.appnavstate.api.AppForegroundStateService
@@ -49,7 +51,7 @@ import timber.log.Timber
 
 /**
  * M14: the push status of one session. It gathers the inputs of [PushStatusCalculator] and runs it again when one changes:
- * the verification state, the app coming to the foreground, a registration result, "Only use my own push server", or a
+ * the verification state, the app coming to the foreground, a registration result, "Never use the public gateway", or a
  * [refresh] (the screens call it when they resume, which covers the permission).
  *
  * Coming to the foreground after a registration that found no distributor, with one installed now, registers again by
@@ -107,13 +109,16 @@ class PushStatusSession(
             .onEach { statusFlow.value = it }
             .launchIn(sessionCoroutineScope)
         // Each time the app comes to the foreground (the first value included): read again, and register again if the last
-        // attempt found no distributor and there is one now.
+        // attempt found no distributor (or several) and there is one now.
         appForegroundStateService.isInForeground
             .filter { it }
             .onEach {
                 val newReadings = read()
-                if (lastFailure.value == RegistrationFailureKind.NoDistributors &&
+                val waitingForADistributor = lastFailure.value == RegistrationFailureKind.NoDistributors ||
+                    lastFailure.value == RegistrationFailureKind.DistributorChoiceNeeded
+                if (waitingForADistributor &&
                     newReadings.installedDistributors.isNotEmpty() &&
+                    newReadings.distributorChoices.isEmpty() &&
                     matrixClient.sessionVerificationService.sessionVerifiedStatus.value == SessionVerifiedStatus.Verified
                 ) {
                     checkAgain()
@@ -133,11 +138,34 @@ class PushStatusSession(
 
     override suspend fun checkAgain() {
         registrationMutex.withLock {
+            if (holdForDistributorChoice()) return
             registering.value = true
             try {
                 record(pushService.ensurePusherIsRegistered(matrixClient))
             } finally {
                 registering.value = false
+            }
+        }
+    }
+
+    override suspend fun holdForDistributorChoice(): Boolean {
+        if (read().distributorChoices.isEmpty()) return false
+        record(Result.failure(DistributorChoiceNeededException()))
+        return true
+    }
+
+    /** Audit D2: the user chose a distributor on the setup screen. Registers with it, in the session's scope. */
+    fun chooseDistributor(value: String) {
+        sessionCoroutineScope.launch {
+            registrationMutex.withLock {
+                val provider = currentProvider() ?: return@withLock
+                val distributor = provider.getDistributors().firstOrNull { it.value == value } ?: return@withLock
+                registering.value = true
+                try {
+                    record(pushService.registerWith(matrixClient, provider, distributor))
+                } finally {
+                    registering.value = false
+                }
             }
         }
     }
@@ -154,7 +182,7 @@ class PushStatusSession(
     }
 
     /**
-     * "Only use my own push server": stored, then registered again so the homeserver gets the gateway the switch allows.
+     * "Never use the public gateway": stored, then registered again so the homeserver gets the gateway the switch allows.
      * In the session's scope, so leaving the screen does not cut it short.
      */
     fun setOnlyOwnGateway(value: Boolean) {
@@ -179,8 +207,12 @@ class PushStatusSession(
     /** The installed distributors and the stored one, for the setup screen. */
     fun currentReadings(): StateFlow<PushReadings> = readings
 
+    private suspend fun currentProvider(): PushProvider? =
+        pushService.getCurrentPushProvider(sessionId) ?: pushService.getAvailablePushProviders().firstOrNull()
+
     private suspend fun read(): PushReadings {
-        val provider = pushService.getCurrentPushProvider(sessionId) ?: pushService.getAvailablePushProviders().firstOrNull()
+        val provider = currentProvider()
+        val installed = provider?.getDistributors().orEmpty()
         val config = provider?.getPushConfig(sessionId)
         val defaultHost = StonechatEndpointHost.of(defaultPushGatewayHttpUrlProvider.provide())
         val permissionGranted = if (sdkIntProvider.isAtLeast(Build.VERSION_CODES.TIRAMISU)) {
@@ -190,10 +222,11 @@ class PushStatusSession(
         }
         val newReadings = PushReadings(
             permissionGranted = permissionGranted,
-            installedDistributors = provider?.getDistributors().orEmpty(),
+            installedDistributors = installed,
             storedDistributorValue = provider?.getCurrentDistributorValue(sessionId),
             hasEndpoint = config != null,
             gateway = config?.url?.let { PushStatusCalculator.gatewayKind(StonechatEndpointHost.of(it), defaultHost) },
+            distributorChoices = if (installed.size > 1 && provider?.getCurrentDistributor(sessionId) == null) installed else emptyList(),
         )
         readings.value = newReadings
         return newReadings
@@ -217,8 +250,13 @@ internal fun Throwable.toFailureKind(): RegistrationFailureKind? = when (this) {
         if (isRegisteringAgain && clientException.isNetworkError()) null else RegistrationFailureKind.HomeserverRejected
     is NoOwnGatewayException -> RegistrationFailureKind.NoOwnGateway
     is OwnGatewayUnreachableException -> RegistrationFailureKind.GatewayUnreachable
+    is EarlierPusherNotRemovedException -> RegistrationFailureKind.EarlierPusherNotRemoved
+    is DistributorChoiceNeededException -> RegistrationFailureKind.DistributorChoiceNeeded
     else -> RegistrationFailureKind.Unknown
 }
+
+/** Audit D2: several distributors are installed and none is chosen; nothing was registered. */
+internal class DistributorChoiceNeededException : Exception("Several distributors are installed and none is chosen")
 
 /** M14: the status service of the session. */
 @ContributesBinding(SessionScope::class)

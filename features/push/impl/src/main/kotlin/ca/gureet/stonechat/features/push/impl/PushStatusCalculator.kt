@@ -21,6 +21,12 @@ enum class RegistrationFailureKind {
     GatewayUnreachable,
     NoOwnGateway,
     Unknown,
+
+    /** Several distributors are installed and none is chosen: the user chooses on the setup screen. */
+    DistributorChoiceNeeded,
+
+    /** A registration was refused, and the pusher registered earlier could not be removed. */
+    EarlierPusherNotRemoved,
 }
 
 /** M14: what is read from the phone and from Element's push stores. */
@@ -33,6 +39,11 @@ data class PushReadings(
     /** An endpoint and a gateway are stored for this session. */
     val hasEndpoint: Boolean,
     val gateway: GatewayKind?,
+    /**
+     * Audit D2: the installed distributors to choose from, when there are several and none is this session's current one.
+     * Empty otherwise. Nothing is registered while it is not empty.
+     */
+    val distributorChoices: List<Distributor> = emptyList(),
 ) {
     companion object {
         val Empty = PushReadings(
@@ -81,6 +92,8 @@ object PushStatusCalculator {
             RegistrationFailureKind.GatewayUnreachable -> return PushStatus.Problem(PushProblem.GatewayUnreachable)
             RegistrationFailureKind.NoOwnGateway -> return PushStatus.Problem(PushProblem.NoOwnGateway)
             RegistrationFailureKind.Unknown -> return PushStatus.Problem(PushProblem.Unknown)
+            RegistrationFailureKind.DistributorChoiceNeeded -> return PushStatus.NotSetUp
+            RegistrationFailureKind.EarlierPusherNotRemoved -> return PushStatus.Problem(PushProblem.EarlierPusherNotRemoved)
         }
         if (storedDistributor == null || !readings.hasEndpoint) return PushStatus.NotSetUp
         if (inputs.onlyOwnGateway && readings.gateway is GatewayKind.Public) return PushStatus.Problem(PushProblem.NoOwnGateway)

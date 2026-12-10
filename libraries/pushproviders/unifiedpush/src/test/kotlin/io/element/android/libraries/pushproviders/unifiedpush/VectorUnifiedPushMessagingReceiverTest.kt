@@ -13,6 +13,7 @@ package io.element.android.libraries.pushproviders.unifiedpush
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import ca.gureet.stonechat.pushproviders.unifiedpush.NoOwnGatewayException
+import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatEarlierPusherRemover
 import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatOwnGatewayGuard
 import ca.gureet.stonechat.pushproviders.unifiedpush.StonechatOwnGatewayPolicy
 import app.cash.turbine.test
@@ -255,17 +256,23 @@ class VectorUnifiedPushMessagingReceiverTest : RobolectricTest() {
             .isNeverCalled()
     }
 
-    // STONECHAT (M14): with "Only use my own push server" on, an endpoint without a Matrix gateway is refused and nothing is stored.
+    // STONECHAT (M14): with "Never use the public gateway" on, an endpoint without a Matrix gateway is refused, nothing new is
+    // stored, and the earlier pusher is removed (audit B1).
     @Test
-    fun `onNewEndpoint, with the own gateway switch on and no Matrix gateway, refuses and stores nothing`() = runTest {
+    fun `onNewEndpoint, with the own gateway switch on and no Matrix gateway, refuses, stores nothing and removes the earlier pusher`() = runTest {
         val context = InstrumentationRegistry.getInstrumentation().context
         val endpointRegistrationHandler = EndpointRegistrationHandler()
+        val removed = mutableListOf<String>()
         val vectorUnifiedPushMessagingReceiver = createVectorUnifiedPushMessagingReceiver(
             unifiedPushGatewayResolver = FakeUnifiedPushGatewayResolver(
                 getGatewayResult = { UnifiedPushGatewayResolverResult.NoMatrixGateway }
             ),
             endpointRegistrationHandler = endpointRegistrationHandler,
             stonechatOwnGatewayPolicy = { true },
+            stonechatEarlierPusherRemover = { clientSecret ->
+                removed += clientSecret
+                Result.success(Unit)
+            },
         )
         endpointRegistrationHandler.state.test {
             vectorUnifiedPushMessagingReceiver.onNewEndpoint(context, aPushEndpoint(), A_SECRET)
@@ -273,6 +280,7 @@ class VectorUnifiedPushMessagingReceiverTest : RobolectricTest() {
             val item = awaitItem()
             assertThat(item.clientSecret).isEqualTo(A_SECRET)
             assertThat(item.result.exceptionOrNull()).isInstanceOf(NoOwnGatewayException::class.java)
+            assertThat(removed).containsExactly(A_SECRET)
         }
     }
 
@@ -286,8 +294,9 @@ class VectorUnifiedPushMessagingReceiverTest : RobolectricTest() {
         endpointRegistrationHandler: EndpointRegistrationHandler = EndpointRegistrationHandler(),
         removedGatewayHandler: UnifiedPushRemovedGatewayHandler = UnifiedPushRemovedGatewayHandler { lambdaError() },
         pushHandlingWakeLock: FakeFetchPushForegroundServiceManager = FakeFetchPushForegroundServiceManager(),
-        // STONECHAT (M14): the switch "Only use my own push server", off unless a test turns it on.
+        // STONECHAT (M14): the switch "Never use the public gateway", off unless a test turns it on.
         stonechatOwnGatewayPolicy: StonechatOwnGatewayPolicy = StonechatOwnGatewayPolicy { false },
+        stonechatEarlierPusherRemover: StonechatEarlierPusherRemover = StonechatEarlierPusherRemover { Result.success(Unit) },
     ): VectorUnifiedPushMessagingReceiver {
         return VectorUnifiedPushMessagingReceiver().apply {
             this.pushParser = unifiedPushParser
@@ -304,6 +313,7 @@ class VectorUnifiedPushMessagingReceiverTest : RobolectricTest() {
                 policy = stonechatOwnGatewayPolicy,
                 unifiedPushStore = unifiedPushStore,
                 defaultPushGatewayHttpUrlProvider = FakeDefaultPushGatewayHttpUrlProvider(),
+                earlierPusherRemover = stonechatEarlierPusherRemover,
             )
         }
     }

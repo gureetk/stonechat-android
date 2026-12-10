@@ -39,7 +39,7 @@ import io.element.android.libraries.designsystem.utils.OnLifecycleEvent
 
 /**
  * M14: the Delivery card at the top of Element's Notifications screen: how notifications arrive, through which gateway (host
- * only), the test and "Check again" buttons ("Set up" when not set up), and "Only use my own push server".
+ * only), the test and "Check again" buttons ("Set up" when not set up), and "Never use the public gateway".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

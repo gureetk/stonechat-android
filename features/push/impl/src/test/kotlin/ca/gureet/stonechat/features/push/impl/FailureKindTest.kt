@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.push.impl
 
+import ca.gureet.stonechat.pushproviders.unifiedpush.EarlierPusherNotRemovedException
 import ca.gureet.stonechat.pushproviders.unifiedpush.NoOwnGatewayException
 import ca.gureet.stonechat.pushproviders.unifiedpush.OwnGatewayUnreachableException
 import com.google.common.truth.Truth.assertThat
@@ -21,6 +22,8 @@ class FailureKindTest {
         assertThat(PusherRegistrationFailure.AccountNotVerified().toFailureKind()).isEqualTo(RegistrationFailureKind.NotVerified)
         assertThat(NoOwnGatewayException().toFailureKind()).isEqualTo(RegistrationFailureKind.NoOwnGateway)
         assertThat(OwnGatewayUnreachableException().toFailureKind()).isEqualTo(RegistrationFailureKind.GatewayUnreachable)
+        assertThat(EarlierPusherNotRemovedException().toFailureKind()).isEqualTo(RegistrationFailureKind.EarlierPusherNotRemoved)
+        assertThat(DistributorChoiceNeededException().toFailureKind()).isEqualTo(RegistrationFailureKind.DistributorChoiceNeeded)
         assertThat(IllegalStateException("Registration failed").toFailureKind()).isEqualTo(RegistrationFailureKind.Unknown)
     }
 }

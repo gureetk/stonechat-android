@@ -229,6 +229,25 @@ class LoggedInPresenterTest {
         }
     }
 
+    // STONECHAT (M14): with several push apps installed and none chosen, nothing is registered.
+    @Test
+    fun `present - nothing is registered while the user has to choose a push app`() = runTest {
+        val lambda = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        createLoggedInPresenter(
+            pushService = createFakePushService(
+                ensurePusherIsRegisteredResult = lambda,
+            ),
+            sessionVerificationService = FakeSessionVerificationService(
+                initialSessionVerifiedStatus = SessionVerifiedStatus.Verified
+            ),
+            pushStatusRecorder = FakePushStatusRecorder(holdForDistributorChoice = true),
+        ).test {
+            awaitFirstItem()
+            lambda.assertions().isNeverCalled()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - ensure default pusher is registered with default provider - fail to register`() = runTest {
         val lambda = lambdaRecorder<Result<Unit>> { Result.failure(AN_EXCEPTION) }
