@@ -53,13 +53,12 @@ appId: ca.gureet.stonechat.debug
 - assertVisible:
     id: "stonechat-web-host"
     text: "localhost"
+# Maestro reads the web view's text (round 1 saw the link at once). Tap the link itself, before the page's five-second
+# timer sets the cookies: round 1 tapped the middle of the screen instead, missed, and the login completed by itself.
 - extendedWaitUntil:
     visible: "Go somewhere bad"
     timeout: 4000
-    optional: true
-# The link fills the middle of the page: tap there, whether or not Maestro can read the page.
-- tapOn:
-    point: "50%,50%"
+- tapOn: "Go somewhere bad"
 - extendedWaitUntil:
     visible:
       id: "stonechat-web-blocked"

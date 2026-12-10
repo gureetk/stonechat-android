@@ -226,6 +226,9 @@ echo "=== app log: space and room-list lines of the SDK (last 40)"
 grep -E "org.matrix.rust.sdk" "$LOG" | grep -iE "space|Update lists lists=|room_list" | grep -vE "Lifecycle|Saving nav state|Disposed NavKey" \
   | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
+echo "=== app log: web sign-in lines (features, user agent, script modes; no values or addresses), last 40"
+grep -E "StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
+echo
 echo "=== app log: Stonechat networks, origins and web sign-in lines (counts only, last 40)"
 grep -E "StonechatBridges|StonechatOrigins|StonechatWebLogin" "$LOG" | grep -viE "$SAFE" | cut -c1-260 | tail -n 40
 echo
