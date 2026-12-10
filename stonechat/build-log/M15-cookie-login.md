@@ -92,6 +92,8 @@ The Neon audit stopped part way (the auditor ran out of usage). Its partial repo
 | 12 | A retry could start before the bridge ended the old process | Done. `LoginRunner` waits for the old run to finish and for its cleanup (the bridge's cancel), five seconds at most, before it starts the new one. Two tests in `LoginRunnerWebTest`. Not run locally; CI runs them. |
 | 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, nits 14 to 21 | | Not started. Plan in Handoff. |
 
+CI on `b2a24406` (fixes 1, 6, 12): all seven checks green: fdroid debug build with the networks unit tests, the rig (both homeserver configs and the networks code against the rig), previews rendered and published, and the emulator smoke test. The per-test counts were not read (the test report artifact could not be downloaded from this workspace).
+
 ## For the next hand test
 
 When there is a phone (the comprehensive hand test after the audits):
