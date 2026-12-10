@@ -90,6 +90,70 @@ class WebLoginRulesTest {
         val withoutHeader = aCookieStep(aField("a", aSource(CookieSourceType.COOKIE, "a")))
         assertThat(rulesFor(withoutHeader).readsHeadersOf("https://login.example.org/api")).isFalse()
     }
+
+    @Test
+    fun `headers and redirect addresses are taken only while the main frame is on the login site (S6)`() {
+        val step = aCookieStep(
+            aField("t", aSource(CookieSourceType.REQUEST_HEADER, "Authorization")),
+            aField("r", aSource(CookieSourceType.REDIRECT_URL)),
+        )
+        val rules = rulesFor(step)
+        // From the start the page is the login URL.
+        assertThat(rules.mainFrameOnLoginSite).isTrue()
+        assertThat(rules.readsHeadersOf("https://login.example.org/api")).isTrue()
+        assertThat(rules.readsRedirects).isTrue()
+
+        // The person followed a link to another site: its requests to the login site, and its navigations, supply nothing.
+        rules.onMainFrameAt("https://accounts.example.net/signin")
+        assertThat(rules.mainFrameOnLoginSite).isFalse()
+        assertThat(rules.readsHeadersOf("https://login.example.org/api")).isFalse()
+        assertThat(rules.readsRedirects).isFalse()
+
+        // Back on the login site, or a page of its own site, values are taken again.
+        rules.onMainFrameAt("https://www.example.org/welcome")
+        assertThat(rules.readsHeadersOf("https://login.example.org/api")).isTrue()
+        assertThat(rules.readsRedirects).isTrue()
+
+        // A look-alike host, an address the policy blocks, and one that is not an address are other sites.
+        for (other in listOf("https://login.example.org.evil.example/", "http://login.example.org/", "intent://scan#Intent;end", "not a url")) {
+            rules.onMainFrameAt("https://login.example.org/")
+            rules.onMainFrameAt(other)
+            assertThat(rules.readsHeadersOf("https://login.example.org/api")).isFalse()
+            assertThat(rules.readsRedirects).isFalse()
+        }
+    }
+
+    @Test
+    fun `bridge scripts run only on the login page's own origin (S3)`() {
+        val rules = rulesFor(aCookieStep(aField("a", aSource(CookieSourceType.LOCAL_STORAGE, "a")), url = "https://login.example.org/x"))
+        assertThat(rules.runsScriptsOn("https://login.example.org/")).isTrue()
+        assertThat(rules.runsScriptsOn("https://login.example.org/other?next=1#top")).isTrue()
+        // A page the login page led to ("Continue with Google"), another subdomain of the site, another port or scheme, a
+        // look-alike, and what is not a page.
+        for (other in listOf(
+            "https://accounts.example.net/signin",
+            "https://www.example.org/",
+            "https://example.org/",
+            "https://login.example.org:8443/",
+            "http://login.example.org/",
+            "https://login.example.org.evil.example/",
+            "about:blank",
+            "intent://scan#Intent;end",
+            "not a url",
+            "",
+        )) {
+            assertThat(rules.runsScriptsOn(other)).isFalse()
+        }
+        assertThat(rules.runsScriptsOn(null)).isFalse()
+    }
+
+    @Test
+    fun `the rig's page runs the scripts in debug builds only (S3)`() {
+        val step = aCookieStep(aField("a", aSource(CookieSourceType.LOCAL_STORAGE, "a")), url = "http://localhost:29330/pages/localstorage.html")
+        assertThat(rulesFor(step, isDebug = true).runsScriptsOn("http://localhost:29330/pages/localstorage.html")).isTrue()
+        assertThat(rulesFor(step, isDebug = true).runsScriptsOn("http://localhost:29331/")).isFalse()
+        assertThat(rulesFor(step, isDebug = false).runsScriptsOn("http://localhost:29330/pages/localstorage.html")).isFalse()
+    }
 }
 
 /** M15 audit (Neon 13): the blocked notice and what happens when a page starts. */

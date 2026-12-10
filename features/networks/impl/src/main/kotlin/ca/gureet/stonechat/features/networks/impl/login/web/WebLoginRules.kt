@@ -54,10 +54,44 @@ internal class WebLoginRules(
     }
 
     /**
-     * Whether a request's headers are worth reading: some header source exists and the request goes to the login site
-     * (M15 audit, Neon 5). Safe on the web view's background thread.
+     * Whether the main frame is on the login site (M15 audit S6): true from the start (the login URL), then set by
+     * [onMainFrameAt] as pages start. Header and redirect values are taken only while it is, so a page of another site
+     * that the person moved to (or that a link or redirect brought in) cannot supply a value. Volatile: read on the web
+     * view's background thread.
      */
-    fun readsHeadersOf(requestUrl: String): Boolean = collector.headerNames.isNotEmpty() && collector.isOnLoginSite(requestUrl)
+    @Volatile
+    var mainFrameOnLoginSite: Boolean = isOnLoginSite(step.url)
+        private set
+
+    /**
+     * A main-frame page is starting or its history entry changed: where the main frame is now. A blocked address (about
+     * to be stopped) counts as another site.
+     */
+    fun onMainFrameAt(url: String) {
+        mainFrameOnLoginSite = isOnLoginSite(url)
+    }
+
+    /**
+     * Whether a request's headers are worth reading: some header source exists, the main frame is on the login site
+     * (M15 audit S6) and the request goes to the login site (M15 audit, Neon 5). Safe on the web view's background thread.
+     */
+    fun readsHeadersOf(requestUrl: String): Boolean =
+        collector.headerNames.isNotEmpty() && mainFrameOnLoginSite && collector.isOnLoginSite(requestUrl)
+
+    /** Whether a main-frame address may be taken as a "redirect URL" value: only while the main frame is on the login site (M15 audit S6). */
+    val readsRedirects: Boolean get() = mainFrameOnLoginSite
+
+    /**
+     * Whether the bridge's scripts (`extract_js`, and the local-storage reader) may run on the page at [url] (M15 audit S3):
+     * only on the login page's own origin, where the message listener and `init_js` are. Anywhere else they would run in
+     * a site the person was never going to give the bridge's code, with no way to send a result back.
+     */
+    fun runsScriptsOn(url: String?): Boolean {
+        val login = loginOrigin ?: return false
+        return url != null && isAllowed(url) && WebScripts.originOf(url) == login
+    }
+
+    private fun isOnLoginSite(url: String) = isAllowed(url) && collector.isOnLoginSite(url)
 
     fun isAllowed(url: String) = UrlPolicy.check(url, isDebug) is UrlPolicy.Decision.Allowed
 }

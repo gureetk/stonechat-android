@@ -62,6 +62,9 @@ private const val TAG = "StonechatWebLogin"
  * `onPageStarted` check is what catches a redirect that ends on a blocked address.
  *
  * The decisions are in [WebLoginRules] and [WebNavigation], which are unit-tested; this class wires them to the view.
+ * M15 audit S1: the page is set up inside a guard, because the web view calls it makes (`setProfile`, the user agent, the
+ * origin rules) can throw, and the first time they ran on a real web view was a person's phone. A failure shows "The page
+ * could not be loaded" and logs the exception's class, not the app's end.
  *
  * Main thread only, except `shouldInterceptRequest`, which posts to it. Nothing here logs a value, a cookie, a script,
  * a script's result or an address beyond its host.
@@ -133,7 +136,11 @@ internal class WebLoginController(
             return View(context)
         }
         webView = created
-        val scope = WebSessionScope(storeFactory(context.applicationContext), useProfile = page.features.multiProfile)
+        val scope = WebSessionScope(
+            storeFactory(context.applicationContext),
+            useProfile = page.features.multiProfile,
+            closing = ClosingWipes.shared,
+        )
         session = scope
         try {
             scope.open(
@@ -166,14 +173,14 @@ internal class WebLoginController(
     fun collectNow() {
         val view = webView ?: return
         val manager = cookieManager ?: return
-        val pageUrl = view.url
-        val pageAllowed = pageUrl != null && rules.isAllowed(pageUrl)
+        // M15 audit S3: the local-storage reader runs only on the login page's own origin, like the listener.
+        val scriptsAllowed = rules.runsScriptsOn(view.url)
         collect {
             var changed = false
             for (url in rules.cookieReadUrls) changed = collector.onCookies(url, manager.getCookie(url)) || changed
             changed
         }
-        if (pageAllowed && listenerAdded && localStorageKeys.isNotEmpty()) {
+        if (scriptsAllowed && listenerAdded && localStorageKeys.isNotEmpty()) {
             view.evaluateJavascript(WebScripts.localStorage(localStorageKeys), null)
         }
     }
@@ -187,13 +194,18 @@ internal class WebLoginController(
         released = true
         handler.removeCallbacksAndMessages(null)
         webView?.let { view ->
-            view.stopLoading()
-            view.clearCache(true)
-            view.clearHistory()
-            view.clearFormData()
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.removeAllViews()
-            view.destroy()
+            try {
+                view.stopLoading()
+                view.clearCache(true)
+                view.clearHistory()
+                view.clearFormData()
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.removeAllViews()
+                view.destroy()
+            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+                // M15 audit S1: a view that fails to tear down must not stop the session's data from being wiped below.
+                Timber.tag(TAG).w("web view could not be torn down: ${e.javaClass.simpleName}")
+            }
         }
         webView = null
         cookieManager = null
@@ -202,26 +214,46 @@ internal class WebLoginController(
     }
 
     private fun prepareAndLoad(view: WebView, profileName: String?) {
-        // A profile must be set before the web view is used for anything else.
-        val manager = if (profileName != null) {
-            WebViewCompat.setProfile(view, profileName)
-            ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager
-        } else {
-            // Wipe mode: the disk cache is shared with every other web view of the app.
-            view.clearCache(true)
-            view.clearHistory()
-            CookieManager.getInstance()
+        // M15 audit S1: every web view call below can throw, and this runs from a callback with nothing above it.
+        guardSetup("set-up") {
+            // A profile must be set before the web view is used for anything else.
+            val manager = if (profileName != null) {
+                WebViewCompat.setProfile(view, profileName)
+                ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager
+            } else {
+                // Wipe mode: the disk cache is shared with every other web view of the app.
+                view.clearCache(true)
+                view.clearHistory()
+                CookieManager.getInstance()
+            }
+            cookieManager = manager
+            configure(view, manager)
+            Timber.tag(TAG).d(
+                "web sign-in opening ${page.host}: profile=${profileName != null}, listener=$listenerAdded, extract=$canExtract, " +
+                    "site=${collector.site?.registrableDomain != null}"
+            )
+            setInitialCookies(manager) {
+                if (released) return@setInitialCookies
+                guardSetup("load") {
+                    view.loadUrl(step.url)
+                    handler.postDelayed(poll, POLL_INTERVAL_MS)
+                }
+            }
         }
-        cookieManager = manager
-        configure(view, manager)
-        Timber.tag(TAG).d(
-            "web sign-in opening ${page.host}: profile=${profileName != null}, listener=$listenerAdded, extract=$canExtract, " +
-                "site=${collector.site?.registrableDomain != null}"
-        )
-        setInitialCookies(manager) {
-            if (released) return@setInitialCookies
-            view.loadUrl(step.url)
-            handler.postDelayed(poll, POLL_INTERVAL_MS)
+    }
+
+    /**
+     * M15 audit S1: runs one stage of the page's set-up; an exception ends the sign-in page the way a crashed renderer does
+     * (the view is released, its data wiped, "The page could not be loaded"), with the exception's class in the log and
+     * nothing else (its message could hold an address or a value).
+     */
+    private inline fun guardSetup(stage: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+            Timber.tag(TAG).w("web sign-in could not be set up ($stage): ${e.javaClass.simpleName}")
+            loadFailed = true
+            release()
         }
     }
 
@@ -253,7 +285,9 @@ internal class WebLoginController(
         settings.setUserAgentString(agent)
         Timber.tag(TAG).d("web sign-in user agent: $choice")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            // M15 audit D3: on, so a password manager can offer the person's saved sign-in, after it has checked the page's
+            // address (the web domain the web view reports to the autofill service). It was off in the first version.
+            view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
         }
 
         manager.setAcceptCookie(true)
@@ -351,7 +385,10 @@ internal class WebLoginController(
         val allowed = isAllowed(url)
         collect {
             var changed = false
-            if (RedirectCapture.counts(url, isForMainFrame = true)) changed = collector.onRedirect(url, allowedByPolicy = allowed)
+            // M15 audit S6: only while the main frame is on the login site; another site's page cannot supply this value.
+            if (rules.readsRedirects && RedirectCapture.counts(url, isForMainFrame = true)) {
+                changed = collector.onRedirect(url, allowedByPolicy = allowed)
+            }
             if (allowed) changed = collector.onPageUrl(url) || changed
             changed
         }
@@ -405,6 +442,8 @@ internal class WebLoginController(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (released) return
+            // Before the address is offered: a page that starts on the login site may supply values from now on.
+            rules.onMainFrameAt(url)
             onMainFrameAddress(url)
             val start = navigation.onPageStarted(url)
             publishNotice()
@@ -425,6 +464,7 @@ internal class WebLoginController(
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (released) return
             navigation.hostOf(url)?.let { host = it }
+            rules.onMainFrameAt(url)
             // A single-page app changes its address with `history.pushState`: that can match `wait_for_url_pattern`.
             onMainFrameAddress(url)
         }
@@ -432,7 +472,8 @@ internal class WebLoginController(
         override fun onPageFinished(view: WebView, url: String) {
             if (released || !isAllowed(url)) return
             collectNow()
-            runExtract(view)
+            // M15 audit S3: the bridge's script runs only on the login page's own origin, never on a site the page led to.
+            if (rules.runsScriptsOn(url)) runExtract(view)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -519,8 +560,12 @@ internal class AndroidWebSessionStore(private val context: Context) : WebSession
     }
 
     override fun wipeProfile(profileName: String?, done: (Boolean) -> Unit) {
+        // M15 audit S4: [done] is called once, whatever happens: a callback from the web view that never comes counts as a
+        // failed wipe after [WIPE_TIMEOUT_MS], so the next sign-in's page does not wait for it for ever.
+        val answer = WipeAnswer(handler, done)
+        handler.postDelayed(answer, WIPE_TIMEOUT_MS)
         val finish = { ok: Boolean ->
-            handler.post { done(ok) }
+            handler.post { answer.answer(ok) }
             Unit
         }
         try {
@@ -573,5 +618,27 @@ internal class AndroidWebSessionStore(private val context: Context) : WebSession
             Timber.tag(TAG).w("web data could not be wiped: ${e.javaClass.simpleName}")
             finish(false)
         }
+    }
+
+    /** Passes on the first answer of one wipe (or the timeout's) and ignores the rest. Main thread only. */
+    private class WipeAnswer(private val handler: Handler, private val done: (Boolean) -> Unit) : Runnable {
+        private var answered = false
+
+        fun answer(ok: Boolean) {
+            if (answered) return
+            answered = true
+            handler.removeCallbacks(this)
+            done(ok)
+        }
+
+        override fun run() {
+            Timber.tag(TAG).w("web data wipe did not finish in time; counted as failed")
+            answer(false)
+        }
+    }
+
+    private companion object {
+        /** How long a wipe may take before it counts as failed. */
+        const val WIPE_TIMEOUT_MS = 15_000L
     }
 }
