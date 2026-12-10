@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (c) 2026 gureet
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  ~ Please see LICENSE files in the repository root for full details.
+  -->
+<!-- M13b: Stonechat's Settings root (ca.gureet.stonechat.features.settings). -->
+<resources>
+    <string name="stonechat_settings_title">Settings</string>
+    <string name="stonechat_settings_networks">Networks</string>
+    <string name="stonechat_settings_networks_none">No networks connected</string>
+    <string name="stonechat_settings_networks_connected">%1$d connected</string>
+    <plurals name="stonechat_settings_networks_attention">
+        <item quantity="one">%1$d connected, %2$d needs attention</item>
+        <item quantity="other">%1$d connected, %2$d need attention</item>
+    </plurals>
+    <string name="stonechat_settings_notifications">Notifications</string>
+    <string name="stonechat_settings_appearance">Appearance</string>
+    <string name="stonechat_settings_appearance_dark_coral">Dark theme, coral icon</string>
+    <string name="stonechat_settings_appearance_dark_graphite">Dark theme, graphite icon</string>
+    <string name="stonechat_settings_appearance_light_coral">Light theme, coral icon</string>
+    <string name="stonechat_settings_appearance_light_graphite">Light theme, graphite icon</string>
+    <string name="stonechat_settings_appearance_system_coral">System theme, coral icon</string>
+    <string name="stonechat_settings_appearance_system_graphite">System theme, graphite icon</string>
+    <string name="stonechat_settings_media">Media upload quality</string>
+    <string name="stonechat_settings_privacy">Privacy and security</string>
+    <string name="stonechat_settings_privacy_verified">This device is verified</string>
+    <string name="stonechat_settings_privacy_not_verified">Not verified</string>
+    <string name="stonechat_settings_about">About</string>
+    <string name="stonechat_settings_about_subtitle">%1$s · open source, AGPL-3.0</string>
+    <string name="stonechat_settings_developer">Developer options</string>
+    <string name="stonechat_settings_sign_out">Sign out</string>
+</resources>

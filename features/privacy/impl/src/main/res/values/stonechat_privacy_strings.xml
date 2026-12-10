@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (c) 2026 gureet
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  ~ Please see LICENSE files in the repository root for full details.
+  -->
+<resources>
+    <string name="stonechat_privacy_title">Privacy and security</string>
+    <string name="stonechat_privacy_verification">Verification and recovery</string>
+    <string name="stonechat_privacy_verification_subtitle">Your recovery key and this device\'s verification</string>
+    <string name="stonechat_privacy_app_lock">App lock</string>
+    <string name="stonechat_privacy_app_lock_subtitle">Ask for a PIN or fingerprint when you open Stonechat.</string>
+    <string name="stonechat_privacy_app_lock_on">On</string>
+    <string name="stonechat_privacy_app_lock_off">Off</string>
+    <string name="stonechat_privacy_app_lock_attempts">Three wrong PINs sign you out.</string>
+    <string name="stonechat_privacy_auto_lock">Auto-lock</string>
+    <string name="stonechat_privacy_auto_lock_subtitle">Lock the app after it has been in the background for:</string>
+    <string name="stonechat_privacy_auto_lock_immediately">Immediately</string>
+    <string name="stonechat_privacy_auto_lock_30_seconds">30 seconds</string>
+    <string name="stonechat_privacy_auto_lock_1_minute">1 minute</string>
+    <string name="stonechat_privacy_auto_lock_2_minutes">2 minutes</string>
+    <string name="stonechat_privacy_auto_lock_5_minutes">5 minutes</string>
+    <string name="stonechat_privacy_auto_lock_15_minutes">15 minutes</string>
+    <string name="stonechat_privacy_auto_lock_1_hour">1 hour</string>
+    <string name="stonechat_privacy_hide_in_recents">Hide content in recent apps</string>
+    <string name="stonechat_privacy_hide_in_recents_subtitle">Blanks Stonechat in the recent-apps screen and blocks screenshots and screen recording.</string>
+    <string name="stonechat_privacy_hide_in_recents_forced">Always on while a PIN is set. Blanks Stonechat in the recent-apps screen and blocks screenshots and screen recording.</string>
+    <string name="stonechat_privacy_blocked_users">Blocked users and safety</string>
+    <string name="stonechat_privacy_blocked_users_subtitle">People you blocked, media previews and invites</string>
+    <string name="stonechat_privacy_manage_account">Manage account and devices</string>
+    <string name="stonechat_privacy_manage_account_subtitle">Opens your server\'s account page</string>
+</resources>

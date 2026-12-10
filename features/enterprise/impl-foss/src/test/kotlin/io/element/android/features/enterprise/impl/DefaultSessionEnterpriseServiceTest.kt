@@ -16,6 +16,7 @@ class DefaultSessionEnterpriseServiceTest {
     @Test
     fun `isElementCallAvailable is always true`() = runTest {
         val service = DefaultSessionEnterpriseService()
-        assertThat(service.isElementCallAvailable()).isTrue()
+        // STONECHAT (M13b): Element Call is hidden, so the FOSS service says it is never available.
+        assertThat(service.isElementCallAvailable()).isFalse()
     }
 }

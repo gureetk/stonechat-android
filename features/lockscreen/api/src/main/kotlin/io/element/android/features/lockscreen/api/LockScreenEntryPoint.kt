@@ -32,5 +32,8 @@ interface LockScreenEntryPoint : FeatureEntryPoint {
     enum class Target {
         Settings,
         Setup,
+
+        // STONECHAT (M13b audit S3): the in-app PIN check alone, for Stonechat's auto-lock choice. Success is reported as Callback.onSetupDone.
+        Unlock,
     }
 }

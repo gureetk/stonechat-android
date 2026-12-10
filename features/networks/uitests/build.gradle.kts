@@ -44,6 +44,11 @@ dependencies {
     implementation(projects.features.messages.impl)
     // M13a: the Appearance screen's previews.
     implementation(projects.features.appearance.impl)
+    // M13b: the Settings root (ca.gureet.stonechat.features.settings in the preferences module), Privacy and security, and
+    // Element's app-lock screens wrapped in ca.gureet.stonechat.features.lockscreen.
+    implementation(projects.features.preferences.impl)
+    implementation(projects.features.privacy.impl)
+    implementation(projects.features.lockscreen.impl)
 
     testImplementation(libs.test.junit)
     testImplementation(libs.test.parameter.injector)

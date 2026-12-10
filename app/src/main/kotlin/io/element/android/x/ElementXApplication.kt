@@ -15,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.startup.AppInitializer
 import androidx.work.Configuration
 import ca.gureet.stonechat.designsystem.StonechatThemeMirror
+import ca.gureet.stonechat.features.privacy.impl.installStonechatAutoLockTracker
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.createGraphFactory
 import io.element.android.call.ui.ElementCallActivity
@@ -67,6 +68,8 @@ class ElementXApplication private constructor(
 
         bindings<ApplicationBindings>().inject(this)
         elementCallActivityHost.bind { bindings<AppBindings>().nativeCallScreenHost() }
+        // STONECHAT (M13b audit S2): the auto-lock counts time away from the moment the last activity stops (features/privacy).
+        installStonechatAutoLockTracker()
         logApplicationInfo(this, sdkMetadata.sdkGitSha)
 
         // Disable the strict offset check for anchored draggable components, as it can cause issues with bottom sheets.

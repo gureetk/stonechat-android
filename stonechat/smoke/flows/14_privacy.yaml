@@ -1,0 +1,89 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M13b: Stonechat's Settings root and Privacy and security. Runs after 13b, which leaves the app on Appearance (or closed,
+# when switching the launcher alias closed it). The Settings rows are Stonechat's own (tags stonechat-settings-*); the
+# Privacy and security rows are there, the auto-lock row is not (no PIN yet). "Hide content in recent apps" is on by
+# default (the harness checks the flag right after sign-in), but the harness stored it as off before 02_firstrun, because
+# Maestro's takeScreenshot fails on a secure window. So the screenshots here are taken with it off, and the flow ends by
+# turning it on: the harness then checks that MainActivity's window carries FLAG_SECURE (check_secure_flag on). No
+# screenshot and no waitForAnimationToEnd (which compares screenshots) after that tap.
+# Texts are Stonechat's own strings (features/preferences/impl/src/main/res/values/stonechat_settings_strings.xml and
+# features/privacy/impl/src/main/res/values/stonechat_privacy_strings.xml).
+appId: ca.gureet.stonechat.debug
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "dialog-positive|home_screen-settings|stonechat-appearance-icon-coral|stonechat-settings-networks"
+    timeout: 60000
+- tapOn:
+    id: "dialog-positive"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+# The Settings root: Stonechat's rows, and none of Element's hidden ones.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-settings-networks"
+    timeout: 20000
+- assertVisible: "Settings"
+- assertVisible:
+    id: "stonechat-settings-notifications"
+- assertVisible:
+    id: "stonechat-settings-appearance"
+- assertVisible: "Dark theme, coral icon"
+- assertNotVisible: "Labs"
+- assertNotVisible: "Analytics"
+- assertNotVisible: "Delete account"
+- assertNotVisible: "Report a problem"
+- takeScreenshot: build/maestro/140-Settings
+- scrollUntilVisible:
+    element:
+      id: "stonechat-settings-privacy"
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    id: "stonechat-settings-about"
+- assertVisible: ".*open source, AGPL-3.0"
+- tapOn:
+    id: "stonechat-settings-privacy"
+# Privacy and security.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock"
+    timeout: 20000
+- assertVisible: "Privacy and security"
+- assertVisible: "Ask for a PIN or fingerprint when you open Stonechat."
+- assertVisible: "Off"
+- assertVisible: "Three wrong PINs sign you out."
+- assertVisible:
+    id: "stonechat-privacy-hide-in-recents"
+- assertVisible: "Blanks Stonechat in the recent-apps screen and blocks screenshots and screen recording."
+- assertVisible:
+    id: "stonechat-privacy-blocked-users"
+# No PIN yet, so no auto-lock choice.
+- assertNotVisible:
+    id: "stonechat-privacy-auto-lock"
+- takeScreenshot: build/maestro/141-Privacy
+- tapOn:
+    id: "stonechat-privacy-hide-in-recents"

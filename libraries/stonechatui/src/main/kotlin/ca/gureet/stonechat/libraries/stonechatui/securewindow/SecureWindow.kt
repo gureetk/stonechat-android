@@ -5,7 +5,7 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
-package ca.gureet.stonechat.features.networks.impl.ui
+package ca.gureet.stonechat.libraries.stonechatui.securewindow
 
 import android.view.Window
 import android.view.WindowManager
@@ -20,14 +20,17 @@ import java.util.WeakHashMap
  * While [enabled], marks the window secure: no screenshots or screen recording, and a blank card in recent apps.
  * Used while a login secret (a QR code or a pairing code) may be on screen. Does nothing in previews, which have no activity.
  *
- * Element also sets this flag: `LockScreenService.handleSecureFlag` (from `MainActivity`) sets it on Android 12 and
- * older while a PIN is set up. So the flag is counted per window ([SecureWindowFlag]), and it is cleared only by the
- * last secure screen to go away, and only when it was not already set before the first one came.
+ * Other holders set this flag too: Stonechat's "Hide content in recent apps" switch holds it for `MainActivity`'s window
+ * while the switch is on ([SecureWindowSwitch], M13b). So the flag is counted per window ([SecureWindowFlag]), and it is
+ * cleared only by the last holder to go away, and only when it was not already set before the first one came.
  *
- * Element's handler also clears the flag when no PIN is set, as the activity starts, and that can land after this
- * screen came up (a screen restored after the app was stopped, slow preferences at start). So while [enabled], the
- * flag is checked again at once whenever [content] changes (pass what is shown: each new QR code or code), and every
- * [REASSERT_INTERVAL_MS] while the same code stays on screen. A check is one read of the window's flags.
+ * Something outside the scheme may still clear the flag (M4 found Element's `LockScreenService.handleSecureFlag` doing so
+ * as the activity started; since M13b `MainActivity` no longer calls it, but the native call screen still does, on its own
+ * window). So while [enabled], the flag is checked again at once whenever [content] changes (pass what is shown: each new
+ * QR code or code), and every [REASSERT_INTERVAL_MS] while the same code stays on screen. A check is one read of the
+ * window's flags.
+ *
+ * M13b: moved here from `features/networks/impl` so the privacy module can be one more holder.
  */
 @Composable
 fun SecureWindow(enabled: Boolean, content: Any? = null) {
@@ -51,16 +54,16 @@ fun SecureWindow(enabled: Boolean, content: Any? = null) {
 }
 
 /** How often a secure screen checks that nothing else cleared the flag. */
-internal const val REASSERT_INTERVAL_MS = 500L
+const val REASSERT_INTERVAL_MS = 500L
 
 /** What [SecureWindowFlag] needs from a [Window], so that the counting can be unit-tested without Android. */
-internal interface FlagWindow {
+interface FlagWindow {
     val key: Any
     val isSecure: Boolean
     fun applySecure(secure: Boolean)
 }
 
-private fun Window.asFlagWindow(): FlagWindow = object : FlagWindow {
+fun Window.asFlagWindow(): FlagWindow = object : FlagWindow {
     override val key: Any = this@asFlagWindow
     override val isSecure: Boolean get() = (attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
     override fun applySecure(secure: Boolean) {
@@ -69,7 +72,7 @@ private fun Window.asFlagWindow(): FlagWindow = object : FlagWindow {
 }
 
 /** Counts the secure screens of each window. Main thread only, like the composition that calls it. */
-internal object SecureWindowFlag {
+object SecureWindowFlag {
     private class Holders(val wasSecureBefore: Boolean) {
         var count = 0
     }
@@ -94,5 +97,27 @@ internal object SecureWindowFlag {
         if (entry.count > 0) return
         holders.remove(window.key)
         if (!entry.wasSecureBefore) window.applySecure(false)
+    }
+}
+
+/**
+ * M13b: one holder in the [SecureWindowFlag] scheme that follows a switch: held while the last value given to [set] is true.
+ * Main thread only. Used for "Hide content in recent apps" on `MainActivity`'s window.
+ */
+class SecureWindowSwitch(private val window: FlagWindow) {
+    var isHeld: Boolean = false
+        private set
+
+    fun set(secure: Boolean) {
+        if (secure && !isHeld) {
+            SecureWindowFlag.acquire(window)
+            isHeld = true
+        } else if (secure) {
+            // Already held: set the flag again in case something outside the scheme cleared it.
+            SecureWindowFlag.reassert(window)
+        } else if (isHeld) {
+            SecureWindowFlag.release(window)
+            isHeld = false
+        }
     }
 }

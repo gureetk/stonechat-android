@@ -1,0 +1,171 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M13b: the app lock, run last. From Privacy and security (14b leaves the app there): App lock sets up a PIN through
+# Element's screens (not 0000 or 1234, which Element forbids), the row then says "On" and the auto-lock row appears; set
+# auto-lock to Immediately, go to the home screen, open the app again: Element's unlock screen shows; enter the PIN and the
+# app shows again. Then App lock again (Element asks for the PIN first), Remove PIN, and the row says "Off" again.
+# M13b audit: the auto-lock choice asks for the PIN first (S3); with a PIN set the window is always secure (S4), so no
+# screenshot is taken between setting and removing the PIN; a cold start with the PIN set shows the unlock screen, then
+# the app (S5).
+# Element's texts: features/lockscreen/impl/src/main/res/values/localazy.xml and libraries/ui-strings.
+appId: ca.gureet.stonechat.debug
+---
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock"
+    timeout: 20000
+# 14b's screen, taken here because the harness has checked by now that the secure flag is off.
+- takeScreenshot: build/maestro/142-PrivacyHideOff
+- tapOn:
+    id: "stonechat-privacy-app-lock"
+# Element's setup: choose, then confirm. The PIN field takes the focus by itself.
+- extendedWaitUntil:
+    visible: "Choose PIN"
+    timeout: 20000
+- inputText: "2580"
+- extendedWaitUntil:
+    visible: "Confirm PIN"
+    timeout: 20000
+- inputText: "2580"
+# A phone with a fingerprint is offered biometric unlock next; the emulator has none, but do not depend on it.
+- tapOn:
+    text: "I.d rather use PIN"
+    optional: true
+- extendedWaitUntil:
+    visible: "Remove PIN"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-auto-lock"
+    timeout: 20000
+- assertVisible: "On"
+- assertVisible: "2 minutes"
+- tapOn:
+    id: "stonechat-privacy-auto-lock"
+# Audit S3: Element's in-app PIN check comes first.
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?"
+    timeout: 20000
+- tapOn: "2"
+- tapOn: "5"
+- tapOn: "8"
+- tapOn: "0"
+- extendedWaitUntil:
+    visible: "Immediately"
+    timeout: 20000
+- tapOn: "Immediately"
+- extendedWaitUntil:
+    notVisible: "1 hour"
+    timeout: 10000
+- assertVisible: "Immediately"
+# Leave and come back: the app must lock.
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?"
+    timeout: 30000
+- tapOn: "2"
+- tapOn: "5"
+- tapOn: "8"
+- tapOn: "0"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock|home_screen-settings"
+    timeout: 30000
+- assertNotVisible: "Forgot PIN\\?"
+# Audit S5: a cold start with the PIN set. The splash holds, then Element's unlock screen, then the app.
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?"
+    timeout: 60000
+- tapOn: "2"
+- tapOn: "5"
+- tapOn: "8"
+- tapOn: "0"
+# After a cold start Element shows its "No distributors available" error dialog on the CI emulator (no push distributor),
+# as in 02_firstrun: dismiss it with OK.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock|home_screen-settings|dialog-positive"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: ".*No distributors available.*"
+    commands:
+      - tapOn:
+          id: "dialog-positive"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock|home_screen-settings"
+    timeout: 30000
+- assertNotVisible: "Forgot PIN\\?"
+# Back to Privacy and security if the app came back elsewhere.
+- runFlow:
+    when:
+      visible:
+        id: "home_screen-settings"
+    commands:
+      - tapOn:
+          id: "home_screen-settings"
+      - scrollUntilVisible:
+          element:
+            id: "stonechat-settings-privacy"
+          direction: DOWN
+          timeout: 20000
+      - tapOn:
+          id: "stonechat-settings-privacy"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock"
+    timeout: 20000
+# Remove the PIN. Element asks for it first.
+- tapOn:
+    id: "stonechat-privacy-app-lock"
+- extendedWaitUntil:
+    visible: "Forgot PIN\\?|Remove PIN"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Forgot PIN\\?"
+    commands:
+      - tapOn: "2"
+      - tapOn: "5"
+      - tapOn: "8"
+      - tapOn: "0"
+- extendedWaitUntil:
+    visible: "Remove PIN"
+    timeout: 20000
+- tapOn: "Remove PIN"
+- extendedWaitUntil:
+    visible:
+      id: "dialog-positive"
+    timeout: 10000
+- tapOn:
+    id: "dialog-positive"
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "stonechat-privacy-app-lock"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-privacy-app-lock"
+    timeout: 20000
+- assertVisible: "Off"
+- assertNotVisible:
+    id: "stonechat-privacy-auto-lock"
+# The PIN is gone, so the window is no longer held secure (the harness stored the switch as off).
+- takeScreenshot: build/maestro/151-AppLockOff

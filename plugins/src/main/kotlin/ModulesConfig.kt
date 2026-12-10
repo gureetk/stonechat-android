@@ -16,7 +16,9 @@ object ModulesConfig {
         includeUnifiedPush = BuildTimeConfig.PUSH_CONFIG_INCLUDE_UNIFIED_PUSH,
     )
 
-    fun analyticsConfig(isEnterpriseBuild: Boolean): AnalyticsConfig = if (isEnterpriseBuild) {
+    // STONECHAT (M13b): every build takes the key check that Element uses for enterprise builds. Stonechat configures no PostHog or
+    // Sentry keys, so it builds with the no-op analytics service: no analytics opt-in prompt, nothing collected.
+    fun analyticsConfig(isEnterpriseBuild: Boolean): AnalyticsConfig = if (isEnterpriseBuild || STONECHAT_ANALYTICS_ONLY_WITH_KEYS) {
         // Is Posthog configuration available?
         val withPosthog = BuildTimeConfig.SERVICES_POSTHOG_APIKEY.isNullOrEmpty().not() &&
             BuildTimeConfig.SERVICES_POSTHOG_HOST.isNullOrEmpty().not()
@@ -40,3 +42,6 @@ object ModulesConfig {
         )
     }
 }
+
+// STONECHAT (M13b): see analyticsConfig.
+private const val STONECHAT_ANALYTICS_ONLY_WITH_KEYS = true

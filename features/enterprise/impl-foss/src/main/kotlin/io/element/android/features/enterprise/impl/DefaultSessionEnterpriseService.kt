@@ -16,7 +16,9 @@ import io.element.android.libraries.di.SessionScope
 class DefaultSessionEnterpriseService : SessionEnterpriseService {
     override suspend fun init() = Unit
     override suspend fun tweakMasUrl(url: String): String = url
-    override suspend fun isElementCallAvailable(): Boolean = true
+    // STONECHAT (M13b): Element Call is hidden (no call service is configured; bridged chats do not carry Matrix calls). This hides the
+    // room call button, the call entries of room details and user profiles. Return true to bring them back.
+    override suspend fun isElementCallAvailable(): Boolean = false
     override suspend fun isEncryptionDisabledByHomeserver(): Boolean = false
     override suspend fun arePublicRoomsDisabledByHomeserver(): Boolean = false
 }
