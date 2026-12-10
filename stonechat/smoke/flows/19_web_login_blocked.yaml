@@ -6,7 +6,7 @@
 # M15, as `smoker`, after 11_form_login and before 17: the cookie flow's page has a large link "Go somewhere bad" to
 # http://example.org/ (http to a host that is not the rig: blocked even in debug builds). Tapping it stops the page's
 # cookie timer. The screen must show its notice (tag `stonechat-web-blocked`), keep the host "localhost", and send
-# nothing; then the close button, "Stop signing in?", Stop, and the network's screen is back.
+# nothing; then the close button, "Stop signing in?", Stop, and the Networks list is back with no new account.
 appId: ca.gureet.stonechat.debug
 ---
 - tapOn:
@@ -74,6 +74,9 @@ appId: ca.gureet.stonechat.debug
     visible: "Stop signing in?"
     timeout: 10000
 - tapOn: "Stop"
+# Leaving the login goes back to the Networks list (round 2), with no new account.
 - extendedWaitUntil:
-    visible: "Connect another account"
+    visible:
+      id: "stonechat-networks-connected"
     timeout: 20000
+- assertNotVisible: "rig-web-cookies"

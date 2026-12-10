@@ -13,11 +13,14 @@ M15b (in progress, second chat): `WebScripts` and `UserAgents` (the in-page scri
 
 ## How it was verified
 
-- M15a's first CI run on `c5897c1d` (PR 21): both rig bridge builds passed; the APK build, the previews and the rig test were still running when this chat stopped. The next chat must read the whole result.
+- M15a's own CI run on `c5897c1d` was superseded by the handoff commit `f4e8441e`, whose run was green for the APK build, the networks unit tests, the previews and the rig test (its smoke run was cancelled by the next push).
+- M15b round 1, `15b23f01` (PR 21): `fdroid` debug build green; networks unit tests 504 passed, 7 skipped (the rig tests, which run in the rig workflow), including the new `WebSessionScopeTest` (6) and `NetworkLoginPresenterTest` (24, one new); rig workflow green: `BridgeRigTest` 7 of 7, the patched bridge lists `cookies` and `localstorage`, its cookie step decodes with host `localhost` and two cookie sources on `localhost`, and `submitCookies` with the wrong password gets the bridge's error; previews rendered. Smoke: every earlier flow passed; in flow 19 the page loaded, Maestro read its text, and the screen collected the two cookies and submitted them by itself ("login step: complete", "Dummy is connected"), but the flow's tap in the middle of the screen missed the "Go somewhere bad" link, so the blocked notice never showed and the flow failed. Fixed in round 2 by tapping the link by its text.
+- ROUND2_PLACEHOLDER
 - `GoRegex` was checked locally with kotlinc 2.2.0 against the cases in `GoRegexTest`. Nothing else was run locally (no Gradle in the workspace).
-- `WebScripts.kt` and `WebScriptsTest.kt` have not been compiled yet.
 
-Not verified: anything on a phone or emulator; the web view itself (not written).
+Images (rendered in CI, copied from `ci-previews/M15`), under `img/M15/`: `stonechat_WebLoginContent_{Day,Night}_0` to `_9` (the screen around the page: Done disabled, Done enabled, sending, the stop dialog, the restart note, a blocked navigation, a long punycode host, hidden mode signing in, hidden mode gave up, the page failed to load) and `stonechat_NetworkLoginView_{Day,Night}_36` to `_40` (the four refusals and the web sign-in inside the login screen). The page itself cannot be rendered in Paparazzi: previews draw "The web page opens here" in its place.
+
+Not verified: anything on a phone; any real network's page (Meta, Google and others may block or change behaviour in an embedded browser, ask for passkeys or captchas); the `desktop` user agent on a real site; hidden mode (the rig has no hidden step); `init_js`, `extract_js`, request-header and redirect sources (the rig's bridge uses none); initial cookies; profile mode (see the feature line below); an old web view without the newer features; whether `HttpOnly` cookies come back from `getCookie` (the rig page sets its cookies from script, so they are not `HttpOnly`).
 
 ## Part 0 findings
 
@@ -25,7 +28,7 @@ Not verified: anything on a phone or emulator; the web view itself (not written)
 - **dummybridge `pkg/connector/login.go` (main)**: flows `cookies` ("Cookies", URL `https://random.mau.fi/dummy/pages/cookies.html`, fields `username` and `password`, each one cookie source with `CookieDomain: "random.mau.fi"`) and `localstorage` ("Local storage", `.../pages/localstorage.html`, the same two fields from `local_storage`). `SubmitCookies` calls `SubmitUserInput`: `password == "incorrectpassword"` fails; the username becomes the login ID.
 - **Implementors of `BridgeLoginApi`**: `ProvisioningClient` and the test fake `FakeBridgeLoginApi` only. `LoginStep.Cookies` and `CookieField` were read only by the mapper, `LoginRunner` (to refuse it) and three tests.
 - **Other web views the `fdroid` build can open**: Element Call (`features/call/impl`, `CallScreenView`, which also uses `addJavascriptInterface` and `addWebMessageListener` with `*`). M13b hid calls. Element's OIDC sign-in (`features/login/impl`) and account management open Custom Tabs, not a `WebView`; `features/login/impl` and `features/linknewdevice/impl` depend on webkit but their main sources create no `WebView`. So when a cookie login starts nothing else holds web view state that matters (see Part 6).
-- **webkit 1.18.0 signatures**: the AAR could not be downloaded in the builder's workspace (`dl.google.com` is not reachable from it), so the signatures were taken from Element's own use (`WebViewCompat.addWebMessageListener(webView, name, setOf(...), WebMessageListener { view, message, sourceOrigin, isMainFrame, replyProxy -> })`) and checked by compiling in CI. See M15b's part of this log for the list.
+- **webkit 1.18.0 signatures**: the AAR cannot be downloaded in the builder's workspace (`dl.google.com` is blocked there), so the signatures were taken from Element's own use and from the AndroidX reference, then checked by compiling in CI (round 1 compiled with no error). Used: `WebViewFeature.isFeatureSupported(String)` with `WEB_MESSAGE_LISTENER`, `DOCUMENT_START_SCRIPT`, `MULTI_PROFILE`; `WebViewCompat.addWebMessageListener(WebView, String jsObjectName, Set<String> allowedOriginRules, WebViewCompat.WebMessageListener)` with the listener `(WebView, WebMessageCompat, Uri sourceOrigin, Boolean isMainFrame, JavaScriptReplyProxy)`; `WebViewCompat.addDocumentStartJavaScript(WebView, String, Set<String>): ScriptHandler`; `WebViewCompat.setProfile(WebView, String)`; `ProfileStore.getInstance()`, `getOrCreateProfile(String)`, `getProfile(String): Profile?`, `getAllProfileNames(): List<String>`, `deleteProfile(String)` (throws while a web view uses the profile); `Profile.getCookieManager()`, `Profile.getWebStorage()`. Nothing the brief named was missing. Element's call screen notes that some Huawei web views older than Chromium 119 claim `WEB_MESSAGE_LISTENER` but drop the messages; Stonechat does not special-case that (local storage and `extract_js` would then never fill, and Done stays disabled unless cookies fill the fields).
 
 ## Changes
 
@@ -34,6 +37,8 @@ New in `features/networks/impl`, package `...networks.impl.login.web`: `GoRegex`
 Changed Stonechat files: `LoginModels`, `ProvisioningDtos`, `ProvisioningMappers`, `ProvisioningClient` (`submitCookies`), `LoginRunner` (`NeedsWeb`, `WebRefused`, `submitWeb`), `NetworkLoginState`, `NetworkLoginPresenter`, `NetworkLoginView`, `NetworkLoginStateProvider` (states 36 to 40), `stonechat_networks_strings.xml`, the module's `build.gradle.kts` (`libs.androidx.webkit`, already in Element's catalogue).
 
 Rig: `testrig/pages/cookies.html`, `pages/localstorage.html`, `nginx.conf` (port 29330), `docker-compose.yml`, `rig.sh` (sed patch of dummybridge's page URLs and cookie domain), `rig_checks.py`, smoke `setup_smoke.py` (`SMOKE_WEB_FLOWS`) and `run_on_emulator.sh` (`adb reverse tcp:29330`).
+
+M15b adds `WebSessionScope` (and its `WebSessionStore` interface), `WebLoginController` (with `AndroidWebSessionStore`) and replaces the stand-in in `WebLoginScreen`; `NetworkLoginPresenter.mayStartAgain` also lets a hidden web step that is not sending start again. Tests: `WebSessionScopeTest`, one more case in `NetworkLoginPresenterTest`. Smoke: flows `17_web_login_cookies`, `18_web_login_localstorage`, `19_web_login_blocked`, their README rows, the gated `run_flows` line and a log section for the web sign-in lines in `run_on_emulator.sh`.
 
 Element files edited: none.
 
@@ -44,21 +49,50 @@ Element files edited: none.
 - **The "bad link" rig page cancels the cookie timer**, so smoke flow 19 can test the blocked notice without the page finishing by itself.
 - **One branch and one pull request for both chats.** The brief allows a pull-request chain; both halves are audited together and merged together, and one branch keeps the audit's diff range in one place. M15a's end is a green CI run on this branch, recorded below.
 
+- **M15b: every main-frame address is checked three times.** `shouldOverrideUrlLoading` (links, scripts, `intent:` and app schemes; not called for form posts or the first load), `shouldInterceptRequest` for main-frame requests (form posts too: a blocked one gets an empty 403 instead of being fetched) and `onPageStarted` (server redirects, which neither of the others reliably sees: the page is stopped and goes back one page when it can). The blocked notice stays until the next allowed navigation.
+- **`window.open` and `target="_blank"` load in the same view** (multiple windows off), through the same checks.
+- **Messages from the page are taken from main frames only**, on top of the listener's origin rule, so an embedded frame of the login origin cannot post values.
+- **`extract_js` runs as an expression first; if that does not parse, through `eval` for the rest of the step.** Logged as "extract_js ran=... as expression|eval". The rig's bridge sends no `extract_js`, so which form real bridges need is not known yet.
+- **Wipe mode waits for `removeAllCookies` to finish before the page loads**; `close()` wipes again without waiting. Cache and history are cleared through the web view (`clearCache(true)`, `clearHistory`) before the first load and before `destroy()`.
+- **A profile that cannot be deleted at once** (a destroyed web view lets go of it a moment later) is retried five times a second apart; its cookies and storage are removed first; any profile with the `stonechat-login-` prefix still there is deleted at the start of the next sign-in. Other profiles are never touched.
+- **Automatic submit**: once the collector says ready, wait 500 ms, read every source once more, wait 300 ms for the local-storage message, and submit only if nothing changed in between (any change restarts the wait).
+- **Hidden mode is built, not cut**: the page runs in a 1 by 1 dp view; after 60 s without a submit the screen shows "Could not finish signing in." with Try again (which ends the old login on the bridge and starts the flow again) and Close. The page keeps running behind it, so a late value can still submit.
+- **Autofill is off for the page** (`IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`, Android 8 and later), as the brief says; a password manager cannot fill the network's login form. The owner may want this the other way.
+- **If no web view can be made** (no web view package), the screen shows "The page could not be loaded" instead of crashing.
+
 ## Problems and open questions for the Director
 
-- This chat's context was summarised mid-milestone, so it stopped as RULES 8 asks. M15b continues in a new chat on the same branch and PR.
+- M15a's chat was summarised mid-milestone and stopped as RULES 8 asks; M15b was finished by a second chat on the same branch and PR.
+- Autofill off (decision above) may be unwelcome for people who use a password manager; worth asking the owner after the hand test.
+- The hidden-mode failure text says "or choose another way to sign in" but that screen offers Try again and Close only (the stop dialog then leads back to the network's screen, where another way can be chosen).
+
+## Audit notes
+
+- Diff range: `09f0bd58...m/15-cookie-login` (M14's squash merge to the head of PR 21). Element files edited: none; the only Gradle change is `libs.androidx.webkit` in `features/networks/impl/build.gradle.kts`.
+- The Neon audit prompt is at `antigravity/M15-audit-prompt.md` in the project files. Questions for the auditor, from the brief:
+  - Can a web page reach anything in Stonechat or the bridge's data: a JavaScript bridge, an exposed object, a message listener on an origin it should not have, an intent URL, a custom scheme, a `file:` or `content:` load, a `javascript:` URL, a download, a permission prompt, a window opened outside the policy?
+  - Does `UrlPolicy` hold for redirects (HTTP 30x to a blocked target, `shouldInterceptRequest` for subresources, the very first load, `loadUrl` with headers, a meta refresh to `intent:`), userinfo tricks, IDN look-alikes, IPv6 and decimal or hex IPv4 forms (`http://2130706433/`), and `about:` pages?
+  - Can the `extract_js` or `init_js` text from a malicious bridge do harm beyond the login page?
+  - Does everything wipe: cookies, storage, cache, history, form data, saved HTTP auth, the profile, the web view itself, on success, cancel, error, process death and the next start? Is anything written to disk that survives?
+  - Are the collected values ever visible: log, `toString`, exception messages, saved state, a screenshot (FLAG_SECURE), the recent-apps card, the accessibility tree, the clipboard?
+  - Is the regex handling safe: the translator, the 50 ms deadline, the length caps, a pattern valid in Go that means something else in Java? Can a translation, or a missing one, make a required field accept the wrong value?
+  - Does the rig patch (`sed` of dummybridge, the local pages on `127.0.0.1:29330`) stay out of release builds and the shipped app?
 
 ## For the next hand test
 
+When there is a phone (the comprehensive hand test after the audits):
+
+1. Settings, Networks, a network whose sign-in is a web page (Meta's Messenger or Instagram first), its web sign-in. The page opens under a bar with a lock and the site's host; the window cannot be screenshotted.
+2. Sign in as usual. The screen should finish by itself, or Done becomes available once the bridge's values are there; Done sends them. Then "Connected".
+3. Note anything the site refuses (an "unsupported browser" page, a passkey or captcha it insists on) and which host the bar showed.
+4. Start a second sign-in to the same network: the page must start signed out (nothing from the first).
+5. Start one more and leave with the close button: "Stop signing in?", Stop; the network's screen comes back and nothing is connected.
+6. If the site opens a link to another app or an `http` page, the screen should say it stopped the page and stay where it was.
+
 ## Handoff
 
-1. Continue on `m/15-cookie-login`, PR 21 (draft). Do not merge: after green CI the PR waits for the owner's audits (Neon, then Fable), per the decisions table in the build plan.
-2. First read the CI result of `c5897c1d` and of the handoff commit; fix every error (webkit and Compose names were written without a local compile).
-3. M15b: replace the placeholder in `WebLoginScreen.kt` with an `AndroidView` web view passed as `pageArea` to `WebLoginContent`; keep `WebPagePlaceholder` under `LocalInspectionMode`. Settings, clients and isolation per the brief's Parts 5 and 6.
-4. Use `WebScripts` for every script: `localStorage(keys)` and `extract(snippet, asEval)` post to the `stonechatLogin` listener, which must be added with `addWebMessageListener` for `WebScripts.originOf(step.url)` only. Use `initialCookie` before the first load and `UserAgents.choose` for the user agent. Try `extract` as an expression first and fall back to `asEval = true` when `ran()` is false; record which form the rig needed.
-5. Feed the collector: `onCookies` (from `CookieManager.getCookie` for the cookie domain URL and the page URL), `onLocalStorage`, `onRequestHeader` (`shouldInterceptRequest`, names from `headerNames`), `onRedirect` (via `RedirectCapture.counts`), `onExtractResult`, `onPageUrl`. Poll on page finish and every 2 s. Auto-submit after a 500 ms settle when `readyForAutoSubmit`.
-6. Isolation: a `WebSessionScope` that uses a profile when `multiProfile` is supported, otherwise wipes cookies, web storage, cache, history, form data and HTTP auth before and after; unit-test it with a fake. Destroy the web view on leave; never call `CookieManager.flush`.
-7. Hidden mode: 60 s timeout with Try again; `mayStartAgain` must then allow `NeedsWeb` when the step is hidden and not submitting.
-8. Smoke flows 17 to 19 (cookies, local storage, blocked link), gated on `SMOKE_WEB_FLOWS`; update the smoke README table and the `run_flows` line.
-9. Copy the rendered previews from `ci-previews/M15` into `stonechat/build-log/img/M15/` and list them here.
-10. Finish this log (Part 0 webkit signatures, the feature flags CI printed, user agent, eval versus expression, HttpOnly cookies, audit notes, diff range), add the BUILD_LOG index line, and write the Neon audit prompt at `antigravity/M15-audit-prompt.md` in the project files if the owner's chat has not.
+1. M15 is complete on `m/15-cookie-login`, PR 21 (draft), and waits for the owner. Do not merge. The owner's order (build plan, 2026-12-10): a Neon audit of M15, then the Neon fixes, then a Fable audit, then one comprehensive hand test, then A01, then M16. Each only when the owner says so.
+2. Audit findings are fixed on this branch and PR; re-run CI after each push and read the whole result, smoke included.
+3. The web view lives in `login/web/WebLoginController.kt`; isolation in `WebSessionScope.kt`; the pure logic (collector, URL policy, regex, scripts) has its own unit tests and is where most fixes should land.
+4. The emulator image reports its web view features in the smoke log's "web sign-in lines" section; profile mode runs only where `MULTI_PROFILE` is supported.
+5. The rig's bridge offers only cookie and local-storage sources: `extract_js`, `init_js`, headers, redirects, initial cookies and hidden mode are covered by unit tests only.
