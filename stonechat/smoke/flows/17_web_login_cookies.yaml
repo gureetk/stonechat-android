@@ -1,0 +1,66 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M15, as `smoker`, after 11_form_login: a web sign-in through the rig bridge's "Cookies" flow. The rig patched the
+# bridge to open its own page (http://localhost:29330/pages/cookies.html) and read the cookies "username" and
+# "password" on "localhost". The page sets them five seconds after it loads; the screen then sends them by itself and
+# the login completes as a new Dummy account ("rig-web-cookies"). Whether Maestro can read the page's own text is
+# checked without failing the flow (the screen dump after the flow says what it saw).
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: "home_screen-settings"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "home_screen-settings"
+    timeout: 60000
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-settings-networks"
+    timeout: 20000
+- tapOn:
+    id: "stonechat-settings-networks"
+- extendedWaitUntil:
+    visible: "Dummy"
+    timeout: 90000
+- tapOn: "Dummy"
+- extendedWaitUntil:
+    visible: "Connect another account"
+    timeout: 20000
+- tapOn: "Connect another account"
+- extendedWaitUntil:
+    visible: "Choose how to sign in."
+    timeout: 30000
+- tapOn: "Cookies"
+# The web sign-in screen. It is a secure window for its whole life: no screenshots here.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-web-login"
+    timeout: 60000
+- assertVisible:
+    id: "stonechat-web-host"
+    text: "localhost"
+- extendedWaitUntil:
+    visible: "Rig page: loading"
+    timeout: 4000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-login-connected"
+    timeout: 90000
+- takeScreenshot: build/maestro/170-WebCookiesConnected
+- tapOn: "Done"

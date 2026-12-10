@@ -1,6 +1,6 @@
 # M15 Cookie login
 
-Status: partial (M15a pushed, M15b started; this chat stopped after its context was summarised, as RULES 8 asks)
+Status: in progress (M15a pushed; M15b continued by a second chat)
 Date: 2026-12-10
 Branch and pull request: `m/15-cookie-login` (one branch and one pull request for M15a and M15b, see Decisions)
 Upstream base: Element X v26.11.1 (unchanged); branched from `stonechat` at `09f0bd58` (M14's squash merge)
@@ -9,7 +9,7 @@ Upstream base: Element X v26.11.1 (unchanged); branched from `stonechat` at `09f
 
 M15a (commit `c5897c1d`): Stonechat now decodes a bridge's web sign-in step in the current mautrix shape (fields with several sources, initial cookies, the JS options), announces the `webview_third_party_cookies` capability, and has the pure logic a web sign-in needs: a Go-to-Java regex translator with a time limit, a URL policy (https to host names only; debug builds also allow http to the rig), a collector that turns cookies, local storage, headers, redirects and script results into field values, and a check that refuses a step this phone cannot complete. The sign-in runner pauses at a web step, waits for the values and submits them. The screen exists with all its chrome (host bar, Done, stop dialog, hidden mode, notices) but shows a placeholder where the page goes. The rig serves two sign-in pages and patches dummybridge to use them.
 
-M15b (not finished): `login/web/WebScripts.kt` (the in-page scripts, message parsing, origin rule, initial-cookie text, user-agent choice) and its unit test are committed. The real web view is not written yet.
+M15b (in progress, second chat): `WebScripts` and `UserAgents` (the in-page scripts, message parsing, origin rule, initial-cookie text, user-agent choice); `WebSessionScope` (a throwaway profile, or a wipe of the default profile before and after); `WebLoginController` (the isolated web view: settings, clients, the three-layer URL check, the collector feed, polling every 2 s); `WebLoginScreen` now shows the real page, submits by itself after a 500 ms settle, and runs hidden mode with its 60 s give-up and Try again. Smoke flows 17 to 19.
 
 ## How it was verified
 

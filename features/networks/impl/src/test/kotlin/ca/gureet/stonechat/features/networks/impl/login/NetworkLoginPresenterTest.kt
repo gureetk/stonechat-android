@@ -124,6 +124,33 @@ class NetworkLoginPresenterTest {
     }
 
     @Test
+    fun `M15 Try again restarts a hidden web sign-in that gave up, but not a visible one`() = runTest {
+        val backend = FakeNetworksBackend(listOf(oneFlow))
+        val field = aField("a", aSource(CookieSourceType.COOKIE, "a"))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(field))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(field, hidden = true, loginId = "process-2"))
+        backend.loginApi.startResults += BridgeResult.Success(aCookieStep(field, hidden = true, loginId = "process-3"))
+        aPresenter(backend).test {
+            val visible = awaitStep { it is LoginScreenStep.WebLogin }
+            assertThat((visible.step as LoginScreenStep.WebLogin).page.hidden).isFalse()
+            // A visible page has no Try again: the event is ignored.
+            visible.eventSink(NetworkLoginEvent.Retry)
+            runCurrent()
+            assertThat(backend.loginApi.startCalls).hasSize(1)
+            // Another way in: leave and start again through the first-step restart the runner offers for failures.
+            visible.eventSink(NetworkLoginEvent.ChooseAnotherFlow)
+            val hidden = awaitStep { it is LoginScreenStep.WebLogin && it.page.hidden }
+            hidden.eventSink(NetworkLoginEvent.Retry)
+            val again = awaitStep { it is LoginScreenStep.WebLogin && it.page.key.startsWith("process-3/") }
+            assertThat((again.step as LoginScreenStep.WebLogin).restartNote).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        assertThat(backend.loginApi.startCalls).hasSize(3)
+        assertThat(backend.loginApi.cancelCalls).containsAtLeast("process-1", "process-2")
+    }
+
+    @Test
     fun `M15 the screen reads the web view's features once and refuses what they cannot do`() = runTest {
         val backend = FakeNetworksBackend(listOf(oneFlow))
         backend.loginApi.startResults += BridgeResult.Success(aCookieStep(aField("a", aSource(CookieSourceType.LOCAL_STORAGE, "a"))))

@@ -187,8 +187,16 @@ RUN_ENV=("${ENV_ARGS[@]}" -e "SMOKE_USERNAME=$SMOKE_USERNAME")
 # M13a: 13_appearance last (switching the icon can close the app), then the alias check, 13b back to Coral, and the check again.
 # M13b: the secure flag is on by default (checked right after sign-in), then stored as off so the flows' screenshots work;
 # Settings and Privacy and security turn it on and off again with the secure-flag check after each, and the app lock last.
+# M15: the web sign-in flows after 11 (each adds a Dummy account, except 19, which stops), when the rig's bridge has the
+# cookie flows (SMOKE_WEB_FLOWS=1 from setup_smoke.py); 19 first, so its page is never one that already sent values.
+WEB_FLOWS=()
+if [ "${SMOKE_WEB_FLOWS:-0}" = 1 ]; then
+  WEB_FLOWS=(19_web_login_blocked 17_web_login_cookies 18_web_login_localstorage)
+else
+  echo "=== web sign-in flows 17 to 19 skipped: the rig's bridge has no cookie flows"
+fi
 run_flows smoker 01_signin && check_secure_flag on && hide_in_recents_off smoker && run_flows smoker 02_firstrun 03_home 04_open_chat 06_networks 07_chips 08_requests 09_search 10_row_actions 16_push_status 12_form_login_error 11_form_login \
-  13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
+  "${WEB_FLOWS[@]}" 13_appearance && check_launcher_alias Graphite && run_flows smoker 13b_appearance_coral && check_launcher_alias Coral \
   && run_flows smoker 14_privacy && check_secure_flag on && run_flows smoker 14b_privacy_hide_off && check_secure_flag off \
   && run_flows smoker 15_app_lock
 MAIN=$?

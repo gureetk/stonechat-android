@@ -203,9 +203,12 @@ internal class LoginScreenPresenter(
     }
 }
 
-/** Nothing is starting or waiting. Read from the runner, not from the last composition, so a second tap sees the first. */
+/**
+ * Nothing is starting or waiting. Read from the runner, not from the last composition, so a second tap sees the first.
+ * M15: a hidden web sign-in that is not sending may start again: its "Try again" after the page gave up.
+ */
 private fun LoginProgress.mayStartAgain() = this == LoginProgress.Idle || this is LoginProgress.Failed || this is LoginProgress.StepNotSupported ||
-    this is LoginProgress.WebRefused
+    this is LoginProgress.WebRefused || (this is LoginProgress.NeedsWeb && step.hidden && !submitting)
 
 internal fun LoginProgress.toScreenStep(
     hasSeveralFlows: Boolean,
