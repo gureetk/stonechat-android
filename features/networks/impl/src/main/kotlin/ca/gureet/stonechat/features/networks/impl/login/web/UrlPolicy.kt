@@ -14,6 +14,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * before anything loads, and to every main-frame navigation.
  *
  * - `https` only, to a host name. Debug builds also allow `http` to the rig's hosts ([DEBUG_RIG_HOSTS]).
+ * - No local names in any build (M15 audit): single-label hosts, `localhost`, `.local`, `.internal` and the like
+ *   ([isLocalName]), except the rig's own hosts in debug builds.
  * - No IP-address hosts in release: IPv4 in any form Chromium accepts (`127.0.0.1`, `2130706433`, `0x7f000001`,
  *   `0177.1`: any host whose last label is a number, the URL Standard's "ends in a number" rule) and IPv6. Debug
  *   builds allow only the rig's own addresses.
@@ -49,6 +51,23 @@ internal object UrlPolicy {
 
         /** An IP address instead of a host name. */
         IP_ADDRESS,
+
+        /** M15 audit (Neon 6): a name that only means something on this device or network (`localhost`, `router.local`, `intranet`). */
+        LOCAL_NAME,
+    }
+
+    /** Last labels that name this device or a private network, never a public site. */
+    private val LOCAL_SUFFIXES = listOf("localhost", "local", "internal", "intranet", "lan", "home", "corp", "localdomain", "home.arpa", "test", "invalid")
+
+    /**
+     * M15 audit (Neon 6): a single-label host (`intranet`), `localhost` and its subdomains, or a name under a suffix
+     * reserved for private networks or tests (`.local`, `.internal`, `.lan`, `.home.arpa`, …). Refused in every build
+     * except the rig's own hosts in debug builds.
+     */
+    fun isLocalName(host: String): Boolean {
+        val name = host.trimEnd('.').lowercase()
+        if (!name.contains('.')) return true
+        return LOCAL_SUFFIXES.any { name == it || name.endsWith(".$it") }
     }
 
     private val SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
@@ -64,6 +83,7 @@ internal object UrlPolicy {
         val isRigHost = isDebug && host in DEBUG_RIG_HOSTS
         if (isIpAddress(host) && !isRigHost) return Decision.Blocked(BlockReason.IP_ADDRESS)
         if (parsed.scheme == "http" && !isRigHost) return Decision.Blocked(BlockReason.NOT_SECURE)
+        if (isLocalName(host) && !isRigHost) return Decision.Blocked(BlockReason.LOCAL_NAME)
         return Decision.Allowed(host)
     }
 

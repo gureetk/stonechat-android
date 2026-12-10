@@ -7,6 +7,14 @@
 
 package ca.gureet.stonechat.features.networks.impl.login.web
 
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
@@ -21,10 +29,17 @@ import java.util.regex.PatternSyntaxException
  *   Java) or `\C` is refused rather than translated.
  * - It compiles with [Pattern.UNIX_LINES] (only `\n` ends a line, as in Go) and [Pattern.UNICODE_CASE] (Go's `(?i)` is
  *   Unicode-aware).
- * - Java's engine backtracks and can run for an exponential time on a hostile pattern, where RE2 cannot. Every match
- *   reads its text through a [DeadlineCharSequence] that gives up after [MATCH_TIMEOUT_MS]; giving up counts as "no
- *   match" ([Match.GAVE_UP]). Patterns longer than [MAX_PATTERN_LENGTH] are refused, and texts longer than
- *   [MAX_TEXT_LENGTH] never match.
+ * - Syntax RE2 does not have (back-references, look-arounds, atomic groups, possessive quantifiers) is refused: Go
+ *   would refuse it too, and it is what makes Java's matcher slow.
+ * - Java's engine backtracks and can run for an exponential time on a hostile pattern, where RE2 cannot. So (M15
+ *   audit, Neon 1): a pattern with nested repetition (a repeated group that itself repeats or has alternatives, such as
+ *   `(a+)+` or `(a|aa)*`) is refused at [compile] ([hasNestedRepetition]); and every match runs on a background thread
+ *   and is abandoned after [MATCH_TIMEOUT_MS] ([runWithTimeout]): giving up counts as "no match" ([Match.GAVE_UP]), and
+ *   a pattern that gave up once is not run again. A thread that cannot be stopped keeps running, but only
+ *   [MAX_STUCK_MATCHES] such threads exist at once; beyond that every match gives up at once. On the desktop JVM the
+ *   text is also read through a [DeadlineCharSequence], which stops the match itself; Android's matcher (ICU) copies
+ *   the text first, so there only the thread timeout holds.
+ * - Patterns longer than [MAX_PATTERN_LENGTH] are refused, and texts longer than [MAX_TEXT_LENGTH] never match.
  * - Matching is a search anywhere in the text, as Go's `MatchString` is.
  */
 internal class GoRegex private constructor(private val pattern: Pattern) {
@@ -32,17 +47,19 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
 
     fun matches(text: String): Boolean = match(text) == Match.YES
 
+    /** True once a match of this pattern was abandoned: it is not run again. */
+    @Volatile
+    private var gaveUp = false
+
     fun match(text: String, timeoutMs: Long = MATCH_TIMEOUT_MS): Match {
         if (text.length > MAX_TEXT_LENGTH) return Match.NO
-        val deadline = System.nanoTime() + timeoutMs * NANOS_PER_MILLI
-        return try {
-            if (pattern.matcher(DeadlineCharSequence(text, deadline)).find()) Match.YES else Match.NO
-        } catch (e: DeadlineExceeded) {
-            Match.GAVE_UP
-        } catch (e: StackOverflowError) {
-            // Java's matcher recurses; a long text and a nested group can exhaust the stack. Same as giving up.
-            Match.GAVE_UP
+        if (gaveUp) return Match.GAVE_UP
+        val result = runWithTimeout(timeoutMs) {
+            val deadline = System.nanoTime() + timeoutMs * NANOS_PER_MILLI
+            pattern.matcher(DeadlineCharSequence(text, deadline)).find()
         }
+        if (result == Match.GAVE_UP) gaveUp = true
+        return result
     }
 
     override fun toString() = "GoRegex(${pattern.pattern().length} chars)"
@@ -53,10 +70,171 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
         const val MATCH_TIMEOUT_MS = 50L
         private const val NANOS_PER_MILLI = 1_000_000L
 
+        /** Abandoned matches that may still be running; beyond this many, every match gives up at once. */
+        const val MAX_STUCK_MATCHES = 2
+
+        private val stuck = AtomicInteger(0)
+
+        private val executor: ExecutorService = Executors.newCachedThreadPool { work ->
+            Thread(work, "stonechat-regex").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
+
+        private val QUANTIFIER_BODY = Regex("""\d+(,\d*)?""")
+
+        /** How many abandoned matches are still running. For tests. */
+        internal fun stuckMatches(): Int = stuck.get()
+
+        /**
+         * Runs [work] on the regex thread and waits [timeoutMs] for it. [Match.GAVE_UP] when it took too long, threw
+         * (the JVM deadline, a stack overflow) or could not start. An abandoned run is interrupted and counted in
+         * [stuckMatches] until it ends.
+         */
+        internal fun runWithTimeout(timeoutMs: Long, work: () -> Boolean): Match {
+            if (stuck.get() >= MAX_STUCK_MATCHES) return Match.GAVE_UP
+            // 0: running, 1: finished in time, 2: abandoned (counted in `stuck` until it ends).
+            val state = AtomicInteger(0)
+            val future = try {
+                executor.submit(
+                    Callable {
+                        try {
+                            work()
+                        } finally {
+                            if (!state.compareAndSet(0, 1)) stuck.decrementAndGet()
+                        }
+                    }
+                )
+            } catch (e: RejectedExecutionException) {
+                return Match.GAVE_UP
+            }
+            return try {
+                if (future.get(timeoutMs, TimeUnit.MILLISECONDS)) Match.YES else Match.NO
+            } catch (e: TimeoutException) {
+                if (state.compareAndSet(0, 2)) stuck.incrementAndGet()
+                future.cancel(true)
+                Match.GAVE_UP
+            } catch (e: ExecutionException) {
+                // The JVM's deadline, or a stack overflow in Java's recursive matcher.
+                Match.GAVE_UP
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                Match.GAVE_UP
+            }
+        }
+
+        /**
+         * True when a repeated group itself repeats something or has alternatives (`(a+)+`, `(a*)*b`, `(a|aa)*`,
+         * `(x+x+)+y`, `(a?)+`): the shapes that make a backtracking matcher take exponential time. A group repeated at
+         * most once (`?`, `{0,1}`, `{1}`) does not count. Escapes, `\Q…\E` and classes are skipped. Read on the Go text.
+         */
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "LoopWithTooManyJumpStatements")
+        fun hasNestedRepetition(goPattern: String): Boolean {
+            class Frame(var repeats: Boolean = false, var alternates: Boolean = false)
+
+            val p = goPattern
+            val stack = ArrayDeque<Frame>().apply { addLast(Frame()) }
+            // The group that just closed, while the next character could be its quantifier.
+            var closedGroup: Frame? = null
+            var i = 0
+            while (i < p.length) {
+                val c = p[i]
+                // A quantifier: `*`, `+`, `?`, or `{n}`, `{n,}`, `{n,m}`. Null: not a quantifier.
+                var repeatsMoreThanOnce: Boolean? = null
+                var quantifierEnd = i + 1
+                when (c) {
+                    '*', '+' -> repeatsMoreThanOnce = true
+                    '?' -> repeatsMoreThanOnce = false
+                    '{' -> {
+                        val close = p.indexOf('}', i)
+                        val body = if (close > i) p.substring(i + 1, close) else null
+                        if (body != null && QUANTIFIER_BODY.matches(body)) {
+                            val parts = body.split(',')
+                            val max = if (parts.size == 1) parts[0].toIntOrNull() else parts[1].takeIf { it.isNotEmpty() }?.toIntOrNull()
+                            repeatsMoreThanOnce = max == null || max > 1
+                            quantifierEnd = close + 1
+                        }
+                    }
+                }
+                if (repeatsMoreThanOnce != null) {
+                    val group = closedGroup
+                    if (repeatsMoreThanOnce && group != null && (group.repeats || group.alternates)) return true
+                    // Even `?` inside a repeated group is trouble (`(a?)+`), so any quantifier marks its group.
+                    stack.last().repeats = true
+                    closedGroup = null
+                    i = quantifierEnd
+                    // A lazy `?` after the quantifier belongs to it.
+                    if (i < p.length && p[i] == '?') i++
+                    continue
+                }
+                closedGroup = null
+                when (c) {
+                    '\\' -> {
+                        if (i + 1 < p.length && p[i + 1] == 'Q') {
+                            val end = p.indexOf("\\E", i + 2)
+                            i = if (end < 0) p.length else end + 2
+                        } else {
+                            i += 2
+                        }
+                    }
+                    '[' -> {
+                        // Skip the class: a `]` first (after an optional `^`) is literal; escapes and `[:name:]` inside.
+                        var j = i + 1
+                        if (j < p.length && p[j] == '^') j++
+                        if (j < p.length && p[j] == ']') j++
+                        while (j < p.length && p[j] != ']') {
+                            j += when {
+                                p[j] == '\\' -> 2
+                                p.startsWith("[:", j) -> p.indexOf(":]", j + 2).let { if (it < 0) 1 else it + 2 - j }
+                                else -> 1
+                            }
+                        }
+                        i = j + 1
+                    }
+                    '(' -> {
+                        val named = p.startsWith("(?P<", i) || p.startsWith("(?<", i)
+                        if (p.startsWith("(?", i) && !named) {
+                            // `(?flags)` only sets flags and opens no group; `(?flags:` and `(?:` open one.
+                            val close = p.indexOf(')', i)
+                            val colon = p.indexOf(':', i)
+                            if (close > 0 && (colon < 0 || close < colon)) {
+                                i = close + 1
+                                continue
+                            }
+                            stack.addLast(Frame())
+                            i = colon + 1
+                        } else if (named) {
+                            stack.addLast(Frame())
+                            i = p.indexOf('>', i).let { if (it < 0) p.length else it + 1 }
+                        } else {
+                            stack.addLast(Frame())
+                            i++
+                        }
+                    }
+                    ')' -> {
+                        if (stack.size > 1) {
+                            val group = stack.removeLast()
+                            if (group.repeats) stack.last().repeats = true
+                            closedGroup = group
+                        }
+                        i++
+                    }
+                    '|' -> {
+                        stack.last().alternates = true
+                        i++
+                    }
+                    else -> i++
+                }
+            }
+            return false
+        }
+
         /** Null when [goPattern] is null, empty, too long, cannot be translated, or does not compile: the pattern is then ignored. */
         fun compile(goPattern: String?): GoRegex? {
             if (goPattern.isNullOrEmpty() || goPattern.length > MAX_PATTERN_LENGTH) return null
             val java = translate(goPattern) ?: return null
+            if (hasNestedRepetition(goPattern)) return null
             return try {
                 GoRegex(Pattern.compile(java, Pattern.UNIX_LINES or Pattern.UNICODE_CASE))
             } catch (e: PatternSyntaxException) {
@@ -84,6 +262,8 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
             "xdigit" to "XDigit",
         )
 
+        private val LOOK_AROUNDS = listOf("(?=", "(?!", "(?<=", "(?<!", "(?>")
+
         /** A flag group such as `(?i)`, `(?sm:` or `(?-U)`. */
         private val FLAG_GROUP = Regex("""\(\?([a-zA-Z-]+)[:)]""")
 
@@ -105,7 +285,8 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
                     if (i + 1 >= p.length) return null
                     val n = p[i + 1]
                     when (n) {
-                        'C' -> return null
+                        // `\C` (any byte in Go), back-references and `\k<name>`: Go refuses the last two.
+                        'C', 'k', in '1'..'9' -> return null
                         'Q' -> {
                             // A literal run, the same in both engines.
                             val end = p.indexOf("\\E", i + 2)
@@ -172,7 +353,11 @@ internal class GoRegex private constructor(private val pattern: Pattern) {
                         }
                         classContentStart = i
                     }
-                    c == '(' && (p.startsWith("(?P<", i) || (p.startsWith("(?<", i) && !p.startsWith("(?<=", i) && !p.startsWith("(?<!", i))) -> {
+                    // Look-arounds and atomic groups: not RE2.
+                    c == '(' && LOOK_AROUNDS.any { p.startsWith(it, i) } -> return null
+                    // A possessive quantifier (`a*+`, `a{2}+`): not RE2. (Escapes were consumed above.)
+                    c == '+' && i > 0 && p[i - 1] in "*+?}" && (i < 2 || p[i - 2] != '\\') -> return null
+                    c == '(' && (p.startsWith("(?P<", i) || p.startsWith("(?<", i)) -> {
                         val close = p.indexOf('>', i)
                         if (close < 0) return null
                         out.append('(')

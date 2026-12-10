@@ -79,8 +79,12 @@ internal class FakeBridgeLoginApi : BridgeLoginApi {
     /** When set, startLogin() waits for it. */
     var startGate: CompletableDeferred<Unit>? = null
 
+    /** M15 audit: when set, cancelLogin() waits for it, like a bridge that is slow to end a process. */
+    var cancelGate: CompletableDeferred<Unit>? = null
+
     override suspend fun cancelLogin(bridgeUrl: String, loginProcessId: String): BridgeResult<Unit> {
         cancelCalls += loginProcessId
+        cancelGate?.await()
         return cancelBehaviour()
     }
 

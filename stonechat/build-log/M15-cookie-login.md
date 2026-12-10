@@ -1,6 +1,6 @@
 # M15 Cookie login
 
-Status: done, not merged: ready for audit, waiting for the owner (Neon audit first)
+Status: partial: Neon audit fixes in progress (3 of 13 done), not merged
 Date: 2026-12-10
 Branch and pull request: `m/15-cookie-login` (one branch and one pull request for M15a and M15b, see Decisions)
 Upstream base: Element X v26.11.1 (unchanged); branched from `stonechat` at `09f0bd58` (M14's squash merge)
@@ -81,6 +81,17 @@ Element files edited: none.
   - Is the regex handling safe: the translator, the 50 ms deadline, the length caps, a pattern valid in Go that means something else in Java? Can a translation, or a missing one, make a required field accept the wrong value?
   - Does the rig patch (`sed` of dummybridge, the local pages on `127.0.0.1:29330`) stay out of release builds and the shipped app?
 
+## Neon audit fixes
+
+The Neon audit stopped part way (the auditor ran out of usage). Its partial report is in the project files as `antigravity/M15-audit-report-neon.md`. Items 1 to 13 are to be fixed on this branch, plus the cheap nits 14 to 21.
+
+| Item | What | State |
+| :--- | :--- | :--- |
+| 1 | `GoRegex` could hang on a catastrophic pattern | Done. Patterns with nested repetition (`(a+)+`, `(a|aa)*`) and non-RE2 syntax (back-references, look-arounds, atomic groups, possessive quantifiers, `\C`) are refused at compile time. Each match runs on a daemon worker thread with a timeout; after two stuck matches the process stops using regexes for the rest of its life. Tests in `GoRegexTest` (13, run locally). |
+| 6 | Local and single-label names allowed in release | Done. `UrlPolicy` blocks single-label hosts and `localhost`, `.local`, `.internal`, `.intranet`, `.lan`, `.home`, `.corp`, `.localdomain`, `home.arpa`, `.test`, `.invalid` (new reason `LOCAL_NAME`), in debug too, except the rig's hosts in debug. Release-mode test in `UrlPolicyTest` (run locally). |
+| 12 | A retry could start before the bridge ended the old process | Done. `LoginRunner` waits for the old run to finish and for its cleanup (the bridge's cancel), five seconds at most, before it starts the new one. Two tests in `LoginRunnerWebTest`. Not run locally; CI runs them. |
+| 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, nits 14 to 21 | | Not started. Plan in Handoff. |
+
 ## For the next hand test
 
 When there is a phone (the comprehensive hand test after the audits):
@@ -94,8 +105,12 @@ When there is a phone (the comprehensive hand test after the audits):
 
 ## Handoff
 
-1. M15 is complete on `m/15-cookie-login`, PR 21 (draft), and waits for the owner. Do not merge. The owner's order (build plan, 2026-12-10): a Neon audit of M15, then the Neon fixes, then a Fable audit, then one comprehensive hand test, then A01, then M16. Each only when the owner says so.
-2. Audit findings are fixed on this branch and PR; re-run CI after each push and read the whole result, smoke included.
-3. The web view lives in `login/web/WebLoginController.kt`; isolation in `WebSessionScope.kt`; the pure logic (collector, URL policy, regex, scripts) has its own unit tests and is where most fixes should land.
-4. The emulator image reports its web view features in the smoke log's "web sign-in lines" section; profile mode runs only where `MULTI_PROFILE` is supported, and the CI emulator (API 33) does not support it, so CI covers the wipe mode only.
-5. The rig's bridge offers only cookie and local-storage sources: `extract_js`, `init_js`, headers, redirects, initial cookies and hidden mode are covered by unit tests only.
+1. M15 is on `m/15-cookie-login`, PR 21 (draft). Do not merge. The owner's order: Neon fixes (this work), then a Fable audit, then one comprehensive hand test, then A01, then M16. Each audit only when the owner says so.
+2. The previous chat was summarised part way through the Neon fixes and stopped under RULES 8. Continue the remaining items from the "Neon audit fixes" table; the report is `antigravity/M15-audit-report-neon.md` in the project files.
+3. Plan for 2 (profile mode): one fixed profile name (`stonechat-login`). At open, delete leftover `stonechat-login-*` profiles (Chromium refuses to delete a profile loaded in this process, so a failed delete falls back to a wipe), get-or-create the fixed profile and wipe it, waiting for the cookie removal, before ready; wipe it again at close. Store interface: `profileNames()`, `deleteProfile(name): Boolean`, `createProfile(name)`, `wipeProfile(name?, done)`. Update `WebSessionScopeTest`.
+4. Plan for 3 (wipe): `WebStorageCompat.deleteBrowsingData(webStorage, Runnable)` when `WebViewFeature.DELETE_BROWSING_DATA` is supported, else the old calls; `removeAllCookies` then `flush()`; for the default profile also clear http auth, form data and `GeolocationPermissions.clearAll()`. Note in Decisions that Element Call (hidden since M13b) shares the default profile on phones without profiles.
+5. Plan for 4, 5, 7, 8: initial cookie domain must be the login host or a parent of it and not a public suffix (OkHttp `topPrivateDomain()`), rig hosts in debug only, signature `initialCookie(cookie, loginHost, isDebug)`; header sources only from hosts inside the login site's registrable domain; cookie sources read `getCookie` for the cookie domain (default: login host) and the login URL, not the current page; `RedirectCapture` records only addresses `UrlPolicy` allows unless the source has its own `request_url_regex`. Update the collector tests that assert the old behaviour.
+6. Plan for 9, 10, 11, 13: check the message's `sourceOrigin` equals the login origin and pass it to `onLocalStorage`; override `onRenderProcessGone` (return true, mark failed, release the view); run `extract_js` without `eval` (expression in its own function, function bodies through `new Function`, call the result if it is a function) and update `WebScriptsTest`; clear the blocked notice on the next allowed page, except right after our own go-back.
+7. Nits: 15 web debugging only in debug builds; 16 cancel the file chooser with `onReceiveValue(null)` and return true; 17 length cap in `cleanWebValues`; 18 UPSTREAM.md M15 line; 19 wrap lines over 160 characters; 20 rig `cookies.html` timer to about 8 s; 21 make flow 17's page-text check mandatory. For controller coverage, move the navigation and message decisions out of `WebLoginController` into a pure object with tests.
+8. Behaviour changes to report to the owner when done: local names blocked; nested-repetition patterns refused; retry waits up to 5 s for the bridge; and, from the plan, cookie domain defaulting to the login host, header sources and redirect capture limited to the login site, fixed profile name.
+9. The web view lives in `login/web/WebLoginController.kt`; isolation in `WebSessionScope.kt`. The CI emulator (API 33) has no `MULTI_PROFILE`, so CI covers wipe mode only. The rig's bridge offers only cookie and local-storage sources.

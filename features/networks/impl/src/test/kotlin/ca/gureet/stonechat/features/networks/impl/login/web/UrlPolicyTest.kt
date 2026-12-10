@@ -118,4 +118,34 @@ class UrlPolicyTest {
         assertThat(UrlPolicy.isIpAddress("123.example.org")).isFalse()
         assertThat(UrlPolicy.isIpAddress("0xg")).isFalse()
     }
+
+    @Test
+    fun `M15 audit local names are refused in release and debug, except the rig's hosts in debug`() {
+        for (url in listOf(
+            "https://localhost/",
+            "https://localhost:8443/login",
+            "https://app.localhost/",
+            "https://intranet/",
+            "https://router.local/",
+            "https://login.corp.internal/",
+            "https://nas.lan/",
+            "https://printer.home.arpa/",
+            "https://router.home/",
+            "https://sso.corp/",
+            "https://box.localdomain/",
+            "https://site.test/",
+            "https://LOCALHOST./",
+        )) {
+            assertThat(release(url)).isEqualTo(Decision.Blocked(BlockReason.LOCAL_NAME))
+        }
+        assertThat(debug("https://router.local/")).isEqualTo(Decision.Blocked(BlockReason.LOCAL_NAME))
+        assertThat(debug("https://intranet/")).isEqualTo(Decision.Blocked(BlockReason.LOCAL_NAME))
+        // The rig's own hosts, in debug builds only.
+        assertThat(debug("https://localhost/")).isEqualTo(Decision.Allowed("localhost"))
+        assertThat(debug("http://localhost:29330/pages/cookies.html")).isEqualTo(Decision.Allowed("localhost"))
+        // Ordinary sites, including ones whose names merely contain a local word.
+        for (host in listOf("www.example.org", "local.example.org", "internal-login.example.com", "example.co.uk", "localhost.example.org")) {
+            assertThat(release("https://$host/")).isEqualTo(Decision.Allowed(host))
+        }
+    }
 }

@@ -30,9 +30,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 private const val TAG = "StonechatBridges"
+
+/** M15 audit: how long a new run waits for the bridge to end the previous run's process. */
+private const val CLEANUP_WAIT_MS = 5_000L
 
 /** Where a login is. Holds the login's secrets (QR data, codes, typed answers) only in memory; see [LoginStep.DisplayAndWait]. */
 internal sealed interface LoginProgress {
@@ -276,13 +280,27 @@ internal class LoginRunner(
 
     private fun launchRun(flowId: String, existingLoginId: String?, restarted: Boolean) {
         // Stopping the previous run ends its login process (see run()).
-        job?.cancel()
+        val previous = job ?: stoppedJob
+        stoppedJob = null
+        previous?.cancel()
         formAnswer = null
         webAnswer = null
         lastStart = flowId to existingLoginId
         progress.value = LoginProgress.Starting
-        job = scope.launch { run(flowId, existingLoginId, restarted) }
+        job = scope.launch {
+            // M15 audit (Neon 12): the bridge has ended the old process before the new one starts. The old run's
+            // `finally` starts that call; wait for it, but not for ever (a bridge that does not answer).
+            previous?.join()
+            lastCleanup?.let { cleanup -> withTimeoutOrNull(CLEANUP_WAIT_MS) { cleanup.join() } }
+            run(flowId, existingLoginId, restarted)
+        }
     }
+
+    /** The newest call that ends a login process on the bridge, so a new run can wait for it. */
+    private var lastCleanup: Job? = null
+
+    /** The run [abandon] stopped, whose `finally` may not have run yet. */
+    private var stoppedJob: Job? = null
 
     /**
      * Sends the form on screen. Taken only while a form is shown and not already being sent, and only when every
@@ -330,6 +348,7 @@ internal class LoginRunner(
      */
     fun abandon() {
         job?.cancel()
+        if (job != null) stoppedJob = job
         job = null
         formAnswer = null
         webAnswer = null
@@ -338,7 +357,7 @@ internal class LoginRunner(
     }
 
     private fun endProcess(processId: String) {
-        cleanupScope.launch {
+        lastCleanup = cleanupScope.launch {
             withContext(NonCancellable) {
                 val ok = try {
                     api.cancelLogin(bridgeUrl, processId) is BridgeResult.Success

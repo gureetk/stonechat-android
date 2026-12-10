@@ -16,8 +16,8 @@ class GoRegexTest {
         assertThat(GoRegex.translate("(?P<user_id>[0-9]+)/(?<name>x)")).isEqualTo("([0-9]+)/(x)")
         // Java refuses an underscore in a group name; the plain group compiles.
         assertThat(GoRegex.compile("(?P<user_id>[0-9]+)")!!.matches("id 123")).isTrue()
-        // Look-behinds are not named groups.
-        assertThat(GoRegex.translate("(?<=a)b(?<!c)")).isEqualTo("(?<=a)b(?<!c)")
+        // Look-behinds are not named groups, and not RE2 either: refused (M15 audit).
+        assertThat(GoRegex.translate("(?<=a)b(?<!c)")).isNull()
     }
 
     @Test
@@ -80,18 +80,75 @@ class GoRegexTest {
     }
 
     @Test
-    fun `a catastrophic pattern gives up instead of hanging`() {
-        for (pattern in listOf("(a+)+$", "(a*)*b", "(x+x+)+y")) {
-            val regex = GoRegex.compile(pattern)!!
-            val text = if (pattern.startsWith("(x")) "x".repeat(2_000) else "a".repeat(2_000) + "!"
-            val started = System.nanoTime()
-            val result = regex.match(text)
-            val tookMs = (System.nanoTime() - started) / 1_000_000
-            assertThat(result).isNotEqualTo(GoRegex.Match.YES)
-            // 50 ms deadline; a generous margin for a slow CI runner.
-            assertThat(tookMs).isLessThan(2_000)
+    fun `M15 audit catastrophic shapes are refused when the pattern comes in`() {
+        for (pattern in listOf("(a+)+$", "(a*)*b", "(x+x+)+y", "(a|aa)*c", "(a?){20}a", "((ab)*c)+", "(?:[a-z]+\\.)+com", "(?P<x>a+)+")) {
+            assertThat(GoRegex.hasNestedRepetition(pattern)).isTrue()
+            assertThat(GoRegex.compile(pattern)).isNull()
         }
-        assertThat(GoRegex.compile("(x+x+)+y")!!.match("x".repeat(2_000))).isEqualTo(GoRegex.Match.GAVE_UP)
+        // Repetition that is not nested, or a group repeated at most once, is fine.
+        for (pattern in listOf("^[0-9]+:[A-Za-z0-9_-]+$", "^https://(www\\.)?example\\.org/", "(ab)+", "(a|b)?c", "a{2,5}b*", "[(a+)+]x", "\\(a+\\)+",
+            "(?i)c_user", "(?:abc){3}", "\\Q(a+)+\\E")) {
+            assertThat(GoRegex.hasNestedRepetition(pattern)).isFalse()
+            assertThat(GoRegex.compile(pattern)).isNotNull()
+        }
+    }
+
+    @Test
+    fun `M15 audit syntax RE2 does not have is refused`() {
+        for (pattern in listOf("(a)\\1", "(?<n>a)\\k<n>", "a(?=b)", "a(?!b)", "(?<=a)b", "(?<!a)b", "(?>a+)b", "a*+b", "a++", "a?+", "a{2}+")) {
+            assertThat(GoRegex.compile(pattern)).isNull()
+        }
+        // An escaped quantifier followed by `+` is a literal repeated: fine.
+        assertThat(GoRegex.compile("\\*+")!!.matches("**")).isTrue()
+    }
+
+    @Test
+    fun `M15 audit a match that runs too long is abandoned on its thread, and its pattern is not run again`() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = System.nanoTime()
+        val result = GoRegex.runWithTimeout(50) { release.awaitIgnoringInterrupts() }
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertThat(result).isEqualTo(GoRegex.Match.GAVE_UP)
+        assertThat(tookMs).isLessThan(1_000)
+        assertThat(GoRegex.stuckMatches()).isEqualTo(1)
+        release.countDown()
+        waitFor { GoRegex.stuckMatches() == 0 }
+        // A quick match on the thread answers normally.
+        assertThat(GoRegex.runWithTimeout(1_000) { true }).isEqualTo(GoRegex.Match.YES)
+        assertThat(GoRegex.runWithTimeout(1_000) { false }).isEqualTo(GoRegex.Match.NO)
+        assertThat(GoRegex.runWithTimeout(1_000) { throw StackOverflowError() }).isEqualTo(GoRegex.Match.GAVE_UP)
+    }
+
+    @Test
+    fun `M15 audit no more than two abandoned matches run at once`() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        repeat(GoRegex.MAX_STUCK_MATCHES) {
+            assertThat(GoRegex.runWithTimeout(20) { release.awaitIgnoringInterrupts() }).isEqualTo(GoRegex.Match.GAVE_UP)
+        }
+        var ran = false
+        assertThat(GoRegex.runWithTimeout(1_000) { ran = true; true }).isEqualTo(GoRegex.Match.GAVE_UP)
+        assertThat(ran).isFalse()
+        release.countDown()
+        waitFor { GoRegex.stuckMatches() == 0 }
+        assertThat(GoRegex.runWithTimeout(1_000) { true }).isEqualTo(GoRegex.Match.YES)
+    }
+
+    /** Like a native matcher (ICU on Android), which an interrupt does not stop. */
+    private fun java.util.concurrent.CountDownLatch.awaitIgnoringInterrupts(): Boolean {
+        while (true) {
+            try {
+                await()
+                return true
+            } catch (e: InterruptedException) {
+                // Keep running, as a stuck match would.
+            }
+        }
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        val until = System.nanoTime() + 5_000_000_000L
+        while (!condition() && System.nanoTime() < until) Thread.sleep(10)
+        assertThat(condition()).isTrue()
     }
 
     @Test

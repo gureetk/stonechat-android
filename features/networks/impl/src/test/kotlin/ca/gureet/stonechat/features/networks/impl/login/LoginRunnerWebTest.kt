@@ -197,4 +197,41 @@ class LoginRunnerWebTest {
         assertThat(withSecrets.toString()).doesNotContain("secret-script")
         assertThat(LoginProgress.NeedsWeb(withSecrets).toString()).doesNotContain("secret-script")
     }
+
+    @Test
+    fun `M15 audit a retry starts the new process only after the bridge has ended the old one`() = runTest {
+        api.startResults += BridgeResult.Success(webStep.copy(hidden = true))
+        api.startResults += BridgeResult.Success(webStep.copy(hidden = true, loginId = "process-2"))
+        val runner = aRunner()
+        runner.start("cookies", null)
+        runCurrent()
+        assertThat(runner.state.value).isInstanceOf(LoginProgress.NeedsWeb::class.java)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.cancelGate = gate
+        runner.retry()
+        runCurrent()
+        assertThat(api.cancelCalls).containsExactly("process-1")
+        assertThat(api.startCalls).hasSize(1)
+        gate.complete(Unit)
+        runCurrent()
+        assertThat(api.startCalls).hasSize(2)
+        assertThat((runner.state.value as LoginProgress.NeedsWeb).step.loginId).isEqualTo("process-2")
+    }
+
+    @Test
+    fun `M15 audit a bridge that never ends the old process delays the retry by five seconds at most`() = runTest {
+        api.startResults += BridgeResult.Success(webStep)
+        api.startResults += BridgeResult.Success(webStep.copy(loginId = "process-2"))
+        val runner = aRunner()
+        runner.start("cookies", null)
+        runCurrent()
+        api.cancelGate = kotlinx.coroutines.CompletableDeferred()
+        runner.retry()
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertThat(api.startCalls).hasSize(1)
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertThat(api.startCalls).hasSize(2)
+    }
 }
