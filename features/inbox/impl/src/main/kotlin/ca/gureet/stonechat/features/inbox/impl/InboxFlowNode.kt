@@ -9,6 +9,7 @@ package ca.gureet.stonechat.features.inbox.impl
 
 import android.os.Parcelable
 import ca.gureet.stonechat.features.inbox.impl.requests.RequestsNode
+import ca.gureet.stonechat.features.push.api.PushEntryPoint
 import ca.gureet.stonechat.features.networks.api.FirstRunPrompt
 import ca.gureet.stonechat.features.networks.api.NetworksEntryPoint
 import androidx.compose.runtime.Composable
@@ -82,6 +83,8 @@ class InboxFlowNode(
     // M9: "Choose your networks", opened once on first run and from the empty inbox's button.
     private val networksEntryPoint: NetworksEntryPoint,
     private val firstRunPrompt: FirstRunPrompt,
+    // M14: "Set up notifications", opened from the push banner.
+    private val pushEntryPoint: PushEntryPoint,
 ) : BaseFlowNode<InboxFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Root,
@@ -131,6 +134,10 @@ class InboxFlowNode(
         /** M9: "Choose your networks". */
         @Parcelize
         data object FirstRun : NavTarget
+
+        /** M14: "Set up notifications". */
+        @Parcelize
+        data object PushSetup : NavTarget
 
         /** M8b: Element's "choose new owners" step, before leaving a room the user is the last owner of. */
         @Parcelize
@@ -206,6 +213,11 @@ class InboxFlowNode(
                 },
                 onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
                 onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
+                onSetUpPushClick = {
+                    if (backstack.elements.value.activeElement != NavTarget.PushSetup) {
+                        backstack.push(NavTarget.PushSetup)
+                    }
+                },
                 modifier = modifier,
                 leaveRoomView = {
                     leaveRoomRenderer.Render(
@@ -243,6 +255,7 @@ class InboxFlowNode(
                 }
                 networksEntryPoint.createFirstRunNode(this, buildContext, firstRunCallback)
             }
+            NavTarget.PushSetup -> pushEntryPoint.createSetupNode(this, buildContext)
             // As HomeFlowNode: the room is joined (the user owns it), so loading it here does not wait on the network.
             is NavTarget.SelectNewOwnersWhenLeavingRoom -> {
                 val room = runBlocking { matrixClient.getJoinedRoom(navTarget.roomId) } ?: error("Room ${navTarget.roomId} not found")

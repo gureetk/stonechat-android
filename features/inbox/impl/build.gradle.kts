@@ -23,6 +23,8 @@ dependencies {
     api(projects.features.inbox.api)
     // M7: badges, chips and hidden bridge rooms come from the networks module's RoomOrigins and BridgeRegistry.
     implementation(projects.features.networks.api)
+    // M14: the push banner reads the push status.
+    implementation(projects.features.push.api)
     implementation(projects.features.home.api)
     implementation(projects.features.invite.api)
     // M8b: the sheet's Leave item uses Element's leave dialogs, and its "choose new owners" step.
@@ -53,6 +55,7 @@ dependencies {
     testCommonDependencies(libs)
     testImplementation(projects.features.invite.test)
     testImplementation(projects.features.networks.test)
+    testImplementation(projects.features.push.test)
     testImplementation(projects.libraries.dateformatter.test)
     testImplementation(projects.libraries.eventformatter.test)
     testImplementation(projects.libraries.indicator.test)

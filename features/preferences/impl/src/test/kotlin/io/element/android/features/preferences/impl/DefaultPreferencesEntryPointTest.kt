@@ -11,6 +11,7 @@ package io.element.android.features.preferences.impl
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import ca.gureet.stonechat.features.appearance.test.FakeAppearanceEntryPoint
 import ca.gureet.stonechat.features.privacy.test.FakePrivacyEntryPoint
+import ca.gureet.stonechat.features.push.test.FakePushEntryPoint
 import ca.gureet.stonechat.features.networks.test.FakeNetworksEntryPoint
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.testing.junit4.util.MainDispatcherRule
@@ -58,6 +59,8 @@ class DefaultPreferencesEntryPointTest {
                 appearanceEntryPoint = FakeAppearanceEntryPoint(),
                 // STONECHAT (M13b): the Privacy and security entry.
                 privacyEntryPoint = FakePrivacyEntryPoint(),
+                // STONECHAT (M14): "Set up notifications".
+                pushEntryPoint = FakePushEntryPoint(),
             )
         }
         val callback = object : PreferencesEntryPoint.Callback {

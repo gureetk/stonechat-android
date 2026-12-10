@@ -10,6 +10,7 @@
 
 package io.element.android.appnav.loggedin
 
+import ca.gureet.stonechat.features.push.test.FakePushStatusRecorder
 import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.CryptoSessionStateChange
@@ -51,6 +52,7 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -146,6 +148,8 @@ class LoggedInPresenterTest {
             networkMonitor = networkMonitor,
             localNetworkPermissionAdvisor = FakeLocalNetworkPermissionAdvisor(),
             permissionsPresenterFactory = FakePermissionsPresenterFactory(),
+            // STONECHAT (M14): the push status recorder.
+            pushStatusRecorder = FakePushStatusRecorder(),
         ).test {
             encryptionService.emitRecoveryState(RecoveryState.UNKNOWN)
             encryptionService.emitRecoveryState(RecoveryState.INCOMPLETE)
@@ -203,6 +207,48 @@ class LoggedInPresenterTest {
             assertThat(finalState.pusherRegistrationState.isSuccess()).isTrue()
             lambda.assertions()
                 .isCalledOnce()
+        }
+    }
+
+    // STONECHAT (M14): the registration result is handed to the push status, not to a dialog.
+    @Test
+    fun `present - the registration result is recorded for the push status`() = runTest {
+        val recorder = FakePushStatusRecorder()
+        createLoggedInPresenter(
+            pushService = createFakePushService(
+                ensurePusherIsRegisteredResult = lambdaRecorder<Result<Unit>> { Result.failure(AN_EXCEPTION) },
+            ),
+            sessionVerificationService = FakeSessionVerificationService(
+                initialSessionVerifiedStatus = SessionVerifiedStatus.Verified
+            ),
+            pushStatusRecorder = recorder,
+        ).test {
+            awaitFirstItem()
+            assertThat(recorder.results).hasSize(1)
+            assertThat(recorder.results.single().exceptionOrNull()).isEqualTo(AN_EXCEPTION)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // STONECHAT (M14): with several push apps installed and none chosen, nothing is registered.
+    @Test
+    fun `present - nothing is registered while the user has to choose a push app`() = runTest {
+        val lambda = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        createLoggedInPresenter(
+            pushService = createFakePushService(
+                ensurePusherIsRegisteredResult = lambda,
+            ),
+            sessionVerificationService = FakeSessionVerificationService(
+                initialSessionVerifiedStatus = SessionVerifiedStatus.Verified
+            ),
+            pushStatusRecorder = FakePushStatusRecorder(holdForDistributorChoice = true),
+        ).test {
+            awaitItem()
+            // A registration would change pusherRegistrationState and produce a second state; none comes.
+            delay(1_000)
+            expectNoEvents()
+            lambda.assertions().isNeverCalled()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -376,6 +422,7 @@ class LoggedInPresenterTest {
             accountManagementUrlResult = { Result.success(null) },
         ),
         networkMonitor: FakeNetworkMonitor = FakeNetworkMonitor(),
+        pushStatusRecorder: FakePushStatusRecorder = FakePushStatusRecorder(),
     ): LoggedInPresenter {
         return LoggedInPresenter(
             matrixClient = matrixClient,
@@ -387,6 +434,8 @@ class LoggedInPresenterTest {
             networkMonitor = networkMonitor,
             localNetworkPermissionAdvisor = FakeLocalNetworkPermissionAdvisor(),
             permissionsPresenterFactory = FakePermissionsPresenterFactory(),
+            // STONECHAT (M14): the push status recorder.
+            pushStatusRecorder = pushStatusRecorder,
         )
     }
 }

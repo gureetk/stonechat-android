@@ -9,6 +9,8 @@ package ca.gureet.stonechat.features.settings
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import ca.gureet.stonechat.features.networks.api.NetworksCount
+import ca.gureet.stonechat.features.push.api.GatewayKind
+import ca.gureet.stonechat.features.push.api.PushStatus
 import io.element.android.compound.theme.Theme
 import io.element.android.features.preferences.impl.account.aPreferencesAccountState
 import io.element.android.features.preferences.impl.root.PreferencesRootState
@@ -42,6 +44,8 @@ class StonechatSettingsPreviewProvider : PreviewParameterProvider<StonechatSetti
             ),
             // 3: the registry has not answered yet; System theme.
             aStonechatSettingsPreview(networks = null, theme = Theme.System),
+            // 4 (M14): notifications not set up.
+            aStonechatSettingsPreview(pushStatus = PushStatus.NotSetUp),
         )
 }
 
@@ -53,6 +57,7 @@ fun aStonechatSettingsPreview(
     networks: NetworksCount? = NetworksCount(connected = 3, needsAttention = 1),
     theme: Theme = Theme.Dark,
     isGraphiteIcon: Boolean = false,
+    pushStatus: PushStatus = PushStatus.Active("ntfy", GatewayKind.Own("ntfy.example.org")),
 ) = StonechatSettingsPreview(
     root = aPreferencesRootState(
         myUser = user,
@@ -69,5 +74,6 @@ fun aStonechatSettingsPreview(
         networks = networks,
         theme = theme,
         isGraphiteIcon = isGraphiteIcon,
+        pushStatus = pushStatus,
     ),
 )

@@ -7,6 +7,7 @@
 
 package ca.gureet.stonechat.features.inbox.impl.model
 
+import ca.gureet.stonechat.features.push.api.PushBanner
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 
 /**
@@ -27,7 +28,19 @@ enum class InboxBanner {
     FULL_SCREEN_INTENT,
 
     BATTERY_OPTIMIZATION,
+
+    /** M14: "Notifications are not set up", with "Set up". After the recovery banners, before the full-screen-intent one. */
+    PUSH_NOT_SET_UP,
+
+    /** M14: "Notifications are off" (the permission). */
+    PUSH_NOTIFICATIONS_OFF,
+
+    /** M14: "Your notification app is gone" (the distributor was uninstalled). */
+    PUSH_DISTRIBUTOR_GONE,
     ;
+
+    /** M14: the push banners open the "Set up notifications" screen. */
+    val isPush: Boolean get() = this == PUSH_NOT_SET_UP || this == PUSH_NOTIFICATIONS_OFF || this == PUSH_DISTRIBUTOR_GONE
 
     /** Dismissing a security banner lasts for the session; the permission banners keep their own dismissal (Element's). */
     val isDismissible: Boolean get() = this != OFFLINE
@@ -45,6 +58,8 @@ object InboxBanners {
         securityBannerDismissed: Boolean,
         showFullScreenIntentBanner: Boolean,
         showBatteryOptimizationBanner: Boolean,
+        // M14: the push status's banner, already null when dismissed for this session or after "Not now".
+        pushBanner: PushBanner? = null,
     ): InboxBanner? {
         if (!isOnline) return InboxBanner.OFFLINE
         if (!securityBannerDismissed) {
@@ -55,6 +70,12 @@ object InboxBanners {
                 RecoveryState.UNKNOWN,
                 RecoveryState.ENABLED -> Unit
             }
+        }
+        when (pushBanner) {
+            PushBanner.NotSetUp -> return InboxBanner.PUSH_NOT_SET_UP
+            PushBanner.NotificationsOff -> return InboxBanner.PUSH_NOTIFICATIONS_OFF
+            PushBanner.DistributorGone -> return InboxBanner.PUSH_DISTRIBUTOR_GONE
+            null -> Unit
         }
         if (showFullScreenIntentBanner) return InboxBanner.FULL_SCREEN_INTENT
         if (showBatteryOptimizationBanner) return InboxBanner.BATTERY_OPTIMIZATION

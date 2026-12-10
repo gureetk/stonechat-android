@@ -34,8 +34,10 @@ class DynamicHttpLoggingInterceptor(
         val logLevel = runBlocking { appPreferencesStore.getTracingLogLevelFlow().first() }
         // If the request body is binary, we log only the headers to avoid logging binary data
         val isBinaryBody = chain.request().headers["Content-Type"] == MimeTypes.OctetStream
+        // STONECHAT (M14 audit S3): a push gateway request and its answer carry the UnifiedPush endpoint (a secret); headers only.
+        val isPushGatewayRequest = chain.request().url.encodedPath.endsWith("/_matrix/push/v1/notify")
         loggingInterceptor.level = when {
-            logLevel >= LogLevel.DEBUG -> if (isBinaryBody) Level.HEADERS else Level.BODY
+            logLevel >= LogLevel.DEBUG -> if (isBinaryBody || isPushGatewayRequest) Level.HEADERS else Level.BODY
             else -> Level.NONE
         }
         return loggingInterceptor.intercept(chain)

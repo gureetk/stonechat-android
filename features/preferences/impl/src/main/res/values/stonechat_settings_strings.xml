@@ -16,6 +16,10 @@
         <item quantity="other">%1$d connected, %2$d need attention</item>
     </plurals>
     <string name="stonechat_settings_notifications">Notifications</string>
+    <!-- M14: the Notifications row's second line. -->
+    <string name="stonechat_settings_notifications_active">Delivered by %1$s (UnifiedPush)</string>
+    <string name="stonechat_settings_notifications_not_set_up">Not set up</string>
+    <string name="stonechat_settings_notifications_problem">Problem</string>
     <string name="stonechat_settings_appearance">Appearance</string>
     <string name="stonechat_settings_appearance_dark_coral">Dark theme, coral icon</string>
     <string name="stonechat_settings_appearance_dark_graphite">Dark theme, graphite icon</string>

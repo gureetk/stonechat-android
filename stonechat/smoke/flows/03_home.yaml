@@ -12,10 +12,6 @@ appId: ca.gureet.stonechat.debug
 - tapOn:
     text: "Wait"
     optional: true
-# The push error dialog (no UnifiedPush distributor) may still be up.
-- tapOn:
-    id: "dialog-positive"
-    optional: true
 # The app itself can show "isn't responding" at any point here: Element sets up its notification channels
 # with runBlocking on the main thread, which a slow emulator turns into an ANR (M4 run 6). Tap "Wait" each
 # time it shows, up to five times, then require the expected screen.
@@ -34,6 +30,8 @@ appId: ca.gureet.stonechat.debug
           timeout: 120000
 - assertVisible:
     id: "stonechat-inbox-search"
+# M14: Element's push error dialog is gone (the push status shows in the inbox banner and Settings instead).
+- assertNotVisible: "No distributors available"
 - takeScreenshot: build/maestro/030-Inbox
 # The list replaces the placeholder rows once the first page has arrived.
 - extendedWaitUntil:

@@ -24,6 +24,8 @@ import ca.gureet.stonechat.features.inbox.impl.datasource.InboxRequestsDataSourc
 import ca.gureet.stonechat.features.inbox.impl.datasource.toInboxNetwork
 import ca.gureet.stonechat.features.inbox.impl.model.InboxBanner
 import ca.gureet.stonechat.features.inbox.impl.model.InboxBanners
+import ca.gureet.stonechat.features.push.api.PushBanner
+import ca.gureet.stonechat.features.push.api.PushStatusService
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChip
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChipSelection
 import ca.gureet.stonechat.features.inbox.impl.model.InboxChips
@@ -79,6 +81,8 @@ class InboxPresenter(
     private val searchPresenter: InboxSearchPresenter,
     private val roomActions: InboxRoomActions,
     private val leaveRoomPresenter: Presenter<LeaveRoomState>,
+    // M14: the push banner.
+    private val pushStatusService: PushStatusService,
 ) : Presenter<InboxState> {
     @Composable
     override fun present(): InboxState {
@@ -160,12 +164,16 @@ class InboxPresenter(
         var securityBannerDismissed by rememberSaveable { mutableStateOf(false) }
         val fullScreenIntentPermissionsState = fullScreenIntentPermissionsPresenter.present()
         val batteryOptimizationState = batteryOptimizationPresenter.present()
+        // M14: closing the push banner lasts for the session, as the recovery banners' does. "Not now" is the push status's.
+        val pushBanner by remember { pushStatusService.banner }.collectAsState(initial = null as PushBanner?)
+        var pushBannerDismissed by rememberSaveable { mutableStateOf(false) }
         val banner = InboxBanners.pick(
             isOnline = isOnline,
             recoveryState = recoveryState,
             securityBannerDismissed = securityBannerDismissed,
             showFullScreenIntentBanner = fullScreenIntentPermissionsState.shouldDisplayBanner,
             showBatteryOptimizationBanner = batteryOptimizationState.shouldDisplayBanner,
+            pushBanner = pushBanner.takeUnless { pushBannerDismissed },
         )
 
         // M7: the long-press sheet. M8a: also from the favourites grid.
@@ -241,6 +249,9 @@ class InboxPresenter(
                         }
                         InboxBanner.FULL_SCREEN_INTENT -> fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.Dismiss)
                         InboxBanner.BATTERY_OPTIMIZATION -> batteryOptimizationState.eventSink(BatteryOptimizationEvent.Dismiss)
+                        InboxBanner.PUSH_NOT_SET_UP,
+                        InboxBanner.PUSH_NOTIFICATIONS_OFF,
+                        InboxBanner.PUSH_DISTRIBUTOR_GONE -> pushBannerDismissed = true
                     }
                 }
                 is InboxEvent.BannerAction -> when (event.banner) {
@@ -249,7 +260,11 @@ class InboxPresenter(
                     // The recovery banners navigate from the view; the offline banner has no button.
                     InboxBanner.OFFLINE,
                     InboxBanner.CONFIRM_RECOVERY_KEY,
-                    InboxBanner.SET_UP_RECOVERY -> Unit
+                    InboxBanner.SET_UP_RECOVERY,
+                    // M14: the push banners open the setup screen from the view.
+                    InboxBanner.PUSH_NOT_SET_UP,
+                    InboxBanner.PUSH_NOTIFICATIONS_OFF,
+                    InboxBanner.PUSH_DISTRIBUTOR_GONE -> Unit
                 }
                 is InboxEvent.MarkAsRead -> {
                     menuRoomId = null

@@ -49,6 +49,8 @@ dependencies {
     implementation(projects.features.preferences.impl)
     implementation(projects.features.privacy.impl)
     implementation(projects.features.lockscreen.impl)
+    // M14: "Set up notifications" and the Delivery card.
+    implementation(projects.features.push.impl)
 
     testImplementation(libs.test.junit)
     testImplementation(libs.test.parameter.injector)

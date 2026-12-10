@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 gureet
+
+  SPDX-License-Identifier: AGPL-3.0-only
+  Please see LICENSE files in the repository root for full details.
+-->
+<!-- M14: Stonechat's own strings for notifications through ntfy. The owner may reword them. -->
+<resources>
+    <!-- The "Set up notifications" screen -->
+    <string name="stonechat_push_setup_title">Set up notifications</string>
+    <string name="stonechat_push_setup_intro">Stonechat has no Google services, so notifications arrive through a small app on your phone. We recommend ntfy. Only room and message IDs pass through it, never the messages themselves.</string>
+    <string name="stonechat_push_setup_allow_title">Allow notifications</string>
+    <string name="stonechat_push_setup_allow_description">Android needs your permission to show them.</string>
+    <string name="stonechat_push_setup_allow_action">Allow</string>
+    <string name="stonechat_push_setup_install_title">Install ntfy</string>
+    <string name="stonechat_push_setup_install_description">A free app that receives notifications for Stonechat.</string>
+    <string name="stonechat_push_setup_install_action">Get ntfy</string>
+    <string name="stonechat_push_setup_installed_ntfy">ntfy is installed</string>
+    <string name="stonechat_push_setup_installed_other">%1$s is installed</string>
+    <string name="stonechat_push_setup_server_title">Use your own server</string>
+    <string name="stonechat_push_setup_server_description">To use your own ntfy server, set it in ntfy (Settings, then Default server) before you come back to Stonechat. Otherwise ntfy.sh is used.</string>
+    <string name="stonechat_push_setup_server_using">Using %1$s.</string>
+    <string name="stonechat_push_setup_server_move">Using %1$s, ntfy\'s public server. To move to your own: in ntfy, set Settings, then Default server, delete Stonechat\'s subscription, then tap Check again.</string>
+    <string name="stonechat_push_setup_choose_title">Choose a notification app</string>
+    <string name="stonechat_push_setup_choose_description">Several apps on this phone can deliver notifications. Choose the one Stonechat should use.</string>
+    <string name="stonechat_push_setup_open_action">Open ntfy</string>
+    <string name="stonechat_push_setup_open_other_action">Open %1$s</string>
+    <string name="stonechat_push_setup_test_title">Send a test</string>
+    <string name="stonechat_push_setup_test_description">Checks the path from the push server to this phone.</string>
+    <string name="stonechat_push_test_action">Send test notification</string>
+    <string name="stonechat_push_check_again">Check again</string>
+    <string name="stonechat_push_not_now">Not now</string>
+
+    <!-- The test result -->
+    <string name="stonechat_push_test_running">Sending…</string>
+    <string name="stonechat_push_test_arrived">Arrived in %1$s seconds.</string>
+    <string name="stonechat_push_test_nothing">Nothing arrived.</string>
+    <string name="stonechat_push_test_failed">The test could not be sent.</string>
+    <string name="stonechat_push_test_scope">This proves the push server, the app and Stonechat. It does not prove that your homeserver reaches the push server.</string>
+
+    <!-- The status, in the Delivery card and the Settings row -->
+    <string name="stonechat_push_delivery_title">Delivery</string>
+    <string name="stonechat_push_status_active">Delivered by %1$s (UnifiedPush)</string>
+    <string name="stonechat_push_status_not_set_up">Not set up</string>
+    <string name="stonechat_push_status_registering">Setting up…</string>
+    <string name="stonechat_push_status_problem">Problem</string>
+    <string name="stonechat_push_gateway_own">Through %1$s</string>
+    <string name="stonechat_push_gateway_ntfy_public">Through %1$s, ntfy\'s public server</string>
+    <string name="stonechat_push_gateway_public">Through the public gateway, %1$s</string>
+    <string name="stonechat_push_problem_not_verified">Verify this device first. Notifications start once it is verified.</string>
+    <string name="stonechat_push_problem_permission">Notifications are off for Stonechat in Android\'s settings.</string>
+    <string name="stonechat_push_problem_distributor_removed">The app that delivered notifications is not installed any more.</string>
+    <string name="stonechat_push_problem_homeserver">Your homeserver refused to send notifications to this phone.</string>
+    <string name="stonechat_push_problem_gateway_unreachable">Your push server could not be reached, and the public gateway is turned off.</string>
+    <string name="stonechat_push_problem_no_own_gateway">Your push server has no Matrix gateway. Turn off \"Never use the public gateway\", or turn on the gateway in your ntfy server\'s settings.</string>
+    <string name="stonechat_push_problem_unknown">Notifications could not be set up.</string>
+    <string name="stonechat_push_problem_earlier_pusher">Stonechat could not remove its earlier registration, so notifications may still go through the public gateway. It tries again at the next start, or tap Check again.</string>
+    <string name="stonechat_push_set_up_action">Set up</string>
+    <string name="stonechat_push_only_own_title">Never use the public gateway</string>
+    <string name="stonechat_push_only_own_description">Refuse the public UnifiedPush gateway. If your push server has no Matrix gateway of its own, notifications stop instead.</string>
+    <string name="stonechat_push_battery_advice">Android may stop %1$s from running in the background. Open %1$s and follow its battery advice.</string>
+</resources>

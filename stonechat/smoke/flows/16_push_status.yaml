@@ -1,0 +1,95 @@
+# Copyright (c) 2026 gureet
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+# Please see LICENSE files in the repository root for full details.
+
+# M14, as smoker, after 10_row_actions: the emulator has no UnifiedPush distributor, so the push status is "Not set up".
+# The inbox shows "Notifications are not set up" only once the recovery banner is closed (it comes after the recovery
+# banners), Settings > Notifications shows the Delivery card with "Not set up", its "Set up" opens "Set up notifications"
+# with its four rows ("Get ntfy" is there but not tapped: it would leave the app), "Not now" goes back, and the banner is
+# gone for good. Element's "No distributors available" dialog is never seen.
+# Texts are Stonechat's own (features/push/impl and features/inbox/impl stonechat_*_strings.xml).
+appId: ca.gureet.stonechat.debug
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 60000
+- runFlow: lib/to_top.yaml
+- assertNotVisible: "No distributors available"
+# While a recovery banner is at the top, the push banner waits; closing it (for this session) lets the push banner show.
+- runFlow:
+    when:
+      visible: "Set up recovery|Confirm your recovery key"
+    commands:
+      - assertNotVisible: "Notifications are not set up"
+      - tapOn:
+          text: "Close"
+          childOf:
+            id: "stonechat-inbox-banner"
+- extendedWaitUntil:
+    visible: "Notifications are not set up"
+    timeout: 60000
+- takeScreenshot: build/maestro/160-PushBanner
+# Settings: the Notifications row says "Not set up".
+- tapOn:
+    id: "home_screen-settings"
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-settings-notifications"
+    timeout: 20000
+- assertVisible: "Not set up"
+- tapOn:
+    id: "stonechat-settings-notifications"
+# The Delivery card at the top of Element's Notifications screen.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-push-card"
+    timeout: 30000
+- assertVisible: "Delivery"
+- assertVisible: "Not set up"
+- assertVisible: "Never use the public gateway"
+- takeScreenshot: build/maestro/161-DeliveryCard
+- tapOn:
+    id: "stonechat-push-setup-open"
+# "Set up notifications": the four rows. The permission was granted by the harness, so "Allow" is not offered.
+- extendedWaitUntil:
+    visible: "Set up notifications"
+    timeout: 20000
+- assertVisible: "Allow notifications"
+- assertVisible: "Install ntfy"
+- assertVisible:
+    id: "stonechat-push-get"
+- assertVisible: "Use your own server"
+- takeScreenshot: build/maestro/162-PushSetup
+- scrollUntilVisible:
+    element:
+      id: "stonechat-push-notnow"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Send a test"
+- assertVisible:
+    id: "stonechat-push-checkagain"
+- tapOn:
+    id: "stonechat-push-notnow"
+# Back on the Notifications screen, then Settings, then the inbox: the banner is gone.
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-push-card"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-settings-notifications"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "stonechat-inbox-list"
+    timeout: 30000
+- runFlow: lib/to_top.yaml
+- assertNotVisible: "Notifications are not set up"
+- takeScreenshot: build/maestro/163-PushBannerGone

@@ -78,6 +78,8 @@ dependencies {
     testImplementation(projects.features.migration.test)
     testImplementation(projects.features.networkmonitor.test)
     testImplementation(projects.features.preferences.test)
+    // STONECHAT (M14): the push status recorder's fake.
+    testImplementation(projects.features.push.test)
     testImplementation(projects.features.rageshake.test)
     testImplementation(projects.features.signedout.test)
     testImplementation(projects.services.apperror.test)

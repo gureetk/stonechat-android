@@ -7,6 +7,8 @@
 
 package ca.gureet.stonechat.features.inbox.impl
 
+import ca.gureet.stonechat.features.push.api.PushBanner
+import ca.gureet.stonechat.features.push.test.FakePushStatusService
 import ca.gureet.stonechat.features.inbox.impl.actions.InboxRoomActions
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxDataSource
 import ca.gureet.stonechat.features.inbox.impl.datasource.InboxFavouritesDataSource
@@ -376,6 +378,32 @@ class InboxPresenterTest {
     }
 
     @Test
+    fun `M14 - the push banner shows after the recovery banner, and closing it lasts for the session`() = runTest {
+        val encryptionService = FakeEncryptionService()
+        val pushStatusService = FakePushStatusService(initialBanner = PushBanner.NotSetUp)
+        createPresenter(
+            client = FakeMatrixClient(encryptionService = encryptionService),
+            pushStatusService = pushStatusService,
+            // The full-screen-intent banner would come after the push banner.
+            fullScreenIntentPermissionsPresenter = { aFullScreenIntentPermissionsState(permissionGranted = false, shouldDisplay = true) },
+        ).test {
+            encryptionService.emitRecoveryState(RecoveryState.DISABLED)
+            var state = consumeItemsUntilPredicate { it.banner == InboxBanner.SET_UP_RECOVERY }.last()
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.SET_UP_RECOVERY))
+            state = consumeItemsUntilPredicate { it.banner == InboxBanner.PUSH_NOT_SET_UP }.last()
+            pushStatusService.banner.value = PushBanner.DistributorGone
+            state = consumeItemsUntilPredicate { it.banner == InboxBanner.PUSH_DISTRIBUTOR_GONE }.last()
+            // The view navigates; the presenter has nothing to do for the button.
+            state.eventSink(InboxEvent.BannerAction(InboxBanner.PUSH_DISTRIBUTOR_GONE))
+            state.eventSink(InboxEvent.DismissBanner(InboxBanner.PUSH_DISTRIBUTOR_GONE))
+            consumeItemsUntilPredicate { it.banner == InboxBanner.FULL_SCREEN_INTENT }
+            pushStatusService.banner.value = PushBanner.NotificationsOff
+            assertThat(consumeItemsUntilTimeout().none { it.banner?.isPush == true }).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `M8a - the permission banners show in order and send their own events`() = runTest {
         val fullScreenEvents = mutableListOf<FullScreenIntentPermissionsEvent>()
         val batteryEvents = mutableListOf<BatteryOptimizationEvent>()
@@ -519,6 +547,7 @@ class InboxPresenterTest {
         batteryOptimizationPresenter: Presenter<BatteryOptimizationState> = Presenter { aBatteryOptimizationState() },
         searchRoomList: FakeDynamicRoomList = FakeDynamicRoomList(),
         leaveRoomEvents: MutableList<LeaveRoomEvent> = mutableListOf(),
+        pushStatusService: FakePushStatusService = FakePushStatusService(),
     ) = InboxPresenter(
         client = client,
         dataSource = InboxDataSource(
@@ -567,6 +596,7 @@ class InboxPresenterTest {
             dispatchers = testCoroutineDispatchers(),
         ),
         leaveRoomPresenter = Presenter { RecordingLeaveRoomState(leaveRoomEvents) },
+        pushStatusService = pushStatusService,
     )
 }
 
