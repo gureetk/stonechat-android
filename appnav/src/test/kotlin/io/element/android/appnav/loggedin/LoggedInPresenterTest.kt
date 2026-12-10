@@ -52,6 +52,7 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -242,7 +243,10 @@ class LoggedInPresenterTest {
             ),
             pushStatusRecorder = FakePushStatusRecorder(holdForDistributorChoice = true),
         ).test {
-            awaitFirstItem()
+            awaitItem()
+            // A registration would change pusherRegistrationState and produce a second state; none comes.
+            delay(1_000)
+            expectNoEvents()
             lambda.assertions().isNeverCalled()
             cancelAndIgnoreRemainingEvents()
         }
